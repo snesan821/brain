@@ -49,10 +49,10 @@ def test_index_rolls_back_if_a_note_disappears(tmp_path, monkeypatch):
     other.write_text("This file will disappear.\n", encoding="utf-8")
     original = store.add_note
 
-    def remove_during_read(db, root, path, attrs):
-        if path == other:
-            path.unlink()
-        return original(db, root, path, attrs)
+    def remove_during_read(db, folder, name, relative, attrs):
+        if name == other.name:
+            other.unlink()
+        return original(db, folder, name, relative, attrs)
 
     monkeypatch.setattr(store, "add_note", remove_during_read)
     with pytest.raises(FileNotFoundError):

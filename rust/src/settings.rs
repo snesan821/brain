@@ -5,6 +5,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use clap::builder::{OsStringValueParser, TypedValueParser};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 
@@ -17,7 +18,7 @@ pub struct Paths {
     #[arg(long, value_name = "DIR", global = true)]
     corpus: Option<PathBuf>,
     /// Use this SQLite index
-    #[arg(long, value_name = "FILE", global = true)]
+    #[arg(long, value_name = "FILE", global = true, value_parser = OsStringValueParser::new().map(PathBuf::from))]
     db: Option<PathBuf>,
 }
 
@@ -140,6 +141,12 @@ fn setting(flag: Option<PathBuf>, variable: &str) -> Option<PathBuf> {
 }
 
 impl Settings {
+    pub fn corpus_identity(&self) -> Result<&str> {
+        self.corpus
+            .to_str()
+            .context("corpus path must be valid UTF-8")
+    }
+
     pub fn load(paths: Paths) -> Result<Self> {
         let cwd = env::current_dir()?;
         let config = match setting(paths.config, "BRAIN_CONFIG") {

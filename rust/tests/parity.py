@@ -46,7 +46,7 @@ class Harness:
     def invoke(self, language, *args, code=0, env=None, cwd=None):
         output = subprocess.run(
             [*self.commands[language], *map(str, args)], cwd=cwd or self.workspace,
-            env={**self.env, **(env or {})}, capture_output=True,
+            env={**self.env, **(env or {})}, capture_output=True, timeout=120,
         )
         assert output.returncode == code, (language, args, output.returncode, output.stderr)
         return output
@@ -215,7 +215,122 @@ def cli_contract(harness):
         assert connection.execute("SELECT name FROM sqlite_schema").fetchall() == [("unrelated",)]
 
 
+def database_path_regression(harness):
+    corpus = harness.workspace / "notes"
+    corpus.mkdir()
+    for database in ("/", ".", str(harness.workspace) + os.sep):
+        for language in ("Rust", "Python"):
+            failed = harness.invoke(language, "index", "--corpus", corpus, "--db", database, code=1)
+            assert b"directory" in failed.stderr.lower() and b"panic" not in failed.stderr.lower()
+            assert not failed.stdout
+
+
+def corpus_identity_regression(harness):
+    if os.name != "posix":
+        return
+    db = harness.workspace / "identity.sqlite3"
+    for bad_byte in (b"\xfe", b"\xff"):
+        corpus = Path(os.fsdecode(os.fsencode(harness.workspace) + b"/notes-" + bad_byte))
+        corpus.mkdir()
+        for language in ("Rust", "Python"):
+            failed = harness.invoke(language, "index", "--corpus", corpus, "--db", db, code=1)
+            assert b"UTF-8" in failed.stderr and not failed.stdout
+            assert not db.exists()
+    # Ownership checks reject these paths for an existing index, too.
+    good = harness.workspace / "valid-utf8-notes"
+    good.mkdir()
+    harness.payload("Rust", "index", "--corpus", good, "--db", db)
+    for language in ("Rust", "Python"):
+        failed = harness.invoke(language, "stats", "--corpus", corpus, "--db", db, code=1)
+        assert b"UTF-8" in failed.stderr
+
+
+def database_edge_cases(harness):
+    workspace = harness.workspace
+    corpus = workspace / "notes"
+    corpus.mkdir()
+    (corpus / "file.md").write_text("Local content.\n", encoding="utf-8")
+    if os.name == "posix":
+        nested = corpus / "nested"
+        nested.mkdir()
+        (nested / "child.md").write_text("Nested content.\n", encoding="utf-8")
+        (nested / "alias").symlink_to(nested, target_is_directory=True)
+        (nested / "missing.md").symlink_to("missing.txt")
+        fifo = workspace / "fifo"
+        os.mkfifo(fifo)
+        for language in ("Rust", "Python"):
+            failed = harness.invoke(language, "index", "--db", fifo, code=1)
+            assert b"regular file" in failed.stderr
+        expected = 2
+    else:
+        expected = 1
+
+    for language in ("Rust", "Python"):
+        env = {"XDG_DATA_HOME": str(workspace / language)}
+        assert harness.payload(language, "index", "--db", "", env=env)["notes"] == expected
+        relative = f"{language}.sqlite3"
+        assert harness.payload(language, "index", "--db", relative)["notes"] == expected
+        assert (workspace / relative).is_file()
+        if os.name == "posix":
+            alias = workspace / f"{language}-alias"
+            target = workspace / f"{language}-new.sqlite3"
+            alias.symlink_to(target)
+            assert harness.payload(language, "index", "--db", alias)["notes"] == expected
+            assert target.is_file()
+
+
+def legacy_corpus_identity(harness):
+    corpus = harness.workspace / "legacy-\ufffd"
+    corpus.mkdir()
+    for writer in ("Rust", "Python"):
+        db = harness.workspace / f"{writer}.sqlite3"
+        args = ("--corpus", corpus, "--db", db)
+        harness.payload(writer, *args, "index")
+        harness.equal(*args, "stats")
+        with sqlite3.connect(db) as connection:
+            connection.execute("DELETE FROM meta WHERE key = 'corpus_encoding'")
+        for reader in ("Rust", "Python"):
+            failed = harness.invoke(reader, *args, "stats", code=1)
+            assert b"ambiguous legacy corpus path" in failed.stderr
+
+
+def unicode_regression(harness):
+    corpus = harness.workspace / "notes"
+    corpus.mkdir()
+    (corpus / "unicode.md").write_text(
+        "Boundary examples: \u1c88 \u1c89 \u1c8a \U00011f04 \U00010400.\n", encoding="utf-8"
+    )
+    flags = ("--corpus", corpus)
+    assert harness.payload("Python", *flags, "index")["notes"] == 1
+    for query, hit_count in (
+        ("\u1c89", 0), ("\u1c8a", 0), ("\u1c88", 1),
+        ("\U00011f04", 0), ("\U00010400", 1),
+    ):
+        assert len(harness.equal(*flags, "find", query)["hits"]) == hit_count
+
+
+REGRESSIONS = {
+    "database_path": database_path_regression,
+    "corpus_identity": corpus_identity_regression,
+    "legacy_corpus_identity": legacy_corpus_identity,
+    "database_edge_cases": database_edge_cases,
+    "unicode": unicode_regression,
+}
+
+
 def main():
+    if len(sys.argv) > 2:
+        name = sys.argv[2]
+        with tempfile.TemporaryDirectory(prefix="brain-regression-") as directory:
+            REGRESSIONS[name](Harness(Path(sys.argv[1]).resolve(), Path(directory)))
+        print(f"{name}: passed")
+        return
+
+    for name, check in REGRESSIONS.items():
+        with tempfile.TemporaryDirectory(prefix="brain-regression-") as directory:
+            check(Harness(Path(sys.argv[1]).resolve(), Path(directory)))
+        print(f"{name}: passed")
+
     with tempfile.TemporaryDirectory(prefix="brain-parity-") as directory:
         workspace = Path(directory)
         harness = Harness(Path(sys.argv[1]).resolve(), workspace)

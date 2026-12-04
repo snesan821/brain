@@ -1,28 +1,33 @@
-use std::{collections::HashSet, sync::LazyLock};
+use std::collections::HashSet;
 
+use crate::query_unicode;
 use chrono::{Days, Local, NaiveDate};
-use regex::Regex;
 use rusqlite::{Connection, Row, Statement, params};
 use serde::Serialize;
-use unicode_normalization::UnicodeNormalization;
-
-static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}]+").unwrap());
 
 const COLUMNS: &str = "n.path, c.line, c.end, c.heading, c.date, c.decision, c.text";
 
 fn match_expression(query: &str) -> String {
-    let normalized;
-    let query = if query.is_ascii() {
-        query
-    } else {
-        normalized = query.nfc().collect::<String>();
-        &normalized
-    };
+    if query.is_ascii() {
+        return quote_words(
+            query.split(|ch: char| !ch.is_ascii_alphanumeric()),
+            str::to_ascii_lowercase,
+        );
+    }
+    let normalized = query_unicode::normalize(query);
+    quote_words(
+        normalized.split(|ch| !query_unicode::is_word(ch)),
+        query_unicode::lowercase,
+    )
+}
+
+fn quote_words<'a>(
+    tokens: impl Iterator<Item = &'a str>,
+    lowercase: impl Fn(&str) -> String,
+) -> String {
     let mut words = HashSet::new();
-    TOKEN
-        .find_iter(query)
-        .map(|word| word.as_str())
-        .filter(|word| words.insert(word.to_lowercase()))
+    tokens
+        .filter(|word| !word.is_empty() && words.insert(lowercase(word)))
         .take(64)
         .map(|word| format!("\"{word}\""))
         .collect::<Vec<_>>()
@@ -169,5 +174,48 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" ");
         assert_eq!(match_expression(&long).split(" OR ").count(), 64);
+    }
+
+    #[test]
+    fn all_unicode_scalars_match_python() {
+        use sha2::{Digest, Sha256};
+        use std::{path::Path, process::Command};
+
+        let mut digest = Sha256::new();
+        for scalar in (0..=0x10ffff).filter_map(char::from_u32) {
+            digest.update(match_expression(scalar.encode_utf8(&mut [0; 4])));
+            digest.update(b"\n");
+        }
+        for query in [
+            "cafe\u{301} CAFÉ",
+            "AΣ Aς Aσ",
+            "AΣʰ Aςʰ",
+            "AΣʰA AσʰA",
+            "İ i I",
+            "ẞ ß SS",
+            "A\u{1c89}B",
+            "A\u{11f41}\u{301}",
+            "\u{1100}\u{1161}\u{11a8} 각",
+        ] {
+            digest.update(match_expression(query));
+            digest.update(b"\n");
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("repository root");
+        let result = Command::new("python3")
+            .arg(root.join("tests/query_unicode_sweep.py"))
+            .env("PYTHONPATH", root.join("src"))
+            .output()
+            .expect("run the Python Unicode sweep");
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            format!("{:x}", digest.finalize()),
+            String::from_utf8_lossy(&result.stdout).trim()
+        );
     }
 }
