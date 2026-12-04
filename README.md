@@ -62,15 +62,32 @@ brain find --hybrid --json "how do we keep seed trays evenly damp?"
 
 Hybrid uses the 384-dimensional, MIT-licensed [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) model via FastEmbed's [quantized ONNX distribution](https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q). First use downloads weights into a per-user cache, `${XDG_CACHE_HOME:-~/.cache}/brain/models`. Inference runs locally, and the index stores vectors alongside the text. Hybrid combines BM25 and cosine similarity using reciprocal rank fusion, with one result per file. After reindexing changed notes, run `brain embed` to fill in missing vectors. Core commands work offline with the base install.
 
+## Rust CLI
+
+Cargo installs the Rust binary directly from Git and uses a C compiler to build bundled SQLite.
+
+```sh
+cargo install --locked --git https://github.com/snesan821/brain brain-notes-cli
+brain demo --json
+```
+
+Rust and Python share the `brain` executable name, CLI settings, and SQLite index format. Either implementation can read or update an existing index. Rust supports `index`, `find`, `ask`, `why`, `recent`, and `stats`, including `--json`. Hybrid search and embedding generation remain Python-only.
+
+The Rust `brain demo [QUERY]` command indexes and searches the 30 bundled sample notes in a temporary directory. Its default query is `greenhouse irrigation`, and it accepts `--limit` and `--json`.
+
+For equal BM25 scores, both implementations sort by ascending passage row ID, including at the result limit.
+
 ## Benchmarks
 
-Run `python benchmarks/bench.py` with the installed `brain` on your PATH and the same Python interpreter that runs it. The benchmark creates its own temporary indexes and generates the 10,000-note corpus on demand. Each row measures 25 fresh CLI invocations after a warm-up using `brain find "greenhouse irrigation" --json`. Search timings include interpreter startup, SQLite lookup, and JSON output.
+On a generated corpus of 10,000 notes, the Rust release binary indexed 50,000 passages in 0.345 s. The Python CLI took 2.027 s. Search timings include process startup, lookup, and output.
 
-| Corpus | Notes | Passages | Index (s) | Find median (ms) | Find p95 (ms) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Synthetic sample | 30 | 180 | 0.065 | 38.80 | 39.93 |
-| Generated | 10,000 | 50,000 | 1.731 | 38.44 | 39.21 |
+| Command | Median (ms) | p90 (ms) |
+| --- | ---: | ---: |
+| Rust `brain find` | 4.23 | 4.50 |
+| Python `brain find` | 49.87 | 52.96 |
+| `rg -i -n` | 13.10 | 14.08 |
+| SQLite `LIKE` | 22.12 | 25.07 |
 
-Benchmarked December 4, 2026 on an 11th Gen Intel Core i7-11800H at 2.30 GHz with 62.5 GiB RAM, Linux 7.0.0-44-generic, Python 3.12.3, and SQLite 3.45.1.
+See the [December 4, 2026 results](benchmarks/RESULTS-rust.md) for the 100,000-note run, how to reproduce the benchmark, and the release binary size.
 
 part of Drumlin Commons · installs and custom builds: [drumlinlabs.si](https://drumlinlabs.si/?ref=github-brain)
