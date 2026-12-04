@@ -15,6 +15,7 @@ from pathlib import Path
 from bench import QUERY, ROOT, generate_notes, machine
 
 RUNS = 20
+INDEX_RUNS = 4
 LARGE_BUDGET_SECONDS = 600
 LIKE = """SELECT n.path, c.line FROM chunks c JOIN notes n ON n.id = c.note
           WHERE c.text LIKE '%greenhouse irrigation%';"""
@@ -59,7 +60,8 @@ def prepare_python(workspace):
     python = scripts / ("python.exe" if os.name == "nt" else "python")
     subprocess.run(
         [python, "-m", "pip", "install", "--disable-pip-version-check", str(source)],
-        cwd=workspace, stdout=sys.stderr, check=True,
+        cwd=workspace, env={**os.environ, "PIP_CACHE_DIR": str(workspace / "pip-cache")},
+        stdout=sys.stderr, check=True,
     )
     return str(scripts / ("brain.exe" if os.name == "nt" else "brain"))
 
@@ -87,13 +89,20 @@ def measure(notes, workspace, rust, python, rg, sqlite):
         name: (binary, "--corpus", str(corpus), "--db", str(databases[name]))
         for name, binary in (("rust", rust), ("python", python))
     }
-    timings = {}
-    for name, command in commands.items():
-        before = time.perf_counter()
-        indexed = json.loads(run(*command, "index", "--json"))
-        timings[name] = time.perf_counter() - before
-        if (indexed["notes"], indexed["chunks"]) != (notes, notes * 5):
-            raise RuntimeError(f"{name} indexed an unexpected number of notes or passages")
+    timings = {name: [] for name in commands}
+    for trial in range(INDEX_RUNS):
+        # Warm the same generated notes before each pair of fresh index builds.
+        # Alternate command order to reduce systematic cache and load effects.
+        for note in corpus.glob("*/*.md"):
+            note.read_bytes()
+        order = commands if trial % 2 == 0 else reversed(commands)
+        for name in order:
+            databases[name].unlink(missing_ok=True)
+            before = time.perf_counter()
+            indexed = json.loads(run(*commands[name], "index", "--json"))
+            timings[name].append(time.perf_counter() - before)
+            if (indexed["notes"], indexed["chunks"]) != (notes, notes * 5):
+                raise RuntimeError(f"{name} indexed an unexpected number of notes or passages")
 
     queries = {
         **{name: (*command, "find", QUERY, "--json") for name, command in commands.items()},
@@ -102,7 +111,8 @@ def measure(notes, workspace, rust, python, rg, sqlite):
                         str(databases["python"]), LIKE),
     }
     warm = {name: run(*command) for name, command in queries.items()}
-    if json.loads(warm["rust"]) != json.loads(warm["python"]) or not json.loads(warm["rust"])["hits"]:
+    rust_hits = json.loads(warm["rust"])
+    if rust_hits != json.loads(warm["python"]) or not rust_hits["hits"]:
         raise RuntimeError("Rust and Python must return the same nonempty search result")
     if not warm["rg"] or not warm["sqlite_like"]:
         raise RuntimeError("baseline searches must return matches")
@@ -117,7 +127,20 @@ def measure(notes, workspace, rust, python, rg, sqlite):
     return {
         "notes": notes,
         "passages": notes * 5,
-        "index_seconds": {name: round(seconds, 3) for name, seconds in timings.items()},
+        "index_output": {"result_count": 1, "format": "JSON summary"},
+        "index_seconds": {
+            name: {"median": round(statistics.median(values), 3),
+                   "min": round(min(values), 3), "max": round(max(values), 3),
+                   "trials": [round(value, 3) for value in values]}
+            for name, values in timings.items()
+        },
+        "query_output": {
+            "rust": {"result_count": len(rust_hits["hits"]), "format": "ranked JSON hits"},
+            "python": {"result_count": len(rust_hits["hits"]), "format": "ranked JSON hits"},
+            "rg": {"result_count": len(warm["rg"].splitlines()), "format": "matching source lines"},
+            "sqlite_like": {"result_count": len(warm["sqlite_like"].splitlines()),
+                            "format": "pipe-delimited file and passage line"},
+        },
         "query_ms": {
             name: {"median": round(statistics.median(values), 2),
                    "p90": round(sorted(values)[math.ceil(RUNS * 0.9) - 1], 2)}
@@ -153,6 +176,7 @@ def main():
                 results.append({"notes": notes, "skipped": "exceeded 600-second budget"})
     print(json.dumps({
         "machine": machine(), "query": QUERY, "warmups": 1, "runs": RUNS,
+        "index_runs": INDEX_RUNS, "index_cache": "note files read before each trial pair",
         "rust_binary_bytes": rust_binary_bytes, "results": results,
     }, indent=2))
 
