@@ -1,5 +1,7 @@
 # Rust CLI benchmark
 
+These measurements are for the original Rust port at `c3a77d8`. Check out that revision to reproduce these runs. The [README benchmark](../README.md#benchmarks) covers the updated build.
+
 Measured December 4, 2026 on Ubuntu 24.04.5 LTS, Linux 7.0.0-44-generic, with an 11th Gen Intel Core i7-11800H at 2.30 GHz, 16 logical CPUs, and 62.5 GiB RAM.
 
 | Operation | 10,000 notes | 100,000 notes |
