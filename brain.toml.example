@@ -1,0 +1,3 @@
+[brain]
+corpus = "./notes"
+# database = "custom.sqlite3"  # default: ${XDG_DATA_HOME:-~/.local/share}/brain/index-<hash>.sqlite3

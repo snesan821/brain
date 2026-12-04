@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brain-notes-cli"
+version = "0.1.0"
+description = "Local Markdown recall with SQLite full-text search and line citations"
+readme = "README.md"
+authors = [{ name = "Sri Nesan" }]
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.optional-dependencies]
+hybrid = ["fastembed>=0.9,<1", "numpy", "onnxruntime"]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+brain = "brain_cli.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
