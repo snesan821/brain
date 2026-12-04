@@ -1,4 +1,8 @@
+#[cfg(unix)]
 mod markdown;
+#[cfg(unix)]
+mod notes;
+mod query_unicode;
 mod search;
 mod settings;
 mod store;

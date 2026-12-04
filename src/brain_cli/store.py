@@ -1,5 +1,6 @@
 """SQLite storage and transactional incremental indexing."""
 
+import errno
 import os
 import sqlite3
 import stat
@@ -42,7 +43,18 @@ SCHEMA = (
 
 @contextmanager
 def database(settings, *, write=False, create=False):
+    corpus = settings.corpus_identity()
     path = settings.database
+    try:
+        mode = path.stat().st_mode
+    except FileNotFoundError:
+        if not create:
+            raise BrainError("index missing; run brain index for this corpus") from None
+    else:
+        if stat.S_ISDIR(mode):
+            raise BrainError("database path is a directory")
+        if not stat.S_ISREG(mode):
+            raise BrainError("database path must be a regular file")
     if create:
         if settings.private:
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -52,8 +64,6 @@ def database(settings, *, write=False, create=False):
         os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))
         if settings.private:
             path.chmod(0o600)
-    elif not path.is_file():
-        raise BrainError("index missing; run brain index for this corpus")
     location = path if create else f"{path.as_uri()}?mode={'rw' if write else 'ro'}"
     with closing(sqlite3.connect(location, uri=not create, timeout=30, isolation_level=None)) as db:
         db.row_factory = sqlite3.Row
@@ -67,12 +77,17 @@ def database(settings, *, write=False, create=False):
                 for statement in SCHEMA:
                     db.execute(statement)
                 db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-                db.execute("INSERT INTO meta VALUES ('corpus', ?)", (str(settings.corpus),))
+                db.execute(
+                    "INSERT INTO meta VALUES ('corpus', ?), ('corpus_encoding', 'utf-8')", (corpus,)
+                )
             elif version != SCHEMA_VERSION:
                 raise BrainError("unsupported index format; choose a new database and run brain index")
             stored = db.execute("SELECT value FROM meta WHERE key = 'corpus'").fetchone()
-            if stored is None or stored[0] != str(settings.corpus):
+            if stored is None or stored[0] != corpus:
                 raise BrainError("database belongs to a different corpus; choose a separate database")
+            # Legacy Rust indexes may have used this character to replace invalid bytes.
+            if "\ufffd" in corpus and metadata(db, "corpus_encoding") != "utf-8":
+                raise BrainError("index has an ambiguous legacy corpus path; choose a new database and run brain index")
             yield db
             db.commit()
         except BaseException:
@@ -92,40 +107,85 @@ def utf8_name(name):
     return True
 
 
-def markdown_files(root):
-    if not root.is_dir():
-        raise BrainError("corpus directory does not exist")
+def directory_flags():
+    if not (hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
+            and os.open in os.supports_dir_fd and os.stat in os.supports_dir_fd
+            and os.stat in os.supports_follow_symlinks and os.scandir in os.supports_fd):
+        raise BrainError("indexing requires directory-relative, no-follow file opens")
+    return os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
-    def skip_unreadable_folder(error):
-        warn(f"skipping unreadable folder {ascii(str(error.filename))}: {error.strerror}")
 
-    for folder, dirs, files in os.walk(root, onerror=skip_unreadable_folder):
-        parent = Path(folder)
-        kept = []
-        for name in sorted(dirs):
-            if name == ".git" or (parent / name).is_symlink():
-                continue
+@contextmanager
+def open_root(root, flags):
+    if not root.is_absolute() or ".." in root.parts:
+        raise BrainError("corpus path must be absolute and normalized")
+    folder = os.open(root.anchor, flags)
+    try:
+        components = root.parts[1:]
+        for i, component in enumerate(components, start=1):
+            access = getattr(os, "O_PATH", os.O_RDONLY) if i < len(components) else os.O_RDONLY
+            try:
+                child = os.open(component, flags | access, dir_fd=folder)
+            except OSError as error:
+                if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+                    raise BrainError("corpus directory does not exist or changed during indexing") from None
+                raise
+            os.close(folder)
+            folder = child
+        yield folder
+    finally:
+        os.close(folder)
+
+
+def same_file(expected, actual):
+    return (expected.st_dev == actual.st_dev and expected.st_ino == actual.st_ino
+            and stat.S_IFMT(expected.st_mode) == stat.S_IFMT(actual.st_mode))
+
+
+def markdown_files(folder, relative, flags):
+    try:
+        with os.scandir(folder) as iterator:
+            entries = sorted(iterator, key=lambda entry: entry.name)
+    except OSError as error:
+        warn(f"skipping unreadable folder {ascii(relative)}: {error.strerror}")
+        return
+
+    folders = []
+    for entry in entries:
+        name = entry.name
+        path = f"{relative}{name}"
+        try:
+            attrs = entry.stat(follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            warn(f"skipping unreadable entry {ascii(path)}: {error.strerror}")
+            continue
+        if stat.S_ISDIR(attrs.st_mode) and name != ".git":
             if utf8_name(name):
-                kept.append(name)
+                folders.append((name, path, attrs))
             else:
                 warn(f"skipping folder with a non-UTF-8 name: {ascii(name)}")
-        dirs[:] = kept
-        for name in sorted(files):
-            path = parent / name
-            if path.suffix.lower() not in {".md", ".markdown"}:
-                continue
-            if not utf8_name(name):
+        elif stat.S_ISREG(attrs.st_mode) and Path(name).suffix.lower() in {".md", ".markdown"}:
+            if utf8_name(name):
+                yield folder, name, path, attrs
+            else:
                 warn(f"skipping note with a non-UTF-8 name: {ascii(name)}")
-                continue
-            try:
-                attrs = path.lstat()
-            except FileNotFoundError:
-                continue
-            except OSError as error:
-                warn(f"skipping unreadable note {ascii(path.relative_to(root).as_posix())}: {error.strerror}")
-                continue
-            if stat.S_ISREG(attrs.st_mode):
-                yield path, attrs
+
+    for name, path, attrs in folders:
+        try:
+            child = os.open(name, flags, dir_fd=folder)
+        except OSError as error:
+            if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+                raise BrainError(f"folder changed during indexing; retry: {path}") from None
+            warn(f"skipping unreadable folder {ascii(path)}: {error.strerror}")
+            continue
+        try:
+            if not same_file(attrs, os.fstat(child)):
+                raise BrainError(f"folder changed during indexing; retry: {path}")
+            yield from markdown_files(child, path + "/", flags)
+        finally:
+            os.close(child)
 
 
 def remove_note(db, note):
@@ -137,16 +197,32 @@ def fingerprint(attrs):
     return attrs.st_mtime_ns, attrs.st_ctime_ns, attrs.st_size
 
 
-def add_note(db, root, path, attrs):
-    relative = path.relative_to(root).as_posix()
-    lines = path.read_text(encoding="utf-8-sig", errors="replace").removesuffix("\n").split("\n")
-    if fingerprint(path.lstat()) != fingerprint(attrs):
-        raise BrainError(f"note changed during indexing; retry: {relative}")
+def add_note(db, folder, name, relative, attrs):
+    # NONBLOCK keeps a replaced FIFO from blocking before we can verify its type.
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY
+    try:
+        fd = os.open(name, flags, dir_fd=folder)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise BrainError(f"note changed during indexing; retry: {relative}") from None
+        raise
+    try:
+        opened = os.fstat(fd)
+        if (not stat.S_ISREG(opened.st_mode) or not same_file(attrs, opened)
+                or fingerprint(attrs) != fingerprint(opened)):
+            raise BrainError(f"note changed during indexing; retry: {relative}")
+        with os.fdopen(fd, encoding="utf-8-sig", errors="replace", closefd=False) as source:
+            lines = source.read().removesuffix("\n").split("\n")
+        current = os.stat(name, dir_fd=folder, follow_symlinks=False)
+        if not same_file(attrs, current) or fingerprint(attrs) != fingerprint(current):
+            raise BrainError(f"note changed during indexing; retry: {relative}")
+    finally:
+        os.close(fd)
     note = db.execute(
         "INSERT INTO notes(path, mtime, ctime, size) VALUES (?, ?, ?, ?)",
         (relative, *fingerprint(attrs)),
     ).lastrowid
-    for item in passages(lines, date_in(path.name)):
+    for item in passages(lines, date_in(name)):
         chunk = db.execute(
             "INSERT INTO chunks(note, line, end, heading, date, decision, text) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (note, item.line, item.end, item.heading, item.date, item.decision, item.text),
@@ -158,26 +234,26 @@ def add_note(db, root, path, attrs):
 
 
 def index(settings):
-    if not settings.corpus.is_dir():
-        raise BrainError("corpus directory does not exist")
-    with database(settings, write=True, create=True) as db:
+    settings.corpus_identity()
+    flags = directory_flags()
+    with (open_root(settings.corpus, flags) as root, database(settings, write=True, create=True) as db,
+          closing(markdown_files(root, "", flags)) as files):
         known = {row["path"]: row for row in db.execute("SELECT * FROM notes")}
         counts = dict(added=0, updated=0, removed=0, unchanged=0)
         dropped = 0
-        for path, attrs in markdown_files(settings.corpus):
-            name = path.relative_to(settings.corpus).as_posix()
-            old = known.pop(name, None)
+        for folder, name, relative, attrs in files:
+            old = known.pop(relative, None)
             if old is not None and tuple(old[name] for name in ("mtime", "ctime", "size")) == fingerprint(attrs):
                 counts["unchanged"] += 1
                 continue
             if old is not None:
                 remove_note(db, old["id"])
             try:
-                add_note(db, settings.corpus, path, attrs)
+                add_note(db, folder, name, relative, attrs)
             except FileNotFoundError:
                 raise
             except OSError as error:
-                warn(f"skipping unreadable note {ascii(name)}: {error.strerror}")
+                warn(f"skipping unreadable note {ascii(relative)}: {error.strerror}")
                 dropped += old is not None
                 continue
             counts["added" if old is None else "updated"] += 1

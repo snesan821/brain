@@ -1,20 +1,29 @@
 use std::{
-    collections::HashMap,
-    fs::{self, Metadata, OpenOptions},
+    fs::{self, OpenOptions},
     io,
-    path::Path,
     time::Duration,
 };
 
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::{
+    collections::HashMap,
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+};
 
 use anyhow::{Result, bail};
+#[cfg(unix)]
 use chrono::{SecondsFormat, Utc};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
+#[cfg(unix)]
+use rusqlite::params;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
 
-use crate::{markdown, settings::Settings};
+use crate::settings::Settings;
+#[cfg(unix)]
+use crate::{
+    markdown,
+    notes::{self, Fingerprint},
+};
 
 const SCHEMA: &str = "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -47,7 +56,15 @@ const SCHEMA_VERSION: i64 = 1;
 
 fn prepare_file(settings: &Settings) -> io::Result<()> {
     let path = &settings.database;
-    let parent = path.parent().unwrap();
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "database path needs a parent directory",
+            )
+        })?;
     #[cfg(unix)]
     if settings.private {
         if let Some(ancestor) = parent.parent() {
@@ -81,10 +98,19 @@ pub fn database<T>(
     create: bool,
     run: impl FnOnce(&Connection) -> Result<T>,
 ) -> Result<T> {
+    let corpus = settings.corpus_identity()?;
+    match fs::metadata(&settings.database) {
+        Ok(attrs) if attrs.is_dir() => bail!("database path is a directory"),
+        Ok(attrs) if !attrs.is_file() => bail!("database path must be a regular file"),
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound && !create => {
+            bail!("index missing; run brain index for this corpus");
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
     if create {
         prepare_file(settings)?;
-    } else if !settings.database.is_file() {
-        bail!("index missing; run brain index for this corpus");
     }
     let flags = if create {
         OpenFlags::SQLITE_OPEN_READ_WRITE
@@ -99,7 +125,6 @@ pub fn database<T>(
     } else {
         TransactionBehavior::Deferred
     })?;
-    let corpus = settings.corpus.to_string_lossy();
     let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if create && version == 0 {
         if tx
@@ -111,12 +136,21 @@ pub fn database<T>(
         }
         tx.execute_batch(SCHEMA)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        tx.execute("INSERT INTO meta VALUES ('corpus', ?)", [corpus.as_ref()])?;
+        tx.execute(
+            "INSERT INTO meta VALUES ('corpus', ?), ('corpus_encoding', 'utf-8')",
+            [corpus],
+        )?;
     } else if version != SCHEMA_VERSION {
         bail!("unsupported index format; choose a new database and run brain index");
     }
-    if metadata(&tx, "corpus")?.as_deref() != Some(corpus.as_ref()) {
+    if metadata(&tx, "corpus")?.as_deref() != Some(corpus) {
         bail!("database belongs to a different corpus; choose a separate database");
+    }
+    // A legacy lossy path may contain the same replacement character as a valid path.
+    if corpus.contains('�') && metadata(&tx, "corpus_encoding")?.as_deref() != Some("utf-8") {
+        bail!(
+            "index has an ambiguous legacy corpus path; choose a new database and run brain index"
+        );
     }
     let result = run(&tx)?;
     tx.commit()?;
@@ -130,106 +164,13 @@ fn metadata(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     .optional()
 }
 
-fn warn(message: impl std::fmt::Display) {
-    eprintln!("brain: warning: {message}");
-}
-
-fn note_extension(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown"))
-}
-
-fn walk(
-    folder: &Path,
-    root: &Path,
-    visit: &mut impl FnMut(&Path, &str, &Metadata) -> Result<()>,
-) -> Result<()> {
-    let entries =
-        match fs::read_dir(folder).and_then(|entries| entries.collect::<io::Result<Vec<_>>>()) {
-            Ok(entries) => entries,
-            Err(error) => {
-                warn(format_args!(
-                    "skipping unreadable folder {folder:?}: {error}"
-                ));
-                return Ok(());
-            }
-        };
-    let mut entries = entries;
-    entries.sort_by_cached_key(|entry| entry.file_name());
-    let mut folders = Vec::new();
-    for entry in entries {
-        let path = entry.path();
-        let attrs = match entry.metadata() {
-            Ok(attrs) => attrs,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(error) => {
-                warn(format_args!("skipping unreadable note {path:?}: {error}"));
-                continue;
-            }
-        };
-        let name = entry.file_name();
-        if attrs.is_dir() && name != ".git" {
-            if name.to_str().is_some() {
-                folders.push(path);
-            } else {
-                warn(format_args!(
-                    "skipping folder with a non-UTF-8 name: {name:?}"
-                ));
-            }
-        } else if attrs.is_file() && note_extension(&path) {
-            if let Some(name) = path.strip_prefix(root)?.to_str() {
-                #[cfg(windows)]
-                let name = &name.replace('\\', "/");
-                visit(&path, name, &attrs)?;
-            } else {
-                warn(format_args!(
-                    "skipping note with a non-UTF-8 name: {name:?}"
-                ));
-            }
-        }
-    }
-    for path in folders {
-        walk(&path, root, visit)?;
-    }
-    Ok(())
-}
-
-#[derive(PartialEq, Eq)]
-struct Fingerprint {
-    mtime: i64,
-    ctime: i64,
-    size: i64,
-}
-
 #[cfg(unix)]
-fn fingerprint(attrs: &Metadata) -> Fingerprint {
-    Fingerprint {
-        mtime: attrs.mtime() * 1_000_000_000 + attrs.mtime_nsec(),
-        ctime: attrs.ctime() * 1_000_000_000 + attrs.ctime_nsec(),
-        size: attrs.len() as i64,
-    }
-}
-
-#[cfg(windows)]
-fn fingerprint(attrs: &Metadata) -> Fingerprint {
-    use std::os::windows::fs::MetadataExt;
-
-    fn epoch_ns(filetime: u64) -> i64 {
-        (filetime as i64 - 116_444_736_000_000_000) * 100
-    }
-
-    Fingerprint {
-        mtime: epoch_ns(attrs.last_write_time()),
-        ctime: epoch_ns(attrs.creation_time()),
-        size: attrs.len() as i64,
-    }
-}
-
 struct Note {
     id: i64,
     fingerprint: Fingerprint,
 }
 
+#[cfg(unix)]
 fn remove(db: &Connection, note: i64) -> rusqlite::Result<()> {
     db.prepare_cached(
         "DELETE FROM search_text WHERE rowid IN (SELECT id FROM chunks WHERE note = ?)",
@@ -240,6 +181,7 @@ fn remove(db: &Connection, note: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn add(
     db: &Connection,
     name: &str,
@@ -300,10 +242,16 @@ pub struct IndexCounts {
     pub chunks: i64,
 }
 
+#[cfg(not(unix))]
 pub fn index(settings: &Settings) -> Result<IndexCounts> {
-    if !settings.corpus.is_dir() {
-        bail!("corpus directory does not exist");
-    }
+    settings.corpus_identity()?;
+    bail!("indexing requires directory-relative, no-follow file opens");
+}
+
+#[cfg(unix)]
+pub fn index(settings: &Settings) -> Result<IndexCounts> {
+    settings.corpus_identity()?;
+    let root = notes::open_root(&settings.corpus)?;
     database(settings, true, |db| {
         let mut known = db
             .prepare("SELECT id, path, mtime, ctime, size FROM notes")?
@@ -322,12 +270,12 @@ pub fn index(settings: &Settings) -> Result<IndexCounts> {
             })?
             .collect::<rusqlite::Result<HashMap<_, _>>>()?;
         let mut counts = IndexCounts::default();
-        walk(
-            &settings.corpus,
-            &settings.corpus,
-            &mut |path, name, attrs| {
+        notes::walk(
+            &root,
+            std::path::Path::new(""),
+            &mut |parent, entry, name, attrs| {
                 let old = known.remove(name);
-                let initial = fingerprint(attrs);
+                let initial = Fingerprint::of(attrs);
                 if old.as_ref().is_some_and(|note| note.fingerprint == initial) {
                     counts.unchanged += 1;
                     return Ok(());
@@ -335,27 +283,20 @@ pub fn index(settings: &Settings) -> Result<IndexCounts> {
                 if let Some(note) = &old {
                     remove(db, note.id)?;
                 }
-                let bytes = match fs::read(path)
-                    .and_then(|bytes| Ok((bytes, fs::symlink_metadata(path)?)))
-                {
-                    Ok((bytes, after)) if fingerprint(&after) == initial => bytes,
-                    Ok(_) => bail!("note changed during indexing; retry: {name}"),
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                        return Err(error.into());
-                    }
-                    Err(error) => {
-                        warn(format_args!("skipping unreadable note '{name}': {error}"));
+                let bytes = match notes::read_note(parent, entry, name, attrs) {
+                    Ok(bytes) => bytes,
+                    Err(error)
+                        if error
+                            .downcast_ref::<io::Error>()
+                            .is_some_and(|error| error.kind() != io::ErrorKind::NotFound) =>
+                    {
+                        notes::warn(format_args!("skipping unreadable note '{name}': {error}"));
                         counts.removed += usize::from(old.is_some());
                         return Ok(());
                     }
+                    Err(error) => return Err(error),
                 };
-                add(
-                    db,
-                    name,
-                    initial,
-                    &bytes,
-                    path.file_name().unwrap().to_str().unwrap(),
-                )?;
+                add(db, name, initial, &bytes, entry)?;
                 if old.is_some() {
                     counts.updated += 1;
                 } else {

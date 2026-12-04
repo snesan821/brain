@@ -1,17 +1,24 @@
 """BM25 retrieval, recency queries, and reciprocal rank fusion."""
 
 import re
-import unicodedata
 from datetime import date, timedelta
 
-TOKEN = re.compile(r"[^\W_]+")
+from . import query_unicode
+
+ASCII_TOKEN = re.compile(r"[A-Za-z0-9]+")
 RESULT_COLUMNS = "n.path AS file, c.line, c.end, c.heading, c.date, c.decision, c.text"
 
 
 def match_expression(query):
     words = {}
-    for word in TOKEN.findall(unicodedata.normalize("NFC", query)):
-        words.setdefault(word.lower(), word)
+    if query.isascii():
+        tokens = ASCII_TOKEN.findall(query)
+        lowercase = str.lower
+    else:
+        tokens = query_unicode.words(query)
+        lowercase = query_unicode.lowercase
+    for word in tokens:
+        words.setdefault(lowercase(word), word)
         if len(words) == 64:
             break
     return " OR ".join(f'"{word}"' for word in words.values())

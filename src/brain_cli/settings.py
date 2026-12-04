@@ -17,6 +17,14 @@ class Settings:
     database: Path
     private: bool = False  # True for the per-user default index location
 
+    def corpus_identity(self):
+        identity = str(self.corpus)
+        try:
+            identity.encode("utf-8")
+        except UnicodeEncodeError:
+            raise BrainError("corpus path must be valid UTF-8") from None
+        return identity
+
 
 def xdg_home(variable, fallback):
     base = os.getenv(variable)
