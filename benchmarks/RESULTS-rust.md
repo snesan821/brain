@@ -16,15 +16,24 @@ The complete 100,000-note run took 37.912 s, including corpus generation, both i
 
 ## Reproduce
 
-Build the static release, install the Python CLI in a temporary virtual environment, and run the comparison. The results above used this build and runner, with build and install outputs in temporary directories. The Python console script was installed from the unchanged Python source at `43f3724`.
+From a checkout, run the benchmark with Python 3.11+, Cargo, a C compiler, ripgrep, and the SQLite CLI on your PATH. The runner builds the release and installs the Python console script in temporary directories. The static option selects the linkage used in the results above on the measured Linux host.
+
+```sh
+python3 benchmarks/bench_rust.py --static
+```
+
+The recorded run prepared the binaries separately. The commands below use generic names for the temporary paths from that run. The Python console script was installed from the unchanged Python source at `43f3724`.
 
 ```sh
 bench_run=$(mktemp -d)
 export CARGO_TARGET_DIR="$bench_run/target"
 RUSTFLAGS='-C target-feature=+crt-static' cargo build --locked --release \
   --target x86_64-unknown-linux-gnu --manifest-path rust/Cargo.toml
-python3 -m venv "$bench_run/python"
-"$bench_run/python/bin/python3" -m pip install .
+mkdir "$bench_run/python-source"
+git archive 43f3724 | tar -xf - -C "$bench_run/python-source"
+UV_CACHE_DIR="$bench_run/uv" uv venv --python "$(command -v python3)" "$bench_run/python"
+UV_CACHE_DIR="$bench_run/uv" uv pip install --python "$bench_run/python/bin/python3" \
+  "$bench_run/python-source[test]"
 "$bench_run/python/bin/python3" benchmarks/bench_rust.py --notes 10000 100000 \
   --rust "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/brain" \
   --python-brain "$bench_run/python/bin/brain"

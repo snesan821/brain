@@ -7,11 +7,12 @@ import os
 import shutil
 import statistics
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 
-from bench import QUERY, generate_notes, machine
+from bench import QUERY, ROOT, generate_notes, machine
 
 RUNS = 20
 LARGE_BUDGET_SECONDS = 600
@@ -25,6 +26,42 @@ def executable(value):
         raise argparse.ArgumentTypeError(f"executable not found: {value}")
     # Keep a virtual environment's interpreter or entry-point path intact.
     return str(Path(found).absolute())
+
+
+def prepare_rust(workspace, static):
+    env = {**os.environ, "CARGO_TARGET_DIR": str(workspace / "rust-target")}
+    rustc = env.get("RUSTC", "rustc")
+    info = subprocess.check_output([rustc, "--version", "--verbose"], env=env, text=True)
+    host = next(line.removeprefix("host: ") for line in info.splitlines() if line.startswith("host: "))
+    if static:
+        env.pop("CARGO_ENCODED_RUSTFLAGS", None)
+        env["RUSTFLAGS"] = "-C target-feature=+crt-static"
+    subprocess.run(
+        ["cargo", "build", "--locked", "--release", "--target", host,
+         "--manifest-path", str(ROOT / "rust" / "Cargo.toml")],
+        cwd=ROOT, env=env, stdout=sys.stderr, check=True,
+    )
+    name = "brain.exe" if os.name == "nt" else "brain"
+    return str(Path(env["CARGO_TARGET_DIR"]) / host / "release" / name)
+
+
+def prepare_python(workspace):
+    source = workspace / "python-source"
+    source.mkdir()
+    shutil.copytree(ROOT / "src" / "brain_cli", source / "src" / "brain_cli",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("pyproject.toml", "README.md", "LICENSE"):
+        shutil.copyfile(ROOT / name, source / name)
+
+    venv = workspace / "python"
+    subprocess.run([sys.executable, "-m", "venv", str(venv)], stdout=sys.stderr, check=True)
+    scripts = venv / ("Scripts" if os.name == "nt" else "bin")
+    python = scripts / ("python.exe" if os.name == "nt" else "python")
+    subprocess.run(
+        [python, "-m", "pip", "install", "--disable-pip-version-check", str(source)],
+        cwd=workspace, stdout=sys.stderr, check=True,
+    )
+    return str(scripts / ("brain.exe" if os.name == "nt" else "brain"))
 
 
 def measure(notes, workspace, rust, python, rg, sqlite):
@@ -92,25 +129,31 @@ def measure(notes, workspace, rust, python, rg, sqlite):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rust", required=True, type=executable, help="release Rust brain binary")
-    parser.add_argument("--python-brain", required=True, type=executable, help="Python brain entry point")
+    rust_source = parser.add_mutually_exclusive_group()
+    rust_source.add_argument("--rust", type=executable, help="use an existing release Rust brain binary")
+    rust_source.add_argument("--static", action="store_true", help="build Rust with a static C runtime")
+    parser.add_argument("--python-brain", type=executable, help="use an existing Python brain entry point")
     parser.add_argument("--notes", nargs="+", type=int, choices=(10_000, 100_000),
                         default=(10_000, 100_000), help="number of notes per generated corpus")
     args = parser.parse_args()
     rg = executable("rg")
     sqlite = executable("sqlite3")
     with tempfile.TemporaryDirectory(prefix="brain-rust-bench-") as directory:
+        workspace = Path(directory)
+        rust = args.rust or prepare_rust(workspace, args.static)
+        python = args.python_brain or prepare_python(workspace)
+        rust_binary_bytes = Path(rust).stat().st_size
         results = []
         for notes in dict.fromkeys(args.notes):
             try:
-                results.append(measure(notes, Path(directory), args.rust, args.python_brain, rg, sqlite))
+                results.append(measure(notes, workspace, rust, python, rg, sqlite))
             except subprocess.TimeoutExpired:
                 if notes != 100_000:
                     raise
                 results.append({"notes": notes, "skipped": "exceeded 600-second budget"})
     print(json.dumps({
         "machine": machine(), "query": QUERY, "warmups": 1, "runs": RUNS,
-        "rust_binary_bytes": Path(args.rust).stat().st_size, "results": results,
+        "rust_binary_bytes": rust_binary_bytes, "results": results,
     }, indent=2))
 
 
