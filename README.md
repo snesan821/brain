@@ -10,7 +10,28 @@ uv tool install git+https://github.com/snesan821/brain
 pipx install git+https://github.com/snesan821/brain
 ```
 
-This installs the `brain` command. If a different `brain` command is already on your PATH, `uv tool install --force` replaces it; use `uv tool install --force git+https://github.com/snesan821/brain` only when you want that.
+### Switch between Cargo and uv
+
+Both installers provide a command named `brain`. To replace Cargo's installation with uv's, uninstall the Cargo package and install with uv.
+
+```sh
+cargo uninstall brain-notes-cli
+uv tool install git+https://github.com/snesan821/brain
+```
+
+To replace uv's installation with Cargo's, uninstall the uv package and install with Cargo. If you used pipx, run `pipx uninstall brain-notes-cli` for that installation.
+
+```sh
+uv tool uninstall brain-notes-cli
+cargo install --locked --git https://github.com/snesan821/brain brain-notes-cli
+```
+
+If you keep both installations, put the preferred bin directory first on `PATH`. Use `uv tool dir --bin` to locate uv's bin directory. Cargo uses `~/.cargo/bin` by default. Reinstalling with `uv tool install --force` updates uv's installation. After switching, verify the resolved executable in your shell.
+
+```sh
+hash -r
+command -v brain
+```
 
 ### Tell your agent
 
@@ -46,7 +67,7 @@ Set the corpus with `--corpus DIR`, `BRAIN_CORPUS`, or the `corpus` key under `[
 
 Brain keeps one index per corpus in your user data folder, `${XDG_DATA_HOME:-~/.local/share}/brain/index-<hash of the corpus path>.sqlite3`. The folder is created with mode 0700 and each index file with mode 0600. Because the name comes from the corpus path, use the same corpus path each time. Nothing is written inside your notes or your working directory. Set a specific index path with `--db FILE`, `BRAIN_DB`, or the `database` TOML key. Settings resolve in this order from highest to lowest priority: command-line flags, environment, TOML, defaults. Relative TOML values resolve beside that file. Flag and environment paths resolve from the working directory. The local database contains note text, so treat it like the original notes.
 
-`brain index` detects added, edited, and deleted Markdown files. Notes with non-UTF-8 filenames and notes that cannot be read are skipped with a warning on stderr instead of stopping the run. Run it when the corpus changes. `brain find` uses porter stemming and weighted BM25. `brain ask` returns evidence and highlights the newest dated match. `brain why` puts decisions first. `brain recent` lists dated passages, optionally filtered by a topic. See [AGENTS.md](AGENTS.md) for CLI flags, exit codes, and JSON fields.
+`brain index` detects added, edited, and deleted Markdown files. Indexing requires a Unix platform with directory-relative, no-follow file opens. Corpus roots must resolve to valid UTF-8 paths. If an older Rust index has an ambiguous corpus path containing the replacement character U+FFFD, select a new database and reindex. Notes with non-UTF-8 filenames and notes that cannot be read are skipped with a warning on stderr instead of stopping the run. Run it when the corpus changes. `brain find` uses porter stemming and weighted BM25. `brain ask` returns evidence and highlights the newest dated match. `brain why` puts decisions first. `brain recent` lists dated passages, optionally filtered by a topic. See [AGENTS.md](AGENTS.md) for CLI flags, exit codes, and JSON fields.
 
 ## Optional hybrid search
 
@@ -75,19 +96,25 @@ Rust and Python share the `brain` executable name, CLI settings, and SQLite inde
 
 The Rust `brain demo [QUERY]` command indexes and searches the 30 bundled sample notes in a temporary directory. Its default query is `greenhouse irrigation`, and it accepts `--limit` and `--json`.
 
-For equal BM25 scores, both implementations sort by ascending passage row ID, including at the result limit.
+Both implementations normalize queries to NFC and split them into runs of Unicode 14.0 letters and numbers. Characters first assigned after Unicode 14.0 act as separators. A shared Unicode 14.0 lowercase mapping deduplicates query terms before SQLite FTS5 ranks the matches. For equal BM25 scores, both implementations sort by ascending passage row ID, including at the result limit.
 
 ## Benchmarks
 
-On a generated corpus of 10,000 notes, the Rust release binary indexed 50,000 passages in 0.345 s. The Python CLI took 2.027 s. Search timings include process startup, lookup, and output.
+Measured December 4, 2026 on Linux with an Intel Core i7-11800H, the Cargo release build, and Python 3.12.3. The generated corpora contain 10,000 notes with 50,000 passages and 100,000 notes with 500,000 passages. Both CLIs searched for `greenhouse irrigation` and returned identical ranked JSON.
 
-| Command | Median (ms) | p90 (ms) |
-| --- | ---: | ---: |
-| Rust `brain find` | 4.23 | 4.50 |
-| Python `brain find` | 49.87 | 52.96 |
-| `rg -i -n` | 13.10 | 14.08 |
-| SQLite `LIKE` | 22.12 | 25.07 |
+| Command | Result count | Output format | 10,000 notes | 100,000 notes |
+| --- | ---: | --- | ---: | ---: |
+| Rust `brain index` | 1 / 1 | JSON summary | 0.406 s (0.390–0.421) | 4.506 s (4.397–4.565) |
+| Python `brain index` | 1 / 1 | JSON summary | 1.378 s (1.336–1.415) | 13.958 s (13.705–14.864) |
+| Rust `brain find` | 10 / 10 | ranked JSON hits | 3.51 / 3.69 ms | 17.93 / 19.95 ms |
+| Python `brain find` | 10 / 10 | ranked JSON hits | 44.40 / 45.57 ms | 62.04 / 65.12 ms |
+| `rg -i -n` (substring baseline) | 2,000 / 20,000 | matching source lines | 12.40 / 14.29 ms | 81.95 / 86.12 ms |
+| SQLite `LIKE` (substring baseline) | 2,000 / 20,000 | pipe-delimited file and passage line | 20.00 / 20.60 ms | 201.30 / 208.83 ms |
 
-See the [December 4, 2026 results](benchmarks/RESULTS-rust.md) for the 100,000-note run, how to reproduce the benchmark, and the release binary size.
+Result counts are shown in corpus-size order. Search timings show the median and p90 of 20 fresh processes after one warm-up per command, including startup and output. For this warm Rust and Python comparison, Rust's median search time was 12.6× lower at 10,000 notes and 3.5× lower at 100,000 notes. The substring baselines emit all matches and illustrate different retrieval workloads.
+
+Index timings show the median and min–max across four fresh databases per CLI. The runner reads the note files before each pair of builds and alternates implementation order. The spread shows index-run variance with the note cache warmed.
+
+Run `python3 benchmarks/bench_rust.py` from a checkout with Cargo, a C compiler, Python, ripgrep, and the SQLite CLI. The runner builds Rust, installs the Python console script in a temporary environment, and prints result counts, formats, and individual index trials. See the [earlier Rust port measurements](benchmarks/RESULTS-rust.md) for the original build profile.
 
 part of Drumlin Commons · installs and custom builds: [drumlinlabs.si](https://drumlinlabs.si/?ref=github-brain)
