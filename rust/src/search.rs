@@ -69,6 +69,7 @@ pub fn lexical(
     query: &str,
     limit: u16,
     decisions: bool,
+    weights: [f64; 3],
 ) -> rusqlite::Result<Vec<Hit>> {
     let expression = match_expression(query);
     if expression.is_empty() {
@@ -76,7 +77,7 @@ pub fn lexical(
     }
     let sql = if decisions {
         format!(
-            "SELECT {COLUMNS}, bm25(search_text, 1.0, 0.6, 0.3) AS rank
+            "SELECT {COLUMNS}, bm25(search_text, ?, ?, ?) AS rank
              FROM search_text JOIN chunks c ON c.id = search_text.rowid
              JOIN notes n ON n.id = c.note
              WHERE search_text MATCH ?
@@ -86,7 +87,7 @@ pub fn lexical(
         // Rank and limit inside FTS5 before fetching the passage bodies.
         format!(
             "WITH ranked AS MATERIALIZED (
-                SELECT rowid, bm25(search_text, 1.0, 0.6, 0.3) AS rank
+                SELECT rowid, bm25(search_text, ?, ?, ?) AS rank
                 FROM search_text WHERE search_text MATCH ?
                 ORDER BY rank, rowid LIMIT ?
              ) SELECT {COLUMNS}, ranked.rank
@@ -95,7 +96,10 @@ pub fn lexical(
         )
     };
     db.prepare(&sql)?
-        .query_map(params![expression, limit], |row| hit(row, row.get(7)?))?
+        .query_map(
+            params![weights[0], weights[1], weights[2], expression, limit],
+            |row| hit(row, row.get(7)?),
+        )?
         .collect()
 }
 

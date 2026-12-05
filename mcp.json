@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "brain": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "--from",
+        "brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain",
+        "brain",
+        "mcp"
+      ]
+    }
+  }
+}

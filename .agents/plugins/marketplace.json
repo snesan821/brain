@@ -1,0 +1,20 @@
+{
+  "name": "brain",
+  "interface": {
+    "displayName": "brain"
+  },
+  "plugins": [
+    {
+      "name": "brain",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

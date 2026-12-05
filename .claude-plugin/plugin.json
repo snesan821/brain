@@ -1,0 +1,30 @@
+{
+  "name": "brain",
+  "version": "0.2.0",
+  "description": "Search local Markdown notes with file:line cites, and save decisions to a notes inbox. Adds the brain MCP server and the brain skill.",
+  "author": {
+    "name": "Sri Nesan"
+  },
+  "homepage": "https://github.com/snesan821/brain",
+  "repository": "https://github.com/snesan821/brain",
+  "license": "MIT",
+  "keywords": [
+    "notes",
+    "markdown",
+    "search",
+    "memory",
+    "mcp",
+    "sqlite"
+  ],
+  "mcpServers": {
+    "brain": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain",
+        "brain",
+        "mcp"
+      ]
+    }
+  }
+}

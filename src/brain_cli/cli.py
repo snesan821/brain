@@ -7,8 +7,8 @@ import sqlite3
 import sys
 import tomllib
 
-from . import hybrid, search, store
-from .settings import BrainError, resolve_settings
+from . import agents, commands, notefiles
+from .settings import BrainError, ConfigError, resolve_settings
 
 JSON_VERSION = 1
 # A dash followed by these characters is a number, so it is accepted as a query, as clap
@@ -17,8 +17,8 @@ NEGATIVE_NUMBER = re.compile(r"-(?:[0-9]+(?:\.[0-9]*)?(?:[eE][0-9]+)?)?\Z")
 LONG_COUNT = re.compile(r"\s*([+-]?)(\d+(?:_\d+)*)\s*")
 # Control characters and the bidirectional embedding, override, and isolate controls, which can
 # reorder a displayed line. Directional marks (U+200E, U+200F, U+061C) print unchanged.
-CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
-TEXT_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f‪-‮⁦-⁩]")
+TEXT_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f‪-‮⁦-⁩]")
 
 
 def count(value):
@@ -79,63 +79,122 @@ def parser():
     cli = argparse.ArgumentParser(
         prog="brain", parents=[common], description="Search local Markdown notes with line citations.",
     )
-    commands = cli.add_subparsers(dest="command", required=True)
+    commands_ = cli.add_subparsers(dest="command", required=True)
 
     cli._negative_number_matcher = NEGATIVE_NUMBER
 
     def command(name, help_text, *, query=None, limit=None):
-        sub = commands.add_parser(name, help=help_text, description=help_text, parents=[common])
+        sub = commands_.add_parser(name, help=help_text, description=help_text, parents=[common])
         sub._negative_number_matcher = NEGATIVE_NUMBER
         if query:
             sub.add_argument("query", nargs="?" if name == "recent" else None, help=query)
         if limit:
-            sub.add_argument("-n", "--limit", type=positive, default=limit, help=f"maximum hits (default {limit})")
+            sub.add_argument("-n", "--limit", type=positive, default=None if name == "find" else limit,
+                             help=f"maximum hits (default {'[search] limit, ' if name == 'find' else ''}{limit})")
         return sub
 
-    command("index", "Update the index from added, edited, and deleted notes.")
+    index = command("index", "Update the index from added, edited, and deleted notes.")
+    index.add_argument("--rebuild", action="store_true", help="drop every entry and index again with current settings")
     find = command("find", "Find passages ranked by BM25.", query="words to search for", limit=10)
-    find.add_argument("--hybrid", action="store_true", help="combine BM25 and local embeddings")
+    find.add_argument("--hybrid", action="store_true", default=None, help="combine BM25 and local embeddings")
+    find.add_argument("--no-hybrid", dest="hybrid", action="store_false", help="BM25 only, even if [search] hybrid is on")
     command("ask", "Find evidence and identify the newest dated hit.", query="question or topic", limit=8)
     command("why", "Find evidence with decisions first.", query="decision or topic", limit=10)
     recent = command("recent", "List dated passages, newest first.", query="optional topic", limit=20)
     recent.add_argument("--days", type=nonnegative, default=30, help="days back from today (default 30)")
     command("stats", "Show index counts, dates, and embedding coverage.")
     command("embed", "Compute missing local embeddings for hybrid search.")
+    command("config", "Show every setting, its value, and where it came from.")
+    init = command("init", "Create a notes folder, save it in the user config, and index it.")
+    init.add_argument("directory", metavar="DIR", help="notes folder to create or use")
+    mcp = command("mcp", "Serve the notes to agents over MCP (stdio).")
+    mcp.add_argument("--read-only", action="store_true", default=None, help="hide the remember and sync tools")
+    setup = command("setup", "Print each agent's command to register brain mcp.")
+    setup.add_argument("agent", nargs="?", default="all", choices=(*agents.AGENTS, "all"),
+                       help="agent to set up (default all)")
+    setup.add_argument("--apply", action="store_true", help="run the printed commands with each agent's own CLI")
+    remember = command("remember", "Append a dated entry to the inbox and index it.")
+    remember.add_argument("text", help="the entry; use - to read it from stdin")
+    remember.add_argument("--title", help="short heading for the entry")
+    remember.add_argument("--decision", action="store_true", help="mark the entry as a decision")
+    remember.add_argument("--tag", dest="tags", action="append", default=[], metavar="TAG", help="add a tag (repeatable)")
     return cli
 
 
+def flags_of(args):
+    flags = {}
+    if args.command == "find":
+        flags["search.limit"] = (args.limit, "--limit")
+        flags["search.hybrid"] = (args.hybrid, "--no-hybrid" if args.hybrid is False else "--hybrid")
+    if args.command == "mcp" and args.read_only:
+        flags["brain.read_only"] = (True, "--read-only")
+    return flags
+
+
 def run(args):
-    settings = resolve_settings(args)
     command = args.command
+    if command == "init":
+        return commands.init(args, args.directory)
+    settings = resolve_settings(args, flags_of(args))
+    if command == "config":
+        return commands.config(settings)
+    if command == "mcp":
+        from . import mcp_server
+
+        mcp_server.serve(settings)
+        return None
+    if command == "setup":
+        return agents.setup(settings, args.agent, args.apply)
     if command == "index":
-        return store.index(settings)
-    with store.database(settings, write=command == "embed") as db:
-        if command == "stats":
-            return {**store.stats(db), "embeddings": hybrid.embedding_status(db)}
-        if command == "embed":
-            return hybrid.embed(db)
-        query = getattr(args, "query", None)
-        if command == "recent":
-            since, through, hits = search.recent(db, query, args.days, args.limit)
-            return {"query": query, "since": since, "through": through, "hits": hits}
-        if command == "find":
-            mode = "hybrid" if args.hybrid else "bm25"
-            if args.hybrid:
-                pool = max(64, args.limit * 3)
-                lexical_hits = search.lexical(db, query, pool)
-                semantic_hits = hybrid.semantic(db, query, pool)
-                hits = search.fuse(lexical_hits, semantic_hits, args.limit)
-            else:
-                hits = search.lexical(db, query, args.limit)
-            return {"query": query, "mode": mode, "hits": hits}
-        hits = search.lexical(db, query, args.limit, decisions_first=command == "why")
-        payload = {"query": query, "hits": hits}
-        if command == "ask":
-            payload["latest"] = max((hit for hit in hits if hit["date"]), key=lambda hit: hit["date"], default=None)
-        return payload
+        return commands.index(settings, rebuild=args.rebuild)
+    if command == "stats":
+        return commands.stats(settings)
+    if command == "embed":
+        return commands.embed(settings)
+    if command == "remember":
+        entry = sys.stdin.read() if args.text == "-" else args.text
+        return notefiles.remember(settings, entry, args.title, args.decision, args.tags)
+    query = getattr(args, "query", None)
+    if command == "recent":
+        return commands.recent(settings, query, args.days, args.limit)
+    if command == "find":
+        return commands.find(settings, query)
+    if command == "ask":
+        return commands.ask(settings, query, args.limit)
+    return commands.why(settings, query, args.limit)
 
 
-def display(payload):
+def display_config(payload):
+    for entry in payload["settings"]:
+        value = json.dumps(entry["value"], ensure_ascii=False)
+        origin = f" {entry['from']}" if entry["from"] else ""
+        print(f"{entry['key']} = {line(value)}  ({entry['source']}{line(origin)})")
+    for entry in payload["imports"]:
+        print(f"import {entry['kind']} from {line(json.dumps(entry['from'], ensure_ascii=False))}  "
+              f"({entry['source']} {line(entry['file'])})")
+    project, user = payload["files"]["project"], payload["files"]["user"]
+    print(f"project config: {line(project) if project else '—'}")
+    print(f"user config: {line(user) if user else '—'}")
+
+
+def display_init(payload):
+    print(f"notes folder: {line(payload['corpus'])}{' (created)' if payload['created_corpus'] else ''}")
+    print(f"user config: {line(payload['config'])} ({'written' if payload['created_config'] else 'unchanged'})")
+    print(f"indexed: {payload['index']['notes']} notes, {payload['index']['chunks']} passages")
+
+
+def display(command, payload):
+    if command == "config":
+        return display_config(payload)
+    if command == "init":
+        return display_init(payload)
+    if command == "setup":
+        return agents.display(payload, line)
+    if command == "remember":
+        print(f"saved: {line(payload['cite'])}{' (decision)' if payload['decision'] else ''}")
+        if payload["redacted"]:
+            print(f"redacted: {payload['redacted']} key-shaped strings")
+        return None
     if "hits" in payload:
         if not payload["hits"]:
             print("No matching passages.")
@@ -153,6 +212,7 @@ def display(payload):
                     print(f"  {key}: {line(item)}")
             else:
                 print(f"{label}: {line(value) if value is not None else '—'}")
+    return None
 
 
 def main(argv=None):
@@ -160,12 +220,17 @@ def main(argv=None):
     args = cli.parse_args(argv)
     try:
         payload = run(args)
+    except ConfigError as error:
+        print(f"brain: {error}", file=sys.stderr)
+        return 2
     except (BrainError, OSError, sqlite3.Error, tomllib.TOMLDecodeError) as error:
         print(f"brain: {error}", file=sys.stderr)
         return 1
+    if payload is None:
+        return 0
     if getattr(args, "json", False):
         output = json.dumps({"schema_version": JSON_VERSION, "command": args.command, **payload}, allow_nan=False)
         sys.stdout.buffer.write(output.encode("ascii") + b"\n")
     else:
-        display(payload)
+        display(args.command, payload)
     return 0

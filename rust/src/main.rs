@@ -14,13 +14,16 @@ use std::{
     process::ExitCode,
 };
 
+use std::path::{Path, PathBuf};
+
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use serde::Serialize;
-use serde_json::ser::Formatter;
+use serde_json::{Value, json, ser::Formatter};
 
 use search::Hit;
-use settings::{Paths, Settings, decimal_value, whitespace};
+use settings::{ConfigError, Flags, Paths, Settings, decimal_value, whitespace};
+use store::Open;
 
 #[derive(Parser)]
 #[command(
@@ -44,19 +47,26 @@ struct Cli {
 enum Command {
     /// Update the index from added, edited, and deleted notes.
     #[command(args_override_self = true, infer_long_args = true)]
-    Index,
+    Index {
+        /// Drop every entry and index again with current settings
+        #[arg(long)]
+        rebuild: bool,
+    },
     /// Find passages ranked by BM25.
     #[command(args_override_self = true, infer_long_args = true)]
     Find {
         /// Words to search for
         #[arg(allow_negative_numbers = true)]
         query: String,
-        /// Maximum hits
-        #[arg(short = 'n', long, default_value_t = 10, value_parser = parse_limit, allow_negative_numbers = true)]
-        limit: u16,
+        /// Maximum hits (default [search] limit, 10)
+        #[arg(short = 'n', long, value_parser = parse_limit, allow_negative_numbers = true)]
+        limit: Option<u16>,
         /// Combine BM25 and local embeddings (Python only)
-        #[arg(long)]
+        #[arg(long, overrides_with = "no_hybrid")]
         hybrid: bool,
+        /// BM25 only, even if [search] hybrid is on
+        #[arg(long = "no-hybrid", overrides_with = "hybrid")]
+        no_hybrid: bool,
     },
     /// Find evidence and identify the newest dated hit.
     #[command(args_override_self = true, infer_long_args = true)]
@@ -97,6 +107,34 @@ enum Command {
     /// Compute missing local embeddings for hybrid search (Python only).
     #[command(args_override_self = true, infer_long_args = true)]
     Embed,
+    /// Show every setting, its value, and where it came from.
+    #[command(args_override_self = true, infer_long_args = true)]
+    Config,
+    /// Create a notes folder, save it in the user config, and index it.
+    #[command(args_override_self = true, infer_long_args = true)]
+    Init {
+        /// Notes folder to create or use
+        #[arg(value_name = "DIR")]
+        directory: PathBuf,
+    },
+    /// Serve the notes to agents over MCP (Python only).
+    #[command(disable_help_flag = true)]
+    Mcp {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+        rest: Vec<String>,
+    },
+    /// Print each agent's command to register brain mcp (Python only).
+    #[command(disable_help_flag = true)]
+    Setup {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+        rest: Vec<String>,
+    },
+    /// Append a dated entry to the inbox and index it (Python only).
+    #[command(disable_help_flag = true)]
+    Remember {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+        rest: Vec<String>,
+    },
     /// Index and search the bundled sample notes in a temporary directory.
     #[command(args_override_self = true, infer_long_args = true)]
     Demo {
@@ -271,14 +309,10 @@ fn run_demo<'a>(paths: &Paths, query: &'a str, limit: u16) -> Result<Find<'a>> {
     for (name, contents) in NOTES {
         fs::write(corpus.join(name), contents)?;
     }
-    let settings = Settings {
-        corpus: corpus.canonicalize()?,
-        database: tmp.path().join("demo.sqlite3"),
-        private: false,
-    };
-    store::index(&settings)?;
-    let hits = store::database(&settings, false, |db| {
-        Ok(search::lexical(db, query, limit, false)?)
+    let settings = Settings::demo(corpus.canonicalize()?, tmp.path().join("demo.sqlite3"));
+    store::index(&settings, false)?;
+    let hits = store::database(&settings, Open::Read, |db| {
+        Ok(search::lexical(db, query, limit, false, settings.weights)?)
     })?;
     Ok(Find {
         query,
@@ -287,10 +321,182 @@ fn run_demo<'a>(paths: &Paths, query: &'a str, limit: u16) -> Result<Find<'a>> {
     })
 }
 
+/// JSON with the separators Python's json.dumps uses, leaving non-ASCII text as is.
+fn plain_json(value: &Value) -> String {
+    struct Plain;
+    impl Formatter for Plain {
+        fn begin_array_value<W: Write + ?Sized>(
+            &mut self,
+            writer: &mut W,
+            first: bool,
+        ) -> io::Result<()> {
+            if first {
+                Ok(())
+            } else {
+                writer.write_all(b", ")
+            }
+        }
+        fn begin_object_key<W: Write + ?Sized>(
+            &mut self,
+            writer: &mut W,
+            first: bool,
+        ) -> io::Result<()> {
+            if first {
+                Ok(())
+            } else {
+                writer.write_all(b", ")
+            }
+        }
+        fn begin_object_value<W: Write + ?Sized>(&mut self, writer: &mut W) -> io::Result<()> {
+            writer.write_all(b": ")
+        }
+    }
+    let mut bytes = Vec::new();
+    value
+        .serialize(&mut serde_json::Serializer::with_formatter(
+            &mut bytes, Plain,
+        ))
+        .expect("serialize a JSON value");
+    String::from_utf8(bytes).expect("JSON is UTF-8")
+}
+
+fn display_config(out: &mut impl Write, report: &Value) -> Result<()> {
+    for entry in report["settings"].as_array().into_iter().flatten() {
+        let origin = entry["from"]
+            .as_str()
+            .map(|from| format!(" {from}"))
+            .unwrap_or_default();
+        writeln!(
+            out,
+            "{} = {}  ({}{})",
+            entry["key"].as_str().unwrap_or_default(),
+            printable::line(&plain_json(&entry["value"])),
+            entry["source"].as_str().unwrap_or_default(),
+            printable::line(&origin)
+        )?;
+    }
+    for entry in report["imports"].as_array().into_iter().flatten() {
+        writeln!(
+            out,
+            "import {} from {}  ({} {})",
+            entry["kind"].as_str().unwrap_or_default(),
+            printable::line(&plain_json(&entry["from"])),
+            entry["source"].as_str().unwrap_or_default(),
+            printable::line(entry["file"].as_str().unwrap_or_default())
+        )?;
+    }
+    for (label, name) in [("project config", "project"), ("user config", "user")] {
+        let file = report["files"][name]
+            .as_str()
+            .map_or("—".into(), printable::line);
+        writeln!(out, "{label}: {file}")?;
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct Init {
+    corpus: String,
+    config: String,
+    created_corpus: bool,
+    created_config: bool,
+    index: store::IndexCounts,
+}
+
+fn run_init(paths: Paths, directory: &Path) -> Result<Init> {
+    let target = std::env::current_dir()?.join(settings::expand(directory)?);
+    let mut created_corpus = false;
+    if !target.exists() {
+        fs::create_dir_all(&target)?;
+        created_corpus = true;
+    } else if !target.is_dir() {
+        bail!("{} exists and is not a folder", target.display());
+    }
+    let target = settings::resolve(&target)?;
+    let mut path = settings::user_config_path()?;
+    let mut created_config = false;
+    if path.is_file() {
+        path = settings::resolve(&path)?;
+        if settings::configured_corpus(&path)?.as_ref() != Some(&target) {
+            bail!(
+                "user config {} already exists; set corpus under [brain] there instead",
+                path.display()
+            );
+        }
+    } else {
+        fs::create_dir_all(path.parent().unwrap())?;
+        let contents = format!(
+            "# brain user settings. Run brain config to see every setting and where it comes from.
+[brain]
+corpus = {}
+",
+            settings::toml_string(&target.to_string_lossy())
+        );
+        let mut file = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => bail!(
+                "user config {} appeared while writing it; run brain init again",
+                path.display()
+            ),
+            Err(error) => return Err(error.into()),
+        };
+        file.write_all(contents.as_bytes())?;
+        path = settings::resolve(&path)?;
+        created_config = true;
+    }
+    let flags = Flags {
+        values: vec![("brain.corpus", json!(target.to_string_lossy()), "init")],
+    };
+    let settings = Settings::load(paths, flags)?;
+    let index = store::index(&settings, false)?;
+    Ok(Init {
+        corpus: target.to_string_lossy().into_owned(),
+        config: path.to_string_lossy().into_owned(),
+        created_corpus,
+        created_config,
+        index,
+    })
+}
+
 fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
     match &cli.command {
-        Command::Find { hybrid: true, .. } | Command::Embed => {
+        Command::Embed => {
             bail!("hybrid search and embeddings are Python-only; use the Python brain CLI");
+        }
+        Command::Mcp { .. } | Command::Setup { .. } | Command::Remember { .. } => {
+            bail!("this command is Python-only; use the Python brain CLI");
+        }
+        Command::Init { directory } => {
+            let directory = directory.clone();
+            let result = run_init(cli.paths, &directory)?;
+            if cli.json {
+                return json(out, "init", result);
+            }
+            writeln!(
+                out,
+                "notes folder: {}{}
+user config: {} ({})
+indexed: {} notes, {} passages",
+                printable::line(&result.corpus),
+                if result.created_corpus {
+                    " (created)"
+                } else {
+                    ""
+                },
+                printable::line(&result.config),
+                if result.created_config {
+                    "written"
+                } else {
+                    "unchanged"
+                },
+                result.index.notes,
+                result.index.chunks
+            )?;
+            return Ok(());
         }
         Command::Demo { query, limit } => {
             let result = run_demo(&cli.paths, query, *limit)?;
@@ -302,9 +508,40 @@ fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
         }
         _ => {}
     }
-    let settings = Settings::load(cli.paths)?;
-    if matches!(cli.command, Command::Index) {
-        let counts = store::index(&settings)?;
+    let mut flags = Flags::default();
+    if let Command::Find {
+        limit,
+        hybrid,
+        no_hybrid,
+        ..
+    } = &cli.command
+    {
+        if let Some(limit) = limit {
+            flags.values.push(("search.limit", json!(limit), "--limit"));
+        }
+        if *hybrid {
+            flags
+                .values
+                .push(("search.hybrid", json!(true), "--hybrid"));
+        } else if *no_hybrid {
+            flags
+                .values
+                .push(("search.hybrid", json!(false), "--no-hybrid"));
+        }
+    }
+    let settings = Settings::load(cli.paths, flags)?;
+    if matches!(cli.command, Command::Config) {
+        let report = serde_json::to_value(&settings.report)?;
+        if cli.json {
+            return json(out, "config", report);
+        }
+        return display_config(out, &report);
+    }
+    if matches!(cli.command, Command::Find { .. }) && settings.hybrid {
+        bail!("hybrid search and embeddings are Python-only; use the Python brain CLI");
+    }
+    if let Command::Index { rebuild } = cli.command {
+        let counts = store::index(&settings, rebuild)?;
         if cli.json {
             return json(out, "index", counts);
         }
@@ -324,9 +561,11 @@ fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
     }
 
     let why = matches!(&cli.command, Command::Why { .. });
-    store::database(&settings, false, |db| match cli.command {
+    let weights = settings.weights;
+    let search_limit = settings.search_limit;
+    store::database(&settings, Open::Read, |db| match cli.command {
         Command::Find { query, limit, .. } => {
-            let hits = search::lexical(db, &query, limit, false)?;
+            let hits = search::lexical(db, &query, limit.unwrap_or(search_limit), false, weights)?;
             if cli.json {
                 json(
                     out,
@@ -342,7 +581,7 @@ fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
             }
         }
         Command::Ask { query, limit } | Command::Why { query, limit } => {
-            let hits = search::lexical(db, &query, limit, why)?;
+            let hits = search::lexical(db, &query, limit, why, weights)?;
             let latest = hits
                 .iter()
                 .filter(|hit| hit.date.is_some())
@@ -406,7 +645,11 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("brain: {error:#}");
-            ExitCode::FAILURE
+            if error.downcast_ref::<ConfigError>().is_some() {
+                ExitCode::from(2)
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
 }

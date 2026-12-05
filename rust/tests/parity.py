@@ -42,6 +42,7 @@ class Harness:
             **clean_environment(),
             "PYTHONPATH": str(ROOT / "src"),
             "XDG_DATA_HOME": str(workspace / "data"),
+            "XDG_CONFIG_HOME": str(workspace / "config-home"),
         }
 
     def run(self, language, *args, env=None, cwd=None):
@@ -640,6 +641,259 @@ def terminal_controls(harness):
     assert f"Alert: {arabic} (2026){marks}mixed text.\n".encode() in text, text
 
 
+CUSTOM_CONFIG = """[search]
+weights = {body = 1.0, heading = 2.5, path = 0.1}
+
+[parse]
+exclude = ["batch-09/**", "**/*-trail-*.md"]
+decision_markers = ["Status", "We chose", "Decision:"]
+max_lines = 3
+max_chars = 120
+frontmatter_date_keys = ["updated", "date"]
+"""
+
+
+def golden_custom(harness, name, corpus, full_notes):
+    """The same 40 queries with non-default [search] and [parse] settings in both CLIs."""
+    config = harness.workspace / f"custom-{len(name)}.toml"
+    config.write_text(CUSTOM_CONFIG, encoding="utf-8")
+    python_args = ("--config", config, "--corpus", corpus, "--db", harness.workspace / f"{len(name)}-py-custom.sqlite3")
+    rust_args = ("--config", config, "--corpus", corpus, "--db", harness.workspace / f"{len(name)}-rs-custom.sqlite3")
+    indexed = harness.payload("Python", *python_args, "index")
+    assert harness.payload("Rust", *rust_args, "index") == indexed
+    assert 0 < indexed["notes"] < full_notes, indexed
+    for query in QUERIES:
+        for command in ("find", "why"):
+            expected = harness.payload("Python", *python_args, command, "--", query)
+            assert harness.payload("Rust", *rust_args, command, "--", query) == expected, (name, command, query)
+    stats = [harness.payload(language, *args, "stats") for language, args in (("Rust", rust_args), ("Python", python_args))]
+    for item in stats:
+        item.pop("indexed_at")
+    assert stats[0] == stats[1], stats
+    print(f"{name}, custom config: {len(QUERIES)}/{len(QUERIES)} exact find and why payloads "
+          f"({indexed['notes']} of {full_notes} notes after exclude)")
+
+
+def toml_value(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value)
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{key} = {toml_value(item)}" for key, item in value.items()) + "}"
+    return "[" + ", ".join(toml_value(item) for item in value) + "]"
+
+
+# key, user value, project value, environment variable and text, flag
+MATRIX = (
+    ("brain.corpus", "u-notes", "p-notes", ("BRAIN_CORPUS", "e-notes"), ("--corpus", "f-notes")),
+    ("brain.database", "u.sqlite3", "p.sqlite3", ("BRAIN_DB", "e.sqlite3"), ("--db", "f.sqlite3")),
+    ("brain.inbox", "u-in", "p-in", ("BRAIN_INBOX", "e-in"), None),
+    ("brain.read_only", True, False, ("BRAIN_READ_ONLY", "1"), None),
+    ("search.limit", 3, 4, ("BRAIN_SEARCH_LIMIT", "5"), None),
+    ("search.hybrid", True, False, ("BRAIN_SEARCH_HYBRID", "true"), None),
+    ("search.weights", {"body": 2.0}, {"heading": 1.5}, ("BRAIN_SEARCH_WEIGHTS", "{path = 0.9}"), None),
+    ("parse.exclude", ["u/**"], ["p/**"], ("BRAIN_PARSE_EXCLUDE", '["e/**"]'), None),
+    ("parse.decision_markers", ["U:"], ["P:"], ("BRAIN_PARSE_DECISION_MARKERS", '["E:"]'), None),
+    ("parse.max_lines", 5, 6, ("BRAIN_PARSE_MAX_LINES", "7"), None),
+    ("parse.max_chars", 500, 600, ("BRAIN_PARSE_MAX_CHARS", "700"), None),
+    ("parse.frontmatter_date_keys", ["u"], ["p"], ("BRAIN_PARSE_FRONTMATTER_DATE_KEYS", '["e"]'), None),
+    ("mcp.tools", ["search"], ["search", "ask"], ("BRAIN_MCP_TOOLS", '["why"]'), None),
+    ("mcp.index_on_start", False, True, ("BRAIN_MCP_INDEX_ON_START", "0"), None),
+)
+
+
+def config_entry(payload, key):
+    return next(entry for entry in payload["settings"] if entry["key"] == key)
+
+
+def config_precedence(harness):
+    """Every key: default < user config < project config < environment < flag, in both CLIs."""
+    workspace = harness.workspace
+    user_dir = workspace / "config-home" / "brain"
+    user_dir.mkdir(parents=True)
+    project_dir = workspace / "project"
+    project_dir.mkdir()
+    sources = []
+    for key, user, project, (variable, text), flag in MATRIX:
+        table, name = key.split(".")
+        (user_dir / "brain.toml").unlink(missing_ok=True)
+        (project_dir / "brain.toml").unlink(missing_ok=True)
+        steps = [("default", {}, ())]
+        steps.append(("user", {}, ()))
+        steps.append(("project", {}, ()))
+        steps.append(("env", {variable: text}, ()))
+        if flag:
+            steps.append(("flag", {variable: text}, flag))
+        for source, env, flags in steps:
+            if source == "user":
+                (user_dir / "brain.toml").write_text(f"[{table}]\n{name} = {toml_value(user)}\n", encoding="utf-8")
+            if source == "project":
+                (project_dir / "brain.toml").write_text(f"[{table}]\n{name} = {toml_value(project)}\n", encoding="utf-8")
+            payloads = [harness.payload(language, *flags, "config", env=env, cwd=project_dir)
+                        for language in ("Python", "Rust")]
+            assert payloads[0] == payloads[1], (key, source, payloads)
+            entry = config_entry(payloads[0], key)
+            assert entry["source"] == source, (key, source, entry)
+            sources.append(source)
+    print(f"config_precedence: {len(MATRIX)} keys, {len(sources)} source checks, identical JSON in both CLIs")
+
+
+def config_errors_exit_2(harness):
+    """Unknown keys and invalid values exit 2 with the same message in both CLIs."""
+    workspace = harness.workspace
+    config = workspace / "brain.toml"
+    cases = (
+        ("[serach]\nlimit = 1\n", "unknown setting 'serach'"),
+        ("[search]\nlimt = 1\n", "unknown setting 'search.limt'"),
+        ("[search]\nweights = {title = 1.0}\n", "unknown setting 'search.weights.title'"),
+        ("[[import]]\nkind = \"files\"\nfrom = \"x\"\nfolder = \"y\"\n", "unknown setting 'import.folder'"),
+        ("corpus = \"x\"\n", "unknown setting 'corpus'"),
+        ("[search]\nlimit = 0\n", "invalid setting 'search.limit'"),
+        ("[search]\nlimit = \"10\"\n", "invalid setting 'search.limit'"),
+        ("[search]\nhybrid = \"yes\"\n", "invalid setting 'search.hybrid'"),
+        ("[search]\nweights = {body = -1}\n", "invalid setting 'search.weights'"),
+        ("[parse]\nmax_lines = 1.5\n", "invalid setting 'parse.max_lines'"),
+        ("[parse]\nexclude = [\"\"]\n", "invalid setting 'parse.exclude'"),
+        ("[parse]\nfrontmatter_date_keys = [\"a b\"]\n", "invalid setting 'parse.frontmatter_date_keys'"),
+        ("[mcp]\ntools = [\"nope\"]\n", "invalid setting 'mcp.tools'"),
+        ("[brain]\ninbox = \"../outside\"\n", "invalid setting 'brain.inbox'"),
+        ("[brain]\ncorpus = \"  \"\n", "invalid setting 'brain.corpus'"),
+        ("[[import]]\nkind = \"mystery\"\nfrom = \"x\"\n", "invalid setting 'import.kind'"),
+        ("[[import]]\nfrom = \"x\"\n", "invalid setting 'import.kind'"),
+        ("brain = 3\n", "invalid setting 'brain'"),
+    )
+    for text, message in cases:
+        config.write_text(text, encoding="utf-8")
+        outputs = [harness.invoke(language, "config", code=2) for language in ("Python", "Rust")]
+        assert outputs[0].stderr == outputs[1].stderr, (text, outputs)
+        assert message.encode() in outputs[0].stderr and str(config).encode() in outputs[0].stderr, outputs[0].stderr
+        assert not outputs[0].stdout and not outputs[1].stdout
+    config.unlink()
+    environment = (
+        ({"BRAIN_SEARCH_LIMIT": "abc"}, "invalid BRAIN_SEARCH_LIMIT"),
+        ({"BRAIN_SEARCH_LIMIT": "1001"}, "invalid BRAIN_SEARCH_LIMIT"),
+        ({"BRAIN_READ_ONLY": "yes"}, "invalid BRAIN_READ_ONLY"),
+        ({"BRAIN_PARSE_EXCLUDE": '["a"'}, "invalid BRAIN_PARSE_EXCLUDE"),
+        ({"BRAIN_PARSE_EXCLUDE": '["a"]\nx = 1'}, "invalid BRAIN_PARSE_EXCLUDE"),
+        ({"BRAIN_SEARCH_WEIGHTS": "{size = 1}"}, "invalid BRAIN_SEARCH_WEIGHTS"),
+        ({"BRAIN_CORPUS": "   "}, "invalid BRAIN_CORPUS"),
+    )
+    for env, message in environment:
+        outputs = [harness.invoke(language, "config", env=env, code=2) for language in ("Python", "Rust")]
+        assert outputs[0].stderr == outputs[1].stderr, (env, outputs)
+        assert message.encode() in outputs[0].stderr
+    # Human output matches too.
+    user = workspace / "config-home" / "brain"
+    user.mkdir(parents=True)
+    (user / "brain.toml").write_text(
+        '[brain]\ncorpus = "~/nowhere"\n[parse]\nexclude = ["a/**", "é/**"]\n[[import]]\nkind = "obsidian"\nfrom = "~/vault"\n',
+        encoding="utf-8")
+    texts = [harness.invoke(language, "config").stdout for language in ("Python", "Rust")]
+    assert texts[0] == texts[1], texts
+    assert b"import obsidian from \"~/vault\"  (user " in texts[0]
+    print(f"config_errors_exit_2: {len(cases)} file cases and {len(environment)} environment cases exit 2 with identical messages")
+
+
+def parse_settings(harness):
+    """[parse] settings, the settings fingerprint, and rebuilds behave the same in both CLIs."""
+    workspace = harness.workspace
+    corpus = workspace / "notes"
+    (corpus / "drafts").mkdir(parents=True)
+    (corpus / "archive" / "old").mkdir(parents=True)
+    (corpus / "front.md").write_text(
+        "---\ntitle: Front\nupdated: '2026-03-04T10:00'\ndate: 2026-01-02\n---\n\nKiln frontmatter note.\n\n"
+        "Status: kiln vents open.\n", encoding="utf-8")
+    (corpus / "open-front.md").write_text("---\ndate: 2026-05-06\nKiln never closed.\n", encoding="utf-8")
+    (corpus / "keys 2026-07-08.md").write_text(
+        "---\ndated: 2026-09-09\nmodified: soon\ncreated: 2026-02-03\n---\nKiln created key.\n", encoding="utf-8")
+    (corpus / "markers.md").write_text(
+        "DECİSİON: kiln upper dotted.\n\n- **we chose** kiln bold.\n\nIndecision about kiln.\n\n"
+        "1) Decided kiln numbered.\n\nStatusé kiln accent.\n\nstatus_kiln underscore.\n\n"
+        + "kiln " * 60 + "\n" + "\n".join(f"kiln line {n}" for n in range(9)) + "\n", encoding="utf-8")
+    (corpus / "drafts" / "draft.md").write_text("Kiln draft.\n", encoding="utf-8")
+    (corpus / "archive" / "old" / "a.tmp.md").write_text("Kiln archive.\n", encoding="utf-8")
+    (corpus / "b.tmp.md").write_text("Kiln root tmp.\n", encoding="utf-8")
+    configs = {
+        "default": "",
+        "custom": '[parse]\nexclude = ["archive/**", "*.tmp.md", "**/drafts"]\ndecision_markers = ["Status", "we chose", "decısıon"]\n'
+                  'max_lines = 2\nmax_chars = 90\nfrontmatter_date_keys = ["updated", "created"]\n',
+        "no-markers": "[parse]\ndecision_markers = []\nfrontmatter_date_keys = []\n",
+    }
+    for label, text in configs.items():
+        config = workspace / f"{label}.toml"
+        config.write_text(text, encoding="utf-8")
+        results = {}
+        for language in ("Python", "Rust"):
+            args = ("--config", config, "--corpus", corpus, "--db", workspace / f"{label}-{language}.sqlite3")
+            results[language] = [harness.payload(language, *args, "index")] + [
+                harness.payload(language, *args, *command)
+                for command in (("find", "kiln", "-n", "50"), ("why", "kiln", "-n", "50"),
+                                ("recent", "kiln", "--days", "100000", "-n", "50"), ("stats",))]
+            results[language][-1].pop("indexed_at")
+        assert results["Python"] == results["Rust"], label
+        if label == "custom":
+            files = {hit["file"] for hit in results["Rust"][1]["hits"]}
+            assert files == {"front.md", "open-front.md", "keys 2026-07-08.md", "markers.md"}, files
+            dates = {hit["file"]: hit["date"] for hit in results["Rust"][3]["hits"]}
+            # updated wins over date; created is used when updated is missing; an unclosed block gives no date.
+            assert dates == {"keys 2026-07-08.md": "2026-02-03", "front.md": "2026-03-04"}, dates
+    # Changing [parse] after indexing: both CLIs refuse until a rebuild, and either CLI can rebuild.
+    default = ("--corpus", corpus, "--db", workspace / "shared.sqlite3")
+    custom = ("--config", workspace / "custom.toml", *default)
+    harness.payload("Python", *default, "index")
+    for language in ("Python", "Rust"):
+        for command in (("find", "kiln"), ("index",), ("stats",)):
+            failed = harness.invoke(language, *custom, *command, code=1)
+            assert failed.stderr == b"brain: settings changed; run brain index --rebuild\n", (language, failed.stderr)
+    rebuilt = harness.payload("Rust", *custom, "index", "--rebuild")
+    assert rebuilt["added"] == rebuilt["notes"] == 4 and rebuilt["removed"] == 0, rebuilt
+    assert harness.payload("Python", *custom, "find", "kiln") == harness.payload("Rust", *custom, "find", "kiln")
+    harness.invoke("Rust", *default, "find", "kiln", code=1)
+    assert harness.payload("Python", *default, "index", "--rebuild")["notes"] == 7
+    assert harness.payload("Rust", *default, "index")["unchanged"] == 7
+    # Weights change ranking only, so they need no rebuild.
+    weighted = workspace / "weights.toml"
+    weighted.write_text("[search]\nweights = {body = 0.5, heading = 3, path = 0}\nlimit = 3\n", encoding="utf-8")
+    args = ("--config", weighted, *default, "find", "kiln")
+    assert harness.payload("Python", *args) == harness.payload("Rust", *args)
+    assert len(harness.payload("Rust", *args)["hits"]) == 3
+    assert len(harness.payload("Rust", *args, "-n", "5")["hits"]) == 5
+    hybrid = workspace / "hybrid.toml"
+    hybrid.write_text("[search]\nhybrid = true\n", encoding="utf-8")
+    assert b"Python-only" in harness.invoke("Rust", "--config", hybrid, *default, "find", "kiln", code=1).stderr
+    assert (harness.payload("Rust", "--config", hybrid, *default, "find", "kiln", "--no-hybrid")
+            == harness.payload("Python", "--config", hybrid, *default, "find", "kiln", "--no-hybrid"))
+    print("parse_settings: 3 configs identical in both CLIs; settings-changed refusal and cross-CLI rebuild passed")
+
+
+def init_command(harness):
+    """brain init writes the same user config and index summary in both CLIs."""
+    workspace = harness.workspace
+    results = {}
+    for language in ("Python", "Rust"):
+        home = workspace / f"{language}-config"
+        env = {"XDG_CONFIG_HOME": str(home), "XDG_DATA_HOME": str(workspace / f"{language}-data")}
+        target = workspace / f"{language}-notes"
+        first = harness.payload(language, "init", target, env=env)
+        (target / "one.md").write_text("Decision: keep init simple.\n", encoding="utf-8")
+        second = harness.payload(language, "init", target, env=env)
+        failed = harness.invoke(language, "init", workspace / "elsewhere", env=env, code=1)
+        found = harness.payload(language, "why", "init", env=env, cwd=workspace)
+        config = (home / "brain" / "brain.toml").read_text(encoding="utf-8")
+        results[language] = (
+            {**first, "corpus": None, "config": None}, {**second, "corpus": None, "config": None},
+            failed.stderr.replace(str(home).encode(), b"HOME"), [hit["cite"] for hit in found["hits"]],
+            config.replace(str(target), "TARGET"),
+        )
+        assert first["created_corpus"] and first["created_config"] and not second["created_config"]
+        assert second["index"]["added"] == 1 and found["hits"][0]["cite"] == "one.md:1"
+    assert results["Python"] == results["Rust"], results
+    print("init_command: identical user config, summaries, refusal and follow-up search")
+
+
 REGRESSIONS = {
     "database_path": database_path_regression,
     "corpus_identity": corpus_identity_regression,
@@ -655,6 +909,10 @@ REGRESSIONS = {
     "argument_parity": argument_parity,
     "config_errors": config_errors,
     "terminal_controls": terminal_controls,
+    "config_precedence": config_precedence,
+    "config_errors_exit_2": config_errors_exit_2,
+    "parse_settings": parse_settings,
+    "init_command": init_command,
 }
 
 
@@ -678,6 +936,8 @@ def main():
         generate_notes(generated, 10_000)
         golden(harness, "demo", ROOT / "examples" / "notes", 30, 180)
         golden(harness, "10,000 notes", generated, 10_000, 50_000)
+        golden_custom(harness, "demo", ROOT / "examples" / "notes", 30)
+        golden_custom(harness, "10,000 notes", generated, 10_000)
         interoperability(harness)
         cli_contract(harness)
 

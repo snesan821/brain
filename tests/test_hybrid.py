@@ -51,10 +51,10 @@ def test_index_rolls_back_if_writing_a_note_fails(tmp_path, monkeypatch):
     other.write_text("This file fails to store.\n", encoding="utf-8")
     original = store.add_note
 
-    def fail_on_other(db, name, relative, attrs, lines):
+    def fail_on_other(db, name, relative, attrs, lines, parse):
         if name == other.name:
             raise sqlite3.OperationalError("simulated write failure")
-        return original(db, name, relative, attrs, lines)
+        return original(db, name, relative, attrs, lines, parse)
 
     monkeypatch.setattr(store, "add_note", fail_on_other)
     with pytest.raises(sqlite3.OperationalError):

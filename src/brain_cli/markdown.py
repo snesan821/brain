@@ -4,12 +4,11 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
+from .settings import DEFAULT_PARSE
+
 ISO_DATE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-DECISION = re.compile(
-    r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|__)?"
-    r"(?:decisions?\b|decided\b|we (?:decided|chose|agreed)\b)", re.IGNORECASE,
-)
+DECISION = DEFAULT_PARSE.decision
 UNESCAPED_BRACKET = re.compile(r"(?<!!)\[")
 
 # heading() and link_targets() give the same results as these patterns in linear time.
@@ -163,7 +162,31 @@ def date_in(text):
     return None
 
 
-def passages(lines, file_date):
+def frontmatter_date(lines, keys):
+    """Return the first ISO date under the first listed key in a leading --- frontmatter block."""
+    if not keys or not lines or lines[0].rstrip() != "---":
+        return None
+    for close, line in enumerate(lines[1:], 1):
+        if line.rstrip() in ("---", "..."):
+            break
+    else:
+        return None
+    block = lines[1:close]
+    for key in keys:
+        for line in block:
+            if line.startswith(key):
+                rest = line[len(key):].lstrip(" \t")
+                if rest.startswith(":"):
+                    found = date_in(rest[1:])
+                    if found:
+                        return found
+                    break
+    return None
+
+
+def passages(lines, file_date, parse=DEFAULT_PARSE):
+    decision_pattern = parse.decision
+    max_lines, max_chars = parse.max_lines, parse.max_chars
     headings = []
     block = []
     fence = None
@@ -174,8 +197,9 @@ def passages(lines, file_date):
         heading_date = next((item[2] for item in reversed(headings) if item[2]), file_date)
         text = "\n".join(value for _, value, _ in block)
         prose = [value for _, value, in_fence in block if not in_fence]
-        decision = any(DECISION.match(value) for value in prose)
-        decision = decision or any(DECISION.match(item[1]) for item in headings)
+        decision = decision_pattern is not None and (
+            any(decision_pattern.match(value) for value in prose)
+            or any(decision_pattern.match(item[1]) for item in headings))
         return Passage(block[0][0], block[-1][0], heading,
                        date_in("\n".join(prose)) or heading_date, decision, text)
 
@@ -183,7 +207,7 @@ def passages(lines, file_date):
         marker = FENCE.match(line)
         title = heading(line) if fence is None else None
         if block and (title or (not line.strip() and fence is None)
-                      or len(block) >= 15 or characters + len(line) > 1600):
+                      or len(block) >= max_lines or characters + len(line) > max_chars):
             yield make_passage()
             block.clear()
             characters = 0

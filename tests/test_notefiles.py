@@ -1,0 +1,259 @@
+"""read_note path safety and append-only remember, including concurrent writers."""
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import threading
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+from brain_cli import commands, notefiles, store
+from brain_cli.settings import BrainError, Parse, Settings
+
+ROOT = Path(__file__).resolve().parents[1]
+# Fake keys are assembled at run time so the source holds no key-shaped text.
+FAKE_KEY = "gh" + "p_" + "Q7" * 18
+BLOCK = ["-----" + "BEGIN" + " OPENSSH PRIVATE KEY-----", "b3Blbn" + "NzaC1r" + "ZXktdjE" + "AAAAA",
+         "-----" + "END" + " OPENSSH PRIVATE KEY-----"]
+FENCE = "```"
+
+
+@pytest.fixture
+def notes(tmp_path):
+    corpus = tmp_path / "notes"
+    (corpus / "sub").mkdir(parents=True)
+    (corpus / "a.md").write_text("\n".join(f"line {n}" for n in range(1, 11)) + "\n", encoding="utf-8")
+    (corpus / "sub" / "b.markdown").write_text("Decision: kiln stays.\n", encoding="utf-8")
+    (corpus / "keys.md").write_text("\n".join(["intro", *BLOCK, f"token {FAKE_KEY} end", "tail"]) + "\n",
+                                    encoding="utf-8")
+    (corpus / "plain.txt").write_text("not a note\n", encoding="utf-8")
+    (tmp_path / "outside.md").write_text("secret outside\n", encoding="utf-8")
+    settings = Settings(corpus.resolve(), tmp_path / "index.sqlite3")
+    store.index(settings)
+    return settings
+
+
+@pytest.mark.parametrize("value, message", [
+    ("../outside.md", "must not contain empty, . or .. parts"),
+    ("sub/../../outside.md", "must not contain empty, . or .. parts"),
+    ("./a.md", "must not contain empty, . or .. parts"),
+    ("sub//b.markdown", "must not contain empty, . or .. parts"),
+    ("/etc/passwd.md", "not an absolute path"),
+    ("~/notes/a.md", "not an absolute path"),
+    ("file:///tmp/a.md", "not an absolute path"),
+    ("sub\\b.markdown", "relative to the notes folder"),
+    ("a.md\0.md", "relative to the notes folder"),
+    ("plain.txt", "must be a Markdown note"),
+    ("index.sqlite3", "must be a Markdown note"),
+    ("", "relative to the notes folder"),
+    ("x" * 1100 + ".md", "relative to the notes folder"),
+    ("missing.md", "is not an indexed note"),
+])
+def test_read_note_rejects_paths_outside_indexed_notes(notes, value, message):
+    with pytest.raises(BrainError, match=message):
+        notefiles.read_note(notes, value)
+
+
+def test_read_note_reads_ranges_and_cites(notes):
+    note = notefiles.read_note(notes, "a.md:3-4")
+    assert (note["line"], note["end"], note["text"], note["lines"], note["clamped"]) == (3, 4, "line 3\nline 4", 10, False)
+    assert note["cite"] == "a.md:3"
+    assert notefiles.read_note(notes, "a.md", line=9)["text"] == "line 9\nline 10"
+    assert notefiles.read_note(notes, "a.md", line=2, end=500)["end"] == 10
+    capped = notefiles.read_note(notes, "a.md", line=1, end=10, max_lines=3)
+    assert (capped["end"], capped["clamped"]) == (3, True)
+    assert notefiles.read_note(notes, "sub/b.markdown")["text"] == "Decision: kiln stays."
+    with pytest.raises(BrainError, match="past the end"):
+        notefiles.read_note(notes, "a.md", line=11)
+    with pytest.raises(BrainError, match="end must be at or after line"):
+        notefiles.read_note(notes, "a.md:5-4")
+
+
+def test_read_note_refuses_symlinks_hard_links_and_swapped_files(notes, tmp_path):
+    corpus = notes.corpus
+    (corpus / "a.md").unlink()
+    (corpus / "a.md").symlink_to(tmp_path / "outside.md")
+    with pytest.raises(BrainError, match="symlinks are not allowed"):
+        notefiles.read_note(notes, "a.md")
+    (corpus / "sub" / "b.markdown").rename(tmp_path / "b.markdown")
+    (corpus / "sub").rmdir()
+    (corpus / "sub").symlink_to(tmp_path)
+    (tmp_path / "b.markdown").write_text("outside through a folder link\n", encoding="utf-8")
+    with pytest.raises(BrainError, match="symlinks are not allowed|not a folder"):
+        notefiles.read_note(notes, "sub/b.markdown")
+    os.link(corpus / "keys.md", tmp_path / "keys-link.md")
+    with pytest.raises(BrainError, match="hard links are not allowed"):
+        notefiles.read_note(notes, "keys.md")
+    os.unlink(tmp_path / "keys-link.md")
+    assert notefiles.read_note(notes, "keys.md", line=1, end=1)["text"] == "intro"
+    (corpus / "keys.md").rename(corpus / "moved.md")
+    (corpus / "keys.md").mkdir()
+    with pytest.raises(BrainError, match="only regular note files"):
+        notefiles.read_note(notes, "keys.md")
+    (corpus / "keys.md").rmdir()
+    os.mkfifo(corpus / "keys.md")
+    with pytest.raises(BrainError, match="only regular note files"):
+        notefiles.read_note(notes, "keys.md")
+
+
+def test_read_note_redacts_the_whole_note_before_cutting(notes):
+    note = notefiles.read_note(notes, "keys.md")
+    assert FAKE_KEY not in note["text"] and "b3Blbn" not in note["text"] and note["redacted"] == 2
+    middle = notefiles.read_note(notes, "keys.md", line=3, end=3)
+    assert middle["text"] == "[redacted]" and middle["redacted"] == 0
+    long_line = "w" * (notefiles.MAX_RETURNED_CHARS - 6) + " " + FAKE_KEY
+    (notes.corpus / "long.md").write_text(long_line + "\nnext\n", encoding="utf-8")
+    store.index(notes)
+    cut = notefiles.read_note(notes, "long.md")
+    assert cut["clamped"] and len(cut["text"]) <= notefiles.MAX_RETURNED_CHARS and cut["end"] == 1
+    assert "gh" + "p_" not in cut["text"] and cut["text"].endswith(" [reda")
+
+
+def inbox_file(settings):
+    return settings.corpus / settings.inbox / f"{datetime.now().astimezone():%Y-%m-%d}.md"
+
+
+def snapshot(folder):
+    return {str(path.relative_to(folder)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(folder.rglob("*")) if path.is_file()}
+
+
+def test_remember_appends_only_and_is_searchable_at_once(notes):
+    before = snapshot(notes.corpus)
+    path = inbox_file(notes)
+    path.parent.mkdir()
+    path.write_bytes(b"# Inbox\n\nEarlier entry without a final newline")
+    earlier = hashlib.sha256(path.read_bytes()).hexdigest()
+    size = path.stat().st_size
+    saved = notefiles.remember(notes, "we chose the zinc roof for the kiln shed", title="Roof", decision=True,
+                               tags=["kiln", "build/roof"])
+    assert hashlib.sha256(path.read_bytes()[:size]).hexdigest() == earlier
+    after = snapshot(notes.corpus)
+    assert {name: digest for name, digest in after.items() if name in before} == before
+    assert set(after) - set(before) == {f"inbox/{path.name}"}
+    lines = path.read_text(encoding="utf-8").split("\n")
+    assert saved["file"] == f"inbox/{path.name}" and saved["line"] == 5 and saved["end"] == 7
+    assert lines[4].endswith(" Roof") and lines[4].startswith("## ")
+    assert lines[5] == "we chose the zinc roof for the kiln shed" and lines[6] == "tags: #kiln #build/roof"
+    found = commands.why(notes, "zinc roof")["hits"][0]
+    assert found["decision"] and found["file"] == saved["file"] and found["line"] in (5, 6)
+    second = notefiles.remember(notes, "plain follow-up about zinc", decision=True)
+    assert path.read_text(encoding="utf-8").split("\n")[second["line"]] == "Decision: plain follow-up about zinc"
+    assert notefiles.read_note(notes, second["cite"])["text"].startswith("## ")
+    assert commands.why(notes, "follow-up zinc")["hits"][0]["decision"]
+
+
+def test_remember_cleans_redacts_and_validates(notes):
+    saved = notefiles.remember(notes, f"\x1b[31mkey {FAKE_KEY}\r\n{FENCE}python\nprint(1)", title="  a\n b ")
+    text = inbox_file(notes).read_text(encoding="utf-8")
+    assert FAKE_KEY not in text and "\x1b" not in text and saved["redacted"] == 1
+    assert text.endswith(f"print(1)\n{FENCE}\n") and " a b\n" in text
+    for kwargs, message in [({"text": "  \n "}, "text is empty"), ({"text": "x" * 8001}, "longer than 8000"),
+                            ({"text": "x", "tags": ["has space"]}, "tags must be"),
+                            ({"text": "x", "tags": ["t"] * 21}, "tags must be"),
+                            ({"text": "x", "title": "t" * 201}, "longer than 200")]:
+        with pytest.raises(BrainError, match=message):
+            notefiles.remember(notes, **kwargs)
+    with pytest.raises(BrainError, match="read_only"):
+        notefiles.remember(Settings(notes.corpus, notes.database, read_only=True), "x")
+    excluded = Settings(notes.corpus, notes.database, parse=Parse(exclude=("inbox/**",)))
+    with pytest.raises(BrainError, match="excluded"):
+        notefiles.remember(excluded, "x")
+    no_markers = Settings(notes.corpus, notes.database, parse=Parse(decision_markers=()))
+    with pytest.raises(BrainError, match="decision markers are turned off"):
+        notefiles.remember(no_markers, "x", decision=True)
+
+
+def test_remember_refuses_linked_inbox_and_day_files(notes, tmp_path):
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (notes.corpus / "inbox").symlink_to(outside)
+    with pytest.raises(BrainError, match="symlinks are not allowed|not a folder"):
+        notefiles.remember(notes, "should not land")
+    assert list(outside.iterdir()) == []
+    (notes.corpus / "inbox").unlink()
+    path = inbox_file(notes)
+    path.parent.mkdir()
+    (tmp_path / "target.md").write_text("keep me\n", encoding="utf-8")
+    path.symlink_to(tmp_path / "target.md")
+    with pytest.raises(BrainError, match="symlinks are not allowed"):
+        notefiles.remember(notes, "should not land")
+    path.unlink()
+    os.link(tmp_path / "target.md", path)
+    with pytest.raises(BrainError, match="hard links are not allowed"):
+        notefiles.remember(notes, "should not land")
+    assert (tmp_path / "target.md").read_text(encoding="utf-8") == "keep me\n"
+
+
+def check_entries(settings, results, count):
+    text = inbox_file(settings).read_text(encoding="utf-8")
+    lines = text.split("\n")
+    bodies = sorted(line for line in lines if line.startswith("entry "))
+    assert bodies == sorted(f"entry {n:02d} zebra" for n in range(count)), text
+    for result in results:
+        assert lines[result["line"] - 1].startswith("## ") and lines[result["line"]].startswith("entry ")
+    assert len({result["line"] for result in results}) == count
+    assert len(commands.find(settings, "zebra", limit=100)["hits"]) == count
+
+
+def test_12_concurrent_threads_lose_nothing(notes):
+    results, errors = [], []
+
+    def write(number):
+        try:
+            results.append(notefiles.remember(notes, f"entry {number:02d} zebra"))
+        except Exception as error:  # pragma: no cover - reported below
+            errors.append(error)
+
+    threads = [threading.Thread(target=write, args=(n,)) for n in range(12)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert not errors
+    check_entries(notes, results, 12)
+
+
+def test_12_concurrent_processes_lose_nothing(notes, tmp_path):
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    base = [sys.executable, "-m", "brain_cli", "--corpus", str(notes.corpus), "--db", str(notes.database), "--json",
+            "remember"]
+    processes = [subprocess.Popen([*base, f"entry {n:02d} zebra"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  env=env, cwd=tmp_path) for n in range(12)]
+    results = []
+    for process in processes:
+        out, err = process.communicate(timeout=120)
+        assert process.returncode == 0, err
+        results.append(json.loads(out))
+    check_entries(notes, results, 12)
+
+
+def test_12_concurrent_mcp_calls_lose_nothing(notes, tmp_path):
+    pytest.importorskip("mcp")
+    import anyio
+    from mcp import Client
+    from mcp.client.stdio import StdioServerParameters
+
+    env = {"PYTHONPATH": str(ROOT / "src"), "XDG_DATA_HOME": str(tmp_path / "data"),
+           "XDG_CONFIG_HOME": str(tmp_path / "config"), "HOME": str(tmp_path)}
+    params = StdioServerParameters(command=sys.executable, cwd=str(tmp_path), env=env, args=[
+        "-m", "brain_cli", "--corpus", str(notes.corpus), "--db", str(notes.database), "mcp"])
+
+    async def main():
+        results = [None] * 12
+        async with Client(params) as session:
+            async def one(number):
+                results[number] = await session.call_tool("remember", {"text": f"entry {number:02d} zebra"})
+
+            async with anyio.create_task_group() as group:
+                for number in range(12):
+                    group.start_soon(one, number)
+        return results
+
+    results = anyio.run(main)
+    assert not any(result.is_error for result in results), [result.content for result in results]
+    check_entries(notes, [result.structured_content for result in results], 12)

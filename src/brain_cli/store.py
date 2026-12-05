@@ -9,8 +9,8 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .markdown import date_in, note_links, passages
-from .settings import BrainError
+from .markdown import date_in, frontmatter_date, note_links, passages
+from .settings import DEFAULT_FINGERPRINT, SETTINGS_CHANGED, BrainError
 
 SCHEMA_VERSION = 1
 SCHEMA = (
@@ -42,7 +42,7 @@ SCHEMA = (
 
 
 @contextmanager
-def database(settings, *, write=False, create=False):
+def database(settings, *, write=False, create=False, check_parse=True):
     corpus = settings.corpus_identity()
     path = settings.database
     try:
@@ -78,7 +78,8 @@ def database(settings, *, write=False, create=False):
                     db.execute(statement)
                 db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
                 db.execute(
-                    "INSERT INTO meta VALUES ('corpus', ?), ('corpus_encoding', 'utf-8')", (corpus,)
+                    "INSERT INTO meta VALUES ('corpus', ?), ('corpus_encoding', 'utf-8'), ('parse_fingerprint', ?)",
+                    (corpus, settings.parse.fingerprint),
                 )
             elif version != SCHEMA_VERSION:
                 raise BrainError("unsupported index format; choose a new database and run brain index")
@@ -88,6 +89,9 @@ def database(settings, *, write=False, create=False):
             # Legacy Rust indexes may have used this character to replace invalid bytes.
             if "\ufffd" in corpus and metadata(db, "corpus_encoding") != "utf-8":
                 raise BrainError("index has an ambiguous legacy corpus path; choose a new database and run brain index")
+            # Indexes from before parse settings existed were built with the defaults.
+            if check_parse and (metadata(db, "parse_fingerprint") or DEFAULT_FINGERPRINT) != settings.parse.fingerprint:
+                raise BrainError(SETTINGS_CHANGED)
             yield db
             db.commit()
         except BaseException:
@@ -322,12 +326,13 @@ def read_note(folder, name, attrs):
     return lines
 
 
-def add_note(db, name, relative, attrs, lines):
+def add_note(db, name, relative, attrs, lines, parse):
     note = db.execute(
         "INSERT INTO notes(path, mtime, ctime, size) VALUES (?, ?, ?, ?)",
         (relative, *fingerprint(attrs)),
     ).lastrowid
-    for item in passages(lines, date_in(name)):
+    file_date = frontmatter_date(lines, parse.frontmatter_date_keys) or date_in(name)
+    for item in passages(lines, file_date, parse):
         chunk = db.execute(
             "INSERT INTO chunks(note, line, end, heading, date, decision, text) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (note, item.line, item.end, item.heading, item.date, item.decision, item.text),
@@ -338,15 +343,25 @@ def add_note(db, name, relative, attrs, lines):
                    ((note, line, target) for line, target in note_links(lines)))
 
 
-def index(settings):
+def index(settings, rebuild=False):
+    """Bring the index up to date; rebuild=True drops every entry first and adopts the current parse settings."""
     settings.corpus_identity()
+    parse = settings.parse
     flags = directory_flags()
     skips = Skips()
     counts = dict(added=0, updated=0, removed=0, unchanged=0, skipped=0, skipped_folders=0)
-    with (open_root(settings.corpus, flags) as root, database(settings, write=True, create=True) as db,
+    with (open_root(settings.corpus, flags) as root,
+          database(settings, write=True, create=True, check_parse=not rebuild) as db,
           closing(markdown_files(root, flags, skips)) as files):
+        if rebuild:
+            db.execute("DELETE FROM search_text")
+            db.execute("DELETE FROM notes")
+        if metadata(db, "parse_fingerprint") != parse.fingerprint:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('parse_fingerprint', ?)", (parse.fingerprint,))
         known = {row["path"]: row for row in db.execute("SELECT * FROM notes")}
         for folder, name, relative, attrs in files:
+            if parse.excluded(relative):
+                continue
             old = known.pop(relative, None)
             if old is not None and tuple(old[name] for name in ("mtime", "ctime", "size")) == fingerprint(attrs):
                 counts["unchanged"] += 1
@@ -366,7 +381,7 @@ def index(settings):
             else:
                 if old is not None:
                     remove_note(db, old["id"])
-                add_note(db, name, relative, attrs, lines)
+                add_note(db, name, relative, attrs, lines, parse)
                 counts["added" if old is None else "updated"] += 1
                 continue
             if old is not None:
@@ -379,7 +394,7 @@ def index(settings):
                 counts["removed"] += 1
         counts["skipped"] += skips.notes
         counts["skipped_folders"] = skips.folders
-        if counts["added"] or counts["updated"] or counts["removed"] or not metadata(db, "indexed_at"):
+        if rebuild or counts["added"] or counts["updated"] or counts["removed"] or not metadata(db, "indexed_at"):
             db.execute("INSERT OR REPLACE INTO meta VALUES ('indexed_at', ?)",
                        (datetime.now(timezone.utc).isoformat(),))
         return {**counts, "notes": db.execute("SELECT count(*) FROM notes").fetchone()[0],

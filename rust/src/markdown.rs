@@ -3,19 +3,12 @@ use std::sync::LazyLock;
 use chrono::NaiveDate;
 use regex::Regex;
 
-use crate::settings::{is_decimal, whitespace};
+use crate::settings::{ParseSettings, is_decimal, whitespace};
 
 static DATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9]{4}-[0-9]{2}-[0-9]{2}").unwrap());
 static HEADING: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$").unwrap());
 static FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^ {0,3}(`{3,}|~{3,})(.*)$").unwrap());
-static DECISION: LazyLock<Regex> = LazyLock::new(|| {
-    let space = r"[\s\x1c-\x1f]";
-    Regex::new(&format!(
-        r"(?i)^{space}*(?:[-*+]{space}+|\d+[.)]{space}+)?(?:\*\*|__)?(?:dec[iİı]s[iİı]ons?|dec[iİı]ded|we (?:dec[iİı]ded|chose|agreed))(?:$|[^\p{{L}}\p{{N}}_])"
-    ))
-    .unwrap()
-});
 static LINK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]|\[[^\]\n]+\]\(([^)\n]+)\)").unwrap()
 });
@@ -50,6 +43,42 @@ pub fn date_in(text: &str) -> Option<NaiveDate> {
             return Some(date);
         }
         offset = m.end();
+    }
+    None
+}
+
+/// The first ISO date under the first listed key in a leading --- frontmatter block.
+pub fn frontmatter_date(text: &str, keys: &[String]) -> Option<NaiveDate> {
+    if keys.is_empty() {
+        return None;
+    }
+    let mut lines = text.strip_suffix('\n').unwrap_or(text).split('\n');
+    if lines.next()?.trim_end_matches(whitespace) != "---" {
+        return None;
+    }
+    let mut block = Vec::new();
+    let mut closed = false;
+    for line in lines {
+        if matches!(line.trim_end_matches(whitespace), "---" | "...") {
+            closed = true;
+            break;
+        }
+        block.push(line);
+    }
+    if !closed {
+        return None;
+    }
+    for key in keys {
+        for line in &block {
+            if let Some(rest) = line.strip_prefix(key.as_str())
+                && let Some(value) = rest.trim_start_matches([' ', '\t']).strip_prefix(':')
+            {
+                if let Some(date) = date_in(value) {
+                    return Some(date);
+                }
+                break;
+            }
+        }
     }
     None
 }
@@ -102,6 +131,7 @@ struct Heading<'a> {
 pub fn parse<'a, E>(
     text: &'a str,
     file_date: Option<NaiveDate>,
+    settings: &ParseSettings,
     mut emit: impl FnMut(Passage<'a>) -> Result<(), E>,
     mut link: impl FnMut(usize, &'a str) -> Result<(), E>,
 ) -> Result<(), E> {
@@ -137,8 +167,8 @@ pub fn parse<'a, E>(
         if !block.lines.is_empty()
             && (heading.is_some()
                 || (blank && fence.is_none())
-                || block.lines.len() >= 15
-                || block.characters + len > 1600)
+                || block.lines.len() >= settings.max_lines
+                || block.characters + len > settings.max_chars)
         {
             emit(block.flush(&headings, file_date))?;
         }
@@ -150,7 +180,7 @@ pub fn parse<'a, E>(
                 level: marks.len(),
                 label,
                 date: date_in(label),
-                decision: DECISION.is_match(label),
+                decision: settings.is_decision(label),
             });
         }
         let prose = fence.is_none() && marker.is_none();
@@ -162,7 +192,7 @@ pub fn parse<'a, E>(
             block.characters += len;
             if prose {
                 block.date = block.date.or_else(|| date_in(line));
-                block.decision |= DECISION.is_match(line);
+                block.decision |= settings.is_decision(line);
             }
         }
 

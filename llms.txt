@@ -1,11 +1,12 @@
 # brain
 
-> Local Markdown search with SQLite FTS5, line citations, and optional local embeddings.
+> Local Markdown search with SQLite FTS5, line citations, an MCP server for agents, and optional local embeddings.
 
-- [README](README.md): install with `uv tool install git+https://github.com/snesan821/brain`, paste-ready agent instructions, example notes, and measured benchmarks.
-- [Agent guide](AGENTS.md): all commands, flags, exit codes, JSON schema version 1, and citation workflow.
-- [Example configuration](brain.toml.example): defaults can be overridden with TOML, environment variables, or CLI flags.
+- [README](README.md): install with `uv tool install 'brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain'`, connect Claude Code, Codex, Gemini CLI or Cursor, paste-ready agent instructions, example notes, and measured benchmarks.
+- [Agent guide](AGENTS.md): all commands, flags, MCP tools, settings, exit codes, JSON schema version 1, and citation workflow.
+- [Skill](skills/brain/SKILL.md): the recall loop as an Agent Skills skill.
+- [Example configuration](brain.toml.example): every setting, with flags, `BRAIN_*` variables, a project `brain.toml` and a user config as sources.
 - [Example notes](examples/notes/): 30 synthetic notes with dates, decisions, links, and status updates.
-- Rust build: `cargo install --locked --git https://github.com/snesan821/brain brain-notes-cli` installs the same `brain` command with the same settings and index format. Hybrid search and `embed` stay Python-only. `brain demo --json` indexes and searches the bundled sample notes in a temporary folder.
+- Rust build: `cargo install --locked --git https://github.com/snesan821/brain brain-notes-cli` installs the same `brain` command with the same settings and index format. Hybrid search, `embed`, `mcp`, `setup` and `remember` stay Python-only. `brain demo --json` indexes and searches the bundled sample notes in a temporary folder.
 
-Run `brain index --corpus /absolute/dir`. Use `brain find --json --corpus /absolute/dir "query"` before answering questions about past work, from any folder. The index is stored per user under `${XDG_DATA_HOME:-~/.local/share}/brain/`, keyed by the corpus path. Read the returned `file:line` citations in the notes. `ask` returns evidence with the newest dated hit, `why` leads with decisions, and `recent` lists dated passages. `stats` reports index counts. `embed` prepares `find --hybrid` with the optional hybrid extra and MIT-licensed BAAI/bge-small-en-v1.5 model.
+Run `brain init /absolute/dir` once to save the notes folder in the user config and index it. For agents, `brain mcp` serves eight tools over stdio (search, ask, why, recent, read_note, remember, sync, stats) and `brain setup` prints the command that registers it with each agent. Without MCP, use `brain find --json "query"` before answering questions about past work. Read the returned `file:line` citations in the notes. `ask` returns evidence with the newest dated hit, `why` leads with decisions, and `recent` lists dated passages. `brain remember "text"` appends a dated entry to the notes inbox. `stats` reports index counts. `embed` prepares `find --hybrid` with the optional hybrid extra and MIT-licensed BAAI/bge-small-en-v1.5 model.

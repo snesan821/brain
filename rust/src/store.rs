@@ -18,7 +18,7 @@ use rusqlite::params;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
 
-use crate::settings::Settings;
+use crate::settings::{DEFAULT_FINGERPRINT, SETTINGS_CHANGED, Settings};
 #[cfg(unix)]
 use crate::{
     markdown,
@@ -93,11 +93,20 @@ fn prepare_file(settings: &Settings) -> io::Result<()> {
     Ok(())
 }
 
+/// How a command opens the index.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Open {
+    Read,
+    Index,
+    Rebuild,
+}
+
 pub fn database<T>(
     settings: &Settings,
-    create: bool,
+    open: Open,
     run: impl FnOnce(&Connection) -> Result<T>,
 ) -> Result<T> {
+    let create = open != Open::Read;
     let corpus = settings.corpus_identity()?;
     match fs::metadata(&settings.database) {
         Ok(attrs) if attrs.is_dir() => bail!("database path is a directory"),
@@ -137,8 +146,8 @@ pub fn database<T>(
         tx.execute_batch(SCHEMA)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.execute(
-            "INSERT INTO meta VALUES ('corpus', ?), ('corpus_encoding', 'utf-8')",
-            [corpus],
+            "INSERT INTO meta VALUES ('corpus', ?), ('corpus_encoding', 'utf-8'), ('parse_fingerprint', ?)",
+            [corpus, &settings.parse.fingerprint()],
         )?;
     } else if version != SCHEMA_VERSION {
         bail!("unsupported index format; choose a new database and run brain index");
@@ -151,6 +160,13 @@ pub fn database<T>(
         bail!(
             "index has an ambiguous legacy corpus path; choose a new database and run brain index"
         );
+    }
+    // Indexes from before parse settings existed were built with the defaults.
+    if open != Open::Rebuild
+        && metadata(&tx, "parse_fingerprint")?.unwrap_or_else(|| DEFAULT_FINGERPRINT.clone())
+            != settings.parse.fingerprint()
+    {
+        bail!(SETTINGS_CHANGED);
     }
     let result = run(&tx)?;
     tx.commit()?;
@@ -188,6 +204,7 @@ fn add(
     attrs: Fingerprint,
     bytes: &[u8],
     filename: &str,
+    settings: &Settings,
 ) -> Result<()> {
     let note = db
         .prepare_cached("INSERT INTO notes(path, mtime, ctime, size) VALUES (?, ?, ?, ?)")?
@@ -207,9 +224,12 @@ fn add(
         "INSERT INTO search_text(rowid, body, heading, path) VALUES (?, ?, ?, ?)",
     )?;
     let mut link = db.prepare_cached("INSERT INTO links VALUES (?, ?, ?)")?;
+    let file_date = markdown::frontmatter_date(text, &settings.parse.frontmatter_date_keys)
+        .or_else(|| markdown::date_in(filename));
     markdown::parse(
         text,
-        markdown::date_in(filename),
+        file_date,
+        &settings.parse,
         |passage| {
             let date = passage.date.map(|date| date.to_string());
             let id = chunk.insert(params![
@@ -245,16 +265,27 @@ pub struct IndexCounts {
 }
 
 #[cfg(not(unix))]
-pub fn index(settings: &Settings) -> Result<IndexCounts> {
+pub fn index(settings: &Settings, _rebuild: bool) -> Result<IndexCounts> {
     settings.corpus_identity()?;
     bail!("indexing requires directory-relative, no-follow file opens");
 }
 
 #[cfg(unix)]
-pub fn index(settings: &Settings) -> Result<IndexCounts> {
+pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
     settings.corpus_identity()?;
     let root = notes::open_root(&settings.corpus)?;
-    database(settings, true, |db| {
+    let open = if rebuild { Open::Rebuild } else { Open::Index };
+    database(settings, open, |db| {
+        if rebuild {
+            db.execute_batch("DELETE FROM search_text; DELETE FROM notes;")?;
+        }
+        let fingerprint = settings.parse.fingerprint();
+        if metadata(db, "parse_fingerprint")?.as_deref() != Some(fingerprint.as_str()) {
+            db.execute(
+                "INSERT OR REPLACE INTO meta VALUES ('parse_fingerprint', ?)",
+                [&fingerprint],
+            )?;
+        }
         let mut known = db
             .prepare("SELECT id, path, mtime, ctime, size FROM notes")?
             .query_map([], |row| {
@@ -273,6 +304,9 @@ pub fn index(settings: &Settings) -> Result<IndexCounts> {
             .collect::<rusqlite::Result<HashMap<_, _>>>()?;
         let mut counts = IndexCounts::default();
         let skips = notes::walk(&root, &mut |parent, entry, name, attrs| {
+            if settings.parse.excluded(name) {
+                return Ok(());
+            }
             let old = known.remove(name);
             let initial = Fingerprint::of(attrs);
             if old.as_ref().is_some_and(|note| note.fingerprint == initial) {
@@ -287,7 +321,7 @@ pub fn index(settings: &Settings) -> Result<IndexCounts> {
                     } else {
                         counts.added += 1;
                     }
-                    add(db, name, initial, &bytes, entry)?;
+                    add(db, name, initial, &bytes, entry, settings)?;
                     return Ok(());
                 }
                 Err(skip) => skip,
@@ -313,7 +347,8 @@ pub fn index(settings: &Settings) -> Result<IndexCounts> {
         for note in known.into_values() {
             remove(db, note.id)?;
         }
-        if counts.added + counts.updated + counts.removed != 0
+        if rebuild
+            || counts.added + counts.updated + counts.removed != 0
             || metadata(db, "indexed_at")?.is_none()
         {
             let now = Utc::now().to_rfc3339_opts(SecondsFormat::Micros, false);

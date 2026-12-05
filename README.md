@@ -35,7 +35,7 @@ command -v brain
 
 ### Tell your agent
 
-> Install brain with `uv tool install git+https://github.com/snesan821/brain` (or `pipx install git+https://github.com/snesan821/brain`). Index my notes with `brain index --corpus /absolute/path/to/notes`, and run it again after notes change. Before answering questions about past work, run `brain find --json --corpus /absolute/path/to/notes "your query"`. Open the cited lines, confirm the answer against them, and include the `file:line` citations. All commands work from any folder as long as you pass the same absolute `--corpus` path.
+> Install brain with `uv tool install 'brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain'`. Run `brain init /absolute/path/to/notes` once, then run `brain setup` and the command it prints for you, so you get the brain tools over MCP. Before answering questions about past work, search my notes with brain, open the cited lines, confirm the answer against them, and include the `file:line` citations. Without the MCP tools, run `brain find --json "your query"` instead.
 
 ## Try it
 
@@ -59,13 +59,48 @@ All 30 example notes are synthetic. `brain index` reports 30 notes and 180 passa
 Newest dated hit: 2026-11-09-greenhouse-review.md:3 (2026-11-09)
 ```
 
-In your own project, the default corpus is `./notes`.
+In your own project, the default corpus is `./notes`. To use one notes folder from anywhere, run `brain init ~/notes`: it creates the folder if needed, saves it in your user config, and indexes it.
+
+## Connect an agent
+
+brain comes with an MCP server, plugins for Claude Code and Codex, and a skill. All of them run on your machine and read only the notes folder you chose with `brain init`.
+
+Claude Code:
+
+```text
+/plugin install brain --marketplace snesan821/brain
+```
+
+Codex:
+
+```sh
+codex plugin marketplace add snesan821/brain
+codex plugin add brain@brain
+```
+
+Both plugins start the server with `uvx`, so they need [uv](https://docs.astral.sh/uv/) but no separate install of brain. To run `brain mcp` from an installed command instead, add the `[mcp]` extra: `uv tool install --force 'brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain'`. The extra brings the official MCP SDK, 28 packages and about 33 MB in a fresh environment; the base install has no dependencies.
+
+Other agents: `brain setup` prints the command that registers the server with Claude Code, Codex, and Gemini CLI, and the JSON block to paste into Cursor's `mcp.json`. Add `--apply` to run those commands. brain only runs each agent's own CLI and never edits agent config files.
+
+```sh
+brain setup
+brain setup codex --apply
+```
+
+For the skill alone, without the server, run `npx skills add snesan821/brain`. It teaches an agent to search with `brain find --json` and cite what it finds.
+
+The server offers eight tools: `search`, `ask`, `why`, `recent`, `read_note`, `remember`, `sync`, and `stats`. Each returns the same JSON as the matching command. `read_note` opens the lines behind a cite, but only for notes in the index, and it refuses symlinks, paths outside the notes folder, and files that are not Markdown. Key-shaped strings such as API tokens come back as `[redacted]`. `remember` adds a dated entry to `inbox/YYYY-MM-DD.md` inside the notes folder and never changes text that is already there. Start the server with `brain mcp --read-only`, or set `read_only = true`, to leave out `remember` and `sync`.
+
+On the 10,000-note benchmark corpus below (50,000 passages), 100 `search` calls through one running server took 2.72 ms at the median and 3.32 ms at p95, measured from the client side with the official MCP Python client. That is lower than the command line because the server stays loaded between calls. `python benchmarks/bench_mcp.py` reproduces it.
+
 
 ## Configuration
 
-Set the corpus with `--corpus DIR`, `BRAIN_CORPUS`, or the `corpus` key under `[brain]`. Brain looks for `brain.toml` and then `.brain.toml` in the current directory. Select a different file with `--config FILE` or `BRAIN_CONFIG`. See [brain.toml.example](brain.toml.example).
+Set the corpus with `--corpus DIR`, `BRAIN_CORPUS`, or the `corpus` key under `[brain]`. Each setting comes from the first of these that sets it: a command-line flag, a `BRAIN_*` environment variable, a project config, your user config, then the default. The project config is `brain.toml` or `.brain.toml` in the current folder, or the file named by `--config FILE` or `BRAIN_CONFIG`. Your user config lives at `${XDG_CONFIG_HOME:-~/.config}/brain/brain.toml`, and `brain init` writes it. Run `brain config` to see every setting, its value, and where it came from. A misspelled key stops brain with an error that names it. See [brain.toml.example](brain.toml.example) for every key.
 
-Brain keeps one index per corpus in your user data folder, `${XDG_DATA_HOME:-~/.local/share}/brain/index-<hash of the corpus path>.sqlite3`. The folder is created with mode 0700 and each index file with mode 0600. Because the name comes from the corpus path, use the same corpus path each time. On macOS, both CLIs resolve the corpus to the spelling stored on disk, so `~/notes` and `~/Notes` share one index. Nothing is written inside your notes or your working directory. Set a specific index path with `--db FILE`, `BRAIN_DB`, or the `database` TOML key. Settings resolve in this order from highest to lowest priority: command-line flags, environment, TOML, defaults. Relative TOML values resolve beside that file. Flag and environment paths resolve from the working directory. The local database contains note text, so treat it like the original notes.
+The `[parse]` table changes how notes are read: `exclude` skips paths such as `"archive/**"`, `decision_markers` sets the words that mark a decision, `max_lines` and `max_chars` set passage size, and `frontmatter_date_keys` names the frontmatter fields that date a note. After changing `[parse]`, run `brain index --rebuild` once; until then brain refuses to search the old index. `[search]` sets the default result count, hybrid mode, and the BM25 weights for body, heading, and path. `[mcp]` picks which tools the server offers.
+
+Brain keeps one index per corpus in your user data folder, `${XDG_DATA_HOME:-~/.local/share}/brain/index-<hash of the corpus path>.sqlite3`. The folder is created with mode 0700 and each index file with mode 0600. Because the name comes from the corpus path, use the same corpus path each time. On macOS, both CLIs resolve the corpus to the spelling stored on disk, so `~/notes` and `~/Notes` share one index. Nothing is written inside your notes or your working directory. Set a specific index path with `--db FILE`, `BRAIN_DB`, or the `database` TOML key. Relative paths in a config file resolve beside that file. Flag and environment paths resolve from the working directory. The local database contains note text, so treat it like the original notes.
 
 `brain index` detects added, edited, and deleted Markdown files. Indexing requires a Unix platform with directory-relative, no-follow file opens. Corpus roots must resolve to valid UTF-8 paths. If an older Rust index has an ambiguous corpus path containing the replacement character U+FFFD, select a new database and reindex. Notes and folders it cannot index (non-UTF-8 names, unreadable files or folders, or changes while the run reads them) are skipped with a warning on stderr instead of stopping the run, and `--json` reports them as `skipped` and `skipped_folders`. A note that changes mid-run keeps its previous entry until the next run; a deleted note is removed. Run it when the corpus changes. `brain find` uses porter stemming and weighted BM25. `brain ask` returns evidence and highlights the newest dated match. `brain why` puts decisions first. `brain recent` lists dated passages, optionally filtered by a topic. See [AGENTS.md](AGENTS.md) for CLI flags, exit codes, and JSON fields.
 
@@ -92,7 +127,7 @@ cargo install --locked --git https://github.com/snesan821/brain brain-notes-cli
 brain demo --json
 ```
 
-Rust and Python share the `brain` executable name, CLI settings, and SQLite index format. Either implementation can read or update an existing index. Rust supports `index`, `find`, `ask`, `why`, `recent`, and `stats`, including `--json`. Hybrid search and embedding generation remain Python-only.
+Rust and Python share the `brain` executable name, CLI settings, and SQLite index format. Either implementation can read or update an existing index. Rust supports `index`, `find`, `ask`, `why`, `recent`, `stats`, `config`, and `init`, including `--json`, and reads the same settings files. Hybrid search, embedding generation, the MCP server, `setup`, and `remember` remain Python-only.
 
 The Rust `brain demo [QUERY]` command indexes and searches the 30 bundled sample notes in a temporary directory. Its default query is `greenhouse irrigation`, and it accepts `--limit` and `--json`.
 

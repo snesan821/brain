@@ -4,6 +4,7 @@ import re
 from datetime import date, timedelta
 
 from . import query_unicode
+from .settings import DEFAULT_WEIGHTS
 
 ASCII_TOKEN = re.compile(r"[A-Za-z0-9]+")
 RESULT_COLUMNS = "n.path AS file, c.line, c.end, c.heading, c.date, c.decision, c.text"
@@ -32,26 +33,26 @@ def result(row, score=None):
     return hit
 
 
-def lexical(db, query, limit, *, decisions_first=False):
+def lexical(db, query, limit, *, decisions_first=False, weights=DEFAULT_WEIGHTS):
     expression = match_expression(query)
     if not expression:
         return []
     if decisions_first:
-        rows = db.execute(f"""SELECT {RESULT_COLUMNS}, bm25(search_text, 1.0, 0.6, 0.3) AS rank
+        rows = db.execute(f"""SELECT {RESULT_COLUMNS}, bm25(search_text, ?, ?, ?) AS rank
             FROM search_text JOIN chunks c ON c.id = search_text.rowid
             JOIN notes n ON n.id = c.note
             WHERE search_text MATCH ?
             ORDER BY c.decision DESC, rank, c.id LIMIT ?
-        """, (expression, limit))
+        """, (*weights, expression, limit))
     else:
         rows = db.execute(f"""WITH ranked AS MATERIALIZED (
-            SELECT rowid, bm25(search_text, 1.0, 0.6, 0.3) AS rank
+            SELECT rowid, bm25(search_text, ?, ?, ?) AS rank
             FROM search_text WHERE search_text MATCH ?
             ORDER BY rank, rowid LIMIT ?
         ) SELECT {RESULT_COLUMNS}, ranked.rank
           FROM ranked JOIN chunks c ON c.id = ranked.rowid JOIN notes n ON n.id = c.note
           ORDER BY ranked.rank, ranked.rowid
-        """, (expression, limit))
+        """, (*weights, expression, limit))
     hits = []
     for row in rows:
         values = dict(row)

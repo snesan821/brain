@@ -1,3 +1,25 @@
+# brain settings. Copy this to brain.toml in a project folder, or run brain init DIR to write
+# your user config. Every key is optional. brain config shows each value in use and where it came from.
+
 [brain]
 corpus = "./notes"
 # database = "custom.sqlite3"  # default: ${XDG_DATA_HOME:-~/.local/share}/brain/index-<hash>.sqlite3
+# inbox = "inbox"              # folder inside the notes folder where remember appends
+# read_only = false            # true hides remember and sync from agents
+
+[search]
+# limit = 10
+# hybrid = false
+# weights = {body = 1.0, heading = 0.6, path = 0.3}
+
+[parse]
+# Changing anything in [parse] needs one run of: brain index --rebuild
+# exclude = ["archive/**", "*.draft.md"]
+# decision_markers = ["decision", "decisions", "decided", "we decided", "we chose", "we agreed"]
+# max_lines = 15
+# max_chars = 1600
+# frontmatter_date_keys = ["date", "created", "modified"]
+
+[mcp]
+# tools = ["search", "ask", "why", "recent", "read_note", "remember", "sync", "stats"]
+# index_on_start = true

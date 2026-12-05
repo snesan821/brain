@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "brain-notes-cli"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local Markdown recall with SQLite full-text search and line citations"
 readme = "README.md"
 authors = [{ name = "Sri Nesan" }]
@@ -15,6 +15,7 @@ dependencies = []
 
 [project.optional-dependencies]
 hybrid = ["fastembed>=0.9,<1", "numpy", "onnxruntime"]
+mcp = ["mcp>=2.3,<3"]
 test = ["pytest>=8,<10"]
 
 [project.scripts]

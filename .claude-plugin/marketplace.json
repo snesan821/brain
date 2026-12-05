@@ -1,0 +1,16 @@
+{
+  "name": "brain",
+  "owner": {
+    "name": "Sri Nesan"
+  },
+  "description": "Local Markdown note search for agents.",
+  "plugins": [
+    {
+      "name": "brain",
+      "source": "./",
+      "description": "Search local Markdown notes with file:line cites, and save decisions to a notes inbox. Adds the brain MCP server and the brain skill.",
+      "version": "0.2.0",
+      "category": "productivity"
+    }
+  ]
+}
