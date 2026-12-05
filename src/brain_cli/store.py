@@ -142,15 +142,16 @@ def same_file(expected, actual):
             and stat.S_IFMT(expected.st_mode) == stat.S_IFMT(actual.st_mode))
 
 
-def markdown_files(folder, relative, flags):
+def folder_entries(folder, relative, counts):
+    """Return the notes and subfolders of one open folder, each sorted by name."""
     try:
         with os.scandir(folder) as iterator:
             entries = sorted(iterator, key=lambda entry: entry.name)
     except OSError as error:
         warn(f"skipping unreadable folder {ascii(relative)}: {error.strerror}")
-        return
+        return [], []
 
-    folders = []
+    notes, folders = [], []
     for entry in entries:
         name = entry.name
         path = f"{relative}{name}"
@@ -168,24 +169,68 @@ def markdown_files(folder, relative, flags):
                 warn(f"skipping folder with a non-UTF-8 name: {ascii(name)}")
         elif stat.S_ISREG(attrs.st_mode) and Path(name).suffix.lower() in {".md", ".markdown"}:
             if utf8_name(name):
-                yield folder, name, path, attrs
+                notes.append((name, path, attrs))
             else:
                 warn(f"skipping note with a non-UTF-8 name: {ascii(name)}")
+                counts["skipped"] += 1
+    return notes, folders
 
-    for name, path, attrs in folders:
-        try:
-            child = os.open(name, flags, dir_fd=folder)
-        except OSError as error:
-            if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
-                raise BrainError(f"folder changed during indexing; retry: {path}") from None
+
+def open_folder(parent, name, path, attrs, flags):
+    """Open a listed subfolder, or warn and return None if it vanished, changed, or is unreadable."""
+    try:
+        child = os.open(name, flags, dir_fd=parent)
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+            warn(f"skipping folder that changed during indexing: {ascii(path)}")
+        else:
             warn(f"skipping unreadable folder {ascii(path)}: {error.strerror}")
-            continue
-        try:
-            if not same_file(attrs, os.fstat(child)):
-                raise BrainError(f"folder changed during indexing; retry: {path}")
-            yield from markdown_files(child, path + "/", flags)
-        finally:
-            os.close(child)
+        return None
+    try:
+        changed = not same_file(attrs, os.fstat(child))
+    except OSError as error:
+        os.close(child)
+        warn(f"skipping unreadable folder {ascii(path)}: {error.strerror}")
+        return None
+    if changed:
+        os.close(child)
+        warn(f"skipping folder that changed during indexing: {ascii(path)}")
+        return None
+    return child
+
+
+def markdown_files(root, flags, counts):
+    """Yield notes depth first in sorted order.
+
+    The walk keeps its own stack instead of recursing, so deep trees cannot exhaust
+    Python's recursion limit. Each frame keeps its folder open for directory-relative opens.
+    """
+    notes, folders = folder_entries(root, "", counts)
+    stack = [(root, False, iter(folders))]
+    try:
+        for name, path, attrs in notes:
+            yield root, name, path, attrs
+        while stack:
+            folder, _, remaining = stack[-1]
+            item = next(remaining, None)
+            if item is None:
+                handle, owned, _ = stack.pop()
+                if owned:
+                    os.close(handle)
+                continue
+            name, path, attrs = item
+            child = open_folder(folder, name, path, attrs, flags)
+            if child is None:
+                continue
+            stack.append((child, True, iter(())))
+            notes, folders = folder_entries(child, path + "/", counts)
+            stack[-1] = (child, True, iter(folders))
+            for note_name, note_path, note_attrs in notes:
+                yield child, note_name, note_path, note_attrs
+    finally:
+        for handle, owned, _ in stack:
+            if owned:
+                os.close(handle)
 
 
 def remove_note(db, note):
@@ -197,27 +242,45 @@ def fingerprint(attrs):
     return attrs.st_mtime_ns, attrs.st_ctime_ns, attrs.st_size
 
 
-def add_note(db, folder, name, relative, attrs):
+class Skipped(Exception):
+    """A listed note vanished or changed before it could be read safely."""
+
+
+def read_note(folder, name, attrs):
+    """Read a listed note through a verified handle and return its lines.
+
+    Raises Skipped when the note vanished or changed after it was listed, and OSError
+    when it cannot be read. Content from a changed note is never returned.
+    """
     # NONBLOCK keeps a replaced FIFO from blocking before we can verify its type.
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY
     try:
         fd = os.open(name, flags, dir_fd=folder)
+    except FileNotFoundError:
+        raise Skipped("vanished during indexing") from None
     except OSError as error:
         if error.errno == errno.ELOOP:
-            raise BrainError(f"note changed during indexing; retry: {relative}") from None
+            raise Skipped("changed during indexing; run brain index again") from None
         raise
     try:
         opened = os.fstat(fd)
         if (not stat.S_ISREG(opened.st_mode) or not same_file(attrs, opened)
                 or fingerprint(attrs) != fingerprint(opened)):
-            raise BrainError(f"note changed during indexing; retry: {relative}")
+            raise Skipped("changed during indexing; run brain index again")
         with os.fdopen(fd, encoding="utf-8-sig", errors="replace", closefd=False) as source:
             lines = source.read().removesuffix("\n").split("\n")
-        current = os.stat(name, dir_fd=folder, follow_symlinks=False)
+        try:
+            current = os.stat(name, dir_fd=folder, follow_symlinks=False)
+        except FileNotFoundError:
+            raise Skipped("vanished during indexing") from None
         if not same_file(attrs, current) or fingerprint(attrs) != fingerprint(current):
-            raise BrainError(f"note changed during indexing; retry: {relative}")
+            raise Skipped("changed during indexing; run brain index again")
     finally:
         os.close(fd)
+    return lines
+
+
+def add_note(db, name, relative, attrs, lines):
     note = db.execute(
         "INSERT INTO notes(path, mtime, ctime, size) VALUES (?, ?, ?, ?)",
         (relative, *fingerprint(attrs)),
@@ -236,10 +299,10 @@ def add_note(db, folder, name, relative, attrs):
 def index(settings):
     settings.corpus_identity()
     flags = directory_flags()
+    counts = dict(added=0, updated=0, removed=0, unchanged=0, skipped=0)
     with (open_root(settings.corpus, flags) as root, database(settings, write=True, create=True) as db,
-          closing(markdown_files(root, "", flags)) as files):
+          closing(markdown_files(root, flags, counts)) as files):
         known = {row["path"]: row for row in db.execute("SELECT * FROM notes")}
-        counts = dict(added=0, updated=0, removed=0, unchanged=0)
         dropped = 0
         for folder, name, relative, attrs in files:
             old = known.pop(relative, None)
@@ -249,14 +312,17 @@ def index(settings):
             if old is not None:
                 remove_note(db, old["id"])
             try:
-                add_note(db, folder, name, relative, attrs)
-            except FileNotFoundError:
-                raise
+                lines = read_note(folder, name, attrs)
+            except Skipped as reason:
+                warn(f"skipping note that {reason}: {ascii(relative)}")
             except OSError as error:
                 warn(f"skipping unreadable note {ascii(relative)}: {error.strerror}")
-                dropped += old is not None
+            else:
+                add_note(db, name, relative, attrs, lines)
+                counts["added" if old is None else "updated"] += 1
                 continue
-            counts["added" if old is None else "updated"] += 1
+            counts["skipped"] += 1
+            dropped += old is not None
         for old in known.values():
             remove_note(db, old["id"])
         counts["removed"] = len(known) + dropped

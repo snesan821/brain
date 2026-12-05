@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 from brain_cli import hybrid, search, store
@@ -37,7 +39,7 @@ def test_index_preserves_vectors_on_noop_and_clears_edited_passages(tmp_path):
         assert db.execute("SELECT count(*) FROM vectors").fetchone()[0] == 0
 
 
-def test_index_rolls_back_if_a_note_disappears(tmp_path, monkeypatch):
+def test_index_rolls_back_if_writing_a_note_fails(tmp_path, monkeypatch):
     corpus = tmp_path / "notes"
     corpus.mkdir()
     note = corpus / "one.md"
@@ -46,21 +48,21 @@ def test_index_rolls_back_if_a_note_disappears(tmp_path, monkeypatch):
     store.index(settings)
     note.write_text("This edit should roll back.\n", encoding="utf-8")
     other = corpus / "two.md"
-    other.write_text("This file will disappear.\n", encoding="utf-8")
+    other.write_text("This file fails to store.\n", encoding="utf-8")
     original = store.add_note
 
-    def remove_during_read(db, folder, name, relative, attrs):
+    def fail_on_other(db, name, relative, attrs, lines):
         if name == other.name:
-            other.unlink()
-        return original(db, folder, name, relative, attrs)
+            raise sqlite3.OperationalError("simulated write failure")
+        return original(db, name, relative, attrs, lines)
 
-    monkeypatch.setattr(store, "add_note", remove_during_read)
-    with pytest.raises(FileNotFoundError):
+    monkeypatch.setattr(store, "add_note", fail_on_other)
+    with pytest.raises(sqlite3.OperationalError):
         store.index(settings)
     with store.database(settings) as db:
         assert store.stats(db)["notes"] == 1
         assert search.lexical(db, "preserve", 10)
-        assert not search.lexical(db, "rollback", 10)
+        assert not search.lexical(db, "edit", 10)
 
 def test_model_cache_is_per_user(monkeypatch, tmp_path):
     from brain_cli.settings import model_cache_dir

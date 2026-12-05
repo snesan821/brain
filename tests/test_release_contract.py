@@ -27,3 +27,20 @@ def test_install_explains_replacing_shadowed_binary():
     assert "uv tool uninstall brain-notes-cli" in section
     assert "PATH" in section
     assert "command -v brain" in section
+
+
+def test_rust_crate_declares_its_minimum_rust_version():
+    assert 'rust-version = "1.88"' in (ROOT / "rust" / "Cargo.toml").read_text(encoding="utf-8")
+
+
+def test_agent_guides_cover_the_rust_binary_and_demo():
+    for name in ("AGENTS.md", "llms.txt"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "cargo install --locked --git https://github.com/snesan821/brain brain-notes-cli" in text, name
+        assert "brain demo" in text, name
+
+
+def test_ci_requires_the_strace_note_open_check():
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "install -y strace" in workflow and 'BRAIN_REQUIRE_STRACE: "1"' in workflow
+    assert "check_note_open.py" in (ROOT / "rust" / "tests" / "note_open.rs").read_text(encoding="utf-8")

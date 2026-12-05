@@ -12,7 +12,7 @@ import pytest
 fixture, parametrize, skipif = pytest.fixture, pytest.mark.parametrize, pytest.mark.skipif
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = {
-    "index": {"added", "updated", "removed", "unchanged", "notes", "chunks"},
+    "index": {"added", "updated", "removed", "unchanged", "skipped", "notes", "chunks"},
     "find": {"query", "mode", "hits"},
     "ask": {"query", "hits", "latest"},
     "why": {"query", "hits"},
@@ -287,7 +287,8 @@ def test_non_utf8_filenames_are_skipped_with_a_warning(cli, tmp_path):
     except OSError:
         pytest.skip("filesystem rejects non-UTF-8 names")
     warnings = []
-    assert cli("index", "--json", warnings=warnings)["notes"] == 1
+    indexed = cli("index", "--json", warnings=warnings)
+    assert (indexed["notes"], indexed["skipped"]) == (1, 1)
     assert warnings[0].count("non-UTF-8") == 2
     assert not cli("find", "beta", "--json")["hits"]
 
@@ -305,6 +306,6 @@ def test_unreadable_note_is_skipped_with_a_warning(cli, tmp_path):
         payload = cli("index", "--json", warnings=warnings)
     finally:
         secret.chmod(0o600)
-    assert (payload["notes"], payload["removed"]) == (1, 1)
+    assert (payload["notes"], payload["removed"], payload["skipped"]) == (1, 1, 1)
     assert "skipping unreadable note 'locked.md'" in warnings[0]
     assert not cli("find", "beta", "--json")["hits"]

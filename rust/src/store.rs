@@ -238,6 +238,7 @@ pub struct IndexCounts {
     pub updated: usize,
     pub removed: usize,
     pub unchanged: usize,
+    pub skipped: usize,
     pub notes: usize,
     pub chunks: i64,
 }
@@ -270,41 +271,34 @@ pub fn index(settings: &Settings) -> Result<IndexCounts> {
             })?
             .collect::<rusqlite::Result<HashMap<_, _>>>()?;
         let mut counts = IndexCounts::default();
-        notes::walk(
-            &root,
-            std::path::Path::new(""),
-            &mut |parent, entry, name, attrs| {
-                let old = known.remove(name);
-                let initial = Fingerprint::of(attrs);
-                if old.as_ref().is_some_and(|note| note.fingerprint == initial) {
-                    counts.unchanged += 1;
-                    return Ok(());
-                }
-                if let Some(note) = &old {
-                    remove(db, note.id)?;
-                }
-                let bytes = match notes::read_note(parent, entry, name, attrs) {
-                    Ok(bytes) => bytes,
-                    Err(error)
-                        if error
-                            .downcast_ref::<io::Error>()
-                            .is_some_and(|error| error.kind() != io::ErrorKind::NotFound) =>
-                    {
-                        notes::warn(format_args!("skipping unreadable note '{name}': {error}"));
-                        counts.removed += usize::from(old.is_some());
-                        return Ok(());
+        let unnamed = notes::walk(&root, &mut |parent, entry, name, attrs| {
+            let old = known.remove(name);
+            let initial = Fingerprint::of(attrs);
+            if old.as_ref().is_some_and(|note| note.fingerprint == initial) {
+                counts.unchanged += 1;
+                return Ok(());
+            }
+            if let Some(note) = &old {
+                remove(db, note.id)?;
+            }
+            match notes::read_note(parent, entry, attrs) {
+                Ok(bytes) => {
+                    add(db, name, initial, &bytes, entry)?;
+                    if old.is_some() {
+                        counts.updated += 1;
+                    } else {
+                        counts.added += 1;
                     }
-                    Err(error) => return Err(error),
-                };
-                add(db, name, initial, &bytes, entry)?;
-                if old.is_some() {
-                    counts.updated += 1;
-                } else {
-                    counts.added += 1;
                 }
-                Ok(())
-            },
-        )?;
+                Err(skip) => {
+                    notes::warn(skip.warning(name));
+                    counts.skipped += 1;
+                    counts.removed += usize::from(old.is_some());
+                }
+            }
+            Ok(())
+        })?;
+        counts.skipped += unnamed;
         counts.removed += known.len();
         for note in known.into_values() {
             remove(db, note.id)?;

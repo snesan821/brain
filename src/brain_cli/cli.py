@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import sqlite3
 import sys
 import tomllib
@@ -10,20 +11,52 @@ from . import hybrid, search, store
 from .settings import BrainError, resolve_settings
 
 JSON_VERSION = 1
+# A dash followed by these characters is a number, so it is accepted as a query, as clap
+# does for the Rust CLI. argparse's own pattern differs between Python versions.
+NEGATIVE_NUMBER = re.compile(r"-(?:[0-9]+(?:\.[0-9]*)?(?:[eE][0-9]+)?)?\Z")
+LONG_COUNT = re.compile(r"\s*([+-]?)(\d+(?:_\d+)*)\s*")
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+TEXT_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def count(value):
+    """Parse an integer like int(); counts past its 4300-digit limit saturate, as in Rust."""
+    try:
+        return int(value)
+    except ValueError:
+        match = LONG_COUNT.fullmatch(value)
+        if match is None or len(match[2].replace("_", "")) <= sys.get_int_max_str_digits():
+            raise
+    import unicodedata
+
+    digits = match[2].replace("_", "")
+    first = next((i for i, digit in enumerate(digits) if unicodedata.decimal(digit)), len(digits))
+    magnitude = int(digits[first:] or "0") if len(digits) - first <= 20 else 10 ** 20
+    return -magnitude if match[1] == "-" else magnitude
 
 
 def positive(value):
-    number = int(value)
+    number = count(value)
     if not 1 <= number <= 1000:
         raise argparse.ArgumentTypeError("must be between 1 and 1000")
     return number
 
 
 def nonnegative(value):
-    number = int(value)
+    number = count(value)
     if number < 0:
         raise argparse.ArgumentTypeError("must be at least 0")
     return number
+
+
+def line(value):
+    """Escape terminal control characters, including line breaks, in untrusted text."""
+    return CONTROL.sub(lambda match: f"\\x{ord(match[0]):02x}", str(value))
+
+
+def text(value):
+    """Escape terminal control characters other than tabs and line breaks."""
+    return TEXT_CONTROL.sub(lambda match: f"\\x{ord(match[0]):02x}", value)
 
 
 def common_flags(parser):
@@ -41,8 +74,11 @@ def parser():
     )
     commands = cli.add_subparsers(dest="command", required=True)
 
+    cli._negative_number_matcher = NEGATIVE_NUMBER
+
     def command(name, help_text, *, query=None, limit=None):
         sub = commands.add_parser(name, help=help_text, description=help_text, parents=[common])
+        sub._negative_number_matcher = NEGATIVE_NUMBER
         if query:
             sub.add_argument("query", nargs="?" if name == "recent" else None, help=query)
         if limit:
@@ -96,19 +132,20 @@ def display(payload):
     if "hits" in payload:
         if not payload["hits"]:
             print("No matching passages.")
+        # Note text and file names are untrusted: escape terminal control characters.
         for hit in payload["hits"]:
             labels = " · ".join(value for value in (hit["date"], "decision" if hit["decision"] else None) if value)
-            print(f"{hit['cite']}{f' ({labels})' if labels else ''}\n{hit['text']}\n")
+            print(f"{line(hit['cite'])}{f' ({line(labels)})' if labels else ''}\n{text(hit['text'])}\n")
         if latest := payload.get("latest"):
-            print(f"Newest dated hit: {latest['cite']} ({latest['date']})")
+            print(f"Newest dated hit: {line(latest['cite'])} ({line(latest['date'])})")
     else:
         for label, value in payload.items():
             if isinstance(value, dict):
                 print(f"{label}:")
                 for key, item in value.items():
-                    print(f"  {key}: {item}")
+                    print(f"  {key}: {line(item)}")
             else:
-                print(f"{label}: {value if value is not None else '—'}")
+                print(f"{label}: {line(value) if value is not None else '—'}")
 
 
 def main(argv=None):

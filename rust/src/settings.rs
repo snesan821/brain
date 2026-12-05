@@ -159,9 +159,12 @@ impl Settings {
                 .transpose()?,
         };
         let entries = if let Some(path) = &config {
-            let mut file = fs::read_to_string(path)?
-                .parse::<toml::Table>()
-                .map_err(|_| anyhow::anyhow!("invalid TOML in {}", path.display()))?;
+            let bytes = fs::read(path)
+                .with_context(|| format!("could not read config {}", path.display()))?;
+            let mut file = std::str::from_utf8(&bytes)
+                .ok()
+                .and_then(|text| text.parse::<toml::Table>().ok())
+                .with_context(|| format!("invalid TOML in {}", path.display()))?;
             match file.remove("brain") {
                 Some(toml::Value::Table(entries)) => entries,
                 Some(_) => bail!("config expects a [brain] table"),

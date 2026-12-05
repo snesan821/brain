@@ -2,6 +2,7 @@
 name = "brain-notes-cli"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 description = "Local Markdown recall with SQLite full-text search and line citations"
 license = "MIT"
 authors = ["Sri Nesan"]

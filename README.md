@@ -65,9 +65,9 @@ In your own project, the default corpus is `./notes`.
 
 Set the corpus with `--corpus DIR`, `BRAIN_CORPUS`, or the `corpus` key under `[brain]`. Brain looks for `brain.toml` and then `.brain.toml` in the current directory. Select a different file with `--config FILE` or `BRAIN_CONFIG`. See [brain.toml.example](brain.toml.example).
 
-Brain keeps one index per corpus in your user data folder, `${XDG_DATA_HOME:-~/.local/share}/brain/index-<hash of the corpus path>.sqlite3`. The folder is created with mode 0700 and each index file with mode 0600. Because the name comes from the corpus path, use the same corpus path each time. Nothing is written inside your notes or your working directory. Set a specific index path with `--db FILE`, `BRAIN_DB`, or the `database` TOML key. Settings resolve in this order from highest to lowest priority: command-line flags, environment, TOML, defaults. Relative TOML values resolve beside that file. Flag and environment paths resolve from the working directory. The local database contains note text, so treat it like the original notes.
+Brain keeps one index per corpus in your user data folder, `${XDG_DATA_HOME:-~/.local/share}/brain/index-<hash of the corpus path>.sqlite3`. The folder is created with mode 0700 and each index file with mode 0600. Because the name comes from the corpus path, use the same corpus path each time. On macOS, both CLIs resolve the corpus to the spelling stored on disk, so `~/notes` and `~/Notes` share one index. Nothing is written inside your notes or your working directory. Set a specific index path with `--db FILE`, `BRAIN_DB`, or the `database` TOML key. Settings resolve in this order from highest to lowest priority: command-line flags, environment, TOML, defaults. Relative TOML values resolve beside that file. Flag and environment paths resolve from the working directory. The local database contains note text, so treat it like the original notes.
 
-`brain index` detects added, edited, and deleted Markdown files. Indexing requires a Unix platform with directory-relative, no-follow file opens. Corpus roots must resolve to valid UTF-8 paths. If an older Rust index has an ambiguous corpus path containing the replacement character U+FFFD, select a new database and reindex. Notes with non-UTF-8 filenames and notes that cannot be read are skipped with a warning on stderr instead of stopping the run. Run it when the corpus changes. `brain find` uses porter stemming and weighted BM25. `brain ask` returns evidence and highlights the newest dated match. `brain why` puts decisions first. `brain recent` lists dated passages, optionally filtered by a topic. See [AGENTS.md](AGENTS.md) for CLI flags, exit codes, and JSON fields.
+`brain index` detects added, edited, and deleted Markdown files. Indexing requires a Unix platform with directory-relative, no-follow file opens. Corpus roots must resolve to valid UTF-8 paths. If an older Rust index has an ambiguous corpus path containing the replacement character U+FFFD, select a new database and reindex. Notes with non-UTF-8 filenames, notes that cannot be read, and notes that vanish or change while the run reads them are skipped with a warning on stderr instead of stopping the run, and `--json` reports them as `skipped`. Run it when the corpus changes. `brain find` uses porter stemming and weighted BM25. `brain ask` returns evidence and highlights the newest dated match. `brain why` puts decisions first. `brain recent` lists dated passages, optionally filtered by a topic. See [AGENTS.md](AGENTS.md) for CLI flags, exit codes, and JSON fields.
 
 ## Optional hybrid search
 
@@ -85,7 +85,7 @@ Hybrid uses the 384-dimensional, MIT-licensed [BAAI/bge-small-en-v1.5](https://h
 
 ## Rust CLI
 
-Cargo installs the Rust binary directly from Git and uses a C compiler to build bundled SQLite.
+Cargo installs the Rust binary directly from Git and uses a C compiler to build bundled SQLite. It needs Rust 1.88 or newer.
 
 ```sh
 cargo install --locked --git https://github.com/snesan821/brain brain-notes-cli
@@ -104,14 +104,14 @@ Measured December 4, 2026 on Linux with an Intel Core i7-11800H, the Cargo relea
 
 | Command | Result count | Output format | 10,000 notes | 100,000 notes |
 | --- | ---: | --- | ---: | ---: |
-| Rust `brain index` | 1 / 1 | JSON summary | 0.406 s (0.390–0.421) | 4.506 s (4.397–4.565) |
-| Python `brain index` | 1 / 1 | JSON summary | 1.378 s (1.336–1.415) | 13.958 s (13.705–14.864) |
-| Rust `brain find` | 10 / 10 | ranked JSON hits | 3.51 / 3.69 ms | 17.93 / 19.95 ms |
-| Python `brain find` | 10 / 10 | ranked JSON hits | 44.40 / 45.57 ms | 62.04 / 65.12 ms |
-| `rg -i -n` (substring baseline) | 2,000 / 20,000 | matching source lines | 12.40 / 14.29 ms | 81.95 / 86.12 ms |
-| SQLite `LIKE` (substring baseline) | 2,000 / 20,000 | pipe-delimited file and passage line | 20.00 / 20.60 ms | 201.30 / 208.83 ms |
+| Rust `brain index` | 1 / 1 | JSON summary | 0.301 s (0.287–0.314) | 3.706 s (3.298–3.911) |
+| Python `brain index` | 1 / 1 | JSON summary | 1.072 s (1.062–1.091) | 12.435 s (10.593–12.985) |
+| Rust `brain find` | 10 / 10 | ranked JSON hits | 3.31 / 3.65 ms | 17.00 / 19.08 ms |
+| Python `brain find` | 10 / 10 | ranked JSON hits | 41.49 / 43.40 ms | 57.54 / 66.60 ms |
+| `rg -i -n` (substring baseline) | 2,000 / 20,000 | matching source lines | 12.76 / 13.66 ms | 70.43 / 79.93 ms |
+| SQLite `LIKE` (substring baseline) | 2,000 / 20,000 | pipe-delimited file and passage line | 19.40 / 19.67 ms | 196.53 / 204.60 ms |
 
-Result counts are shown in corpus-size order. Search timings show the median and p90 of 20 fresh processes after one warm-up per command, including startup and output. For this warm Rust and Python comparison, Rust's median search time was 12.6× lower at 10,000 notes and 3.5× lower at 100,000 notes. The substring baselines emit all matches and illustrate different retrieval workloads.
+Result counts are shown in corpus-size order. Search timings show the median and p90 of 20 fresh processes after one warm-up per command, including startup and output. For this warm Rust and Python comparison, Rust's median search time was 12.5× lower at 10,000 notes and 3.4× lower at 100,000 notes. The substring baselines emit all matches and illustrate different retrieval workloads.
 
 Index timings show the median and min–max across four fresh databases per CLI. The runner reads the note files before each pair of builds and alternates implementation order. The spread shows index-run variance with the note cache warmed.
 

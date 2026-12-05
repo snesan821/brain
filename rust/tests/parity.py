@@ -7,6 +7,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,12 +44,15 @@ class Harness:
             "XDG_DATA_HOME": str(workspace / "data"),
         }
 
-    def invoke(self, language, *args, code=0, env=None, cwd=None):
-        output = subprocess.run(
+    def run(self, language, *args, env=None, cwd=None):
+        return subprocess.run(
             [*self.commands[language], *map(str, args)], cwd=cwd or self.workspace,
             env={**self.env, **(env or {})}, capture_output=True, timeout=120,
         )
-        assert output.returncode == code, (language, args, output.returncode, output.stderr)
+
+    def invoke(self, language, *args, code=0, env=None, cwd=None):
+        output = self.run(language, *args, env=env, cwd=cwd)
+        assert output.returncode == code, (language, args, output.returncode, output.stderr[-2000:])
         return output
 
     def payload(self, language, *args, **options):
@@ -169,7 +173,7 @@ def interoperability(harness):
     indexed = harness.payload("Rust", "index", env=env)
     assert indexed == {
         "schema_version": 1, "command": "index", "added": 0, "updated": 1,
-        "removed": 1, "unchanged": 1, "notes": 2, "chunks": 7,
+        "removed": 1, "unchanged": 1, "skipped": int(os.name == "posix"), "notes": 2, "chunks": 7,
     }, indexed
     assert harness.equal("stats", env=env)["embeddings"]["embedded"] == 6
     assert harness.equal("find", "fig", env=env)["hits"][0]["line"] == 1
@@ -309,12 +313,241 @@ def unicode_regression(harness):
         assert len(harness.equal(*flags, "find", query)["hits"]) == hit_count
 
 
+def make_chain(root, depth, notes):
+    """Create root/d/d/.../d with notes {level: text}, using directory handles past PATH_MAX."""
+    handles = [os.open(root, os.O_RDONLY)]
+    try:
+        for level in range(depth + 1):
+            if level in notes:
+                note = os.open("note.md", os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=handles[-1])
+                os.write(note, notes[level].encode())
+                os.close(note)
+            if level < depth:
+                os.mkdir("d", dir_fd=handles[-1])
+                handles.append(os.open("d", os.O_RDONLY, dir_fd=handles[-1]))
+    finally:
+        for handle in handles:
+            os.close(handle)
+
+
+def remove_chain(root, depth):
+    """Remove a chain from make_chain without recursion (shutil.rmtree recurses before 3.13)."""
+    handles = [os.open(root, os.O_RDONLY)]
+    try:
+        for _ in range(depth):
+            handles.append(os.open("d", os.O_RDONLY, dir_fd=handles[-1]))
+        while True:
+            for name in os.listdir(handles[-1]):
+                if name != "d":
+                    os.unlink(name, dir_fd=handles[-1])
+            if len(handles) == 1:
+                break
+            os.close(handles.pop())
+            os.rmdir("d", dir_fd=handles[-1])
+    finally:
+        for handle in handles:
+            os.close(handle)
+
+
+def deep_folders(harness):
+    if os.name != "posix":
+        return
+    import resource
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    depth = 25_000  # deeper than the 8 MiB main-thread stack allowed a recursive walk
+    if hard != resource.RLIM_INFINITY and hard < depth + 256:
+        print(f"deep_folders: skipped (open file limit {hard})")
+        return
+    if soft != resource.RLIM_INFINITY and soft < depth + 256:
+        try:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (depth + 256, hard))  # children inherit it
+        except (ValueError, OSError):
+            print(f"deep_folders: skipped (cannot raise the open file limit from {soft})")
+            return
+    corpus = harness.workspace / "notes"
+    corpus.mkdir()
+    make_chain(corpus, depth, {0: "Root marker.\n", 3000: "Middle marker.\n", depth: "Bottom marker.\n"})
+    try:
+        flags = {language: ("--corpus", corpus, "--db", harness.workspace / f"{language}.sqlite3")
+                 for language in ("Rust", "Python")}
+        indexed = harness.payload("Python", *flags["Python"], "index")
+        assert (indexed["notes"], indexed["skipped"]) == (3, 0), indexed
+        assert harness.payload("Rust", *flags["Rust"], "index") == indexed
+        expected = harness.payload("Python", *flags["Python"], "find", "marker")
+        assert harness.payload("Rust", *flags["Rust"], "find", "marker") == expected
+        assert sorted(hit["file"].count("/") for hit in expected["hits"]) == [0, 3000, depth]
+    finally:
+        remove_chain(corpus, depth)
+
+
+def long_lines(harness):
+    corpus = harness.workspace / "notes"
+    corpus.mkdir()
+    (corpus / "brackets.md").write_text("Before.\n" + "[[" * (1 << 20) + "\nAfter [[kept]].\n")
+    (corpus / "heading.md").write_text(
+        "# a" + " " * 40_000 + "b\n\nBody text.\n\n#" + " " * 40_000 + "\n\n## Closed ##   \n", encoding="utf-8")
+    (corpus / "pairs.md").write_text(
+        "[]" * 50_000 + "[x" * 50_000 + "]] ![no](skip) [y](z) [[a|b]] [[c]]\n", encoding="utf-8")
+    flags = {language: ("--corpus", corpus, "--db", harness.workspace / f"{language}.sqlite3")
+             for language in ("Rust", "Python")}
+    indexed = harness.payload("Python", *flags["Python"], "index")
+    assert harness.payload("Rust", *flags["Rust"], "index") == indexed
+    stats = harness.payload("Python", *flags["Python"], "stats")
+    rust = harness.payload("Rust", *flags["Rust"], "stats")
+    assert {**stats, "indexed_at": None} == {**rust, "indexed_at": None} and stats["links"] == 4, (stats, rust)
+    rows = {}
+    for language in ("Rust", "Python"):
+        with sqlite3.connect(harness.workspace / f"{language}.sqlite3") as connection:
+            rows[language] = (connection.execute("SELECT target FROM links ORDER BY rowid").fetchall(),
+                              connection.execute("SELECT heading FROM chunks ORDER BY id").fetchall())
+    assert rows["Rust"] == rows["Python"], "link or heading rows differ"
+    assert {("Closed",), (" ",)} <= set(rows["Python"][1])
+
+
+def vanishing_notes(harness):
+    corpus = harness.workspace / "notes"
+    corpus.mkdir()
+    for number in range(300):
+        (corpus / f"stable-{number:03}.md").write_text(f"Stable note {number}.\n", encoding="utf-8")
+    stop = threading.Event()
+    body = b"Temporary note.\n" * 65_536
+
+    def vanish():
+        # Large, short-lived notes vanish between listing, opening, and reading.
+        number = 0
+        while not stop.is_set():
+            note = corpus / f"zz-vanishing-{number % 8}.md"
+            note.write_bytes(body)
+            stop.wait(0.001)
+            note.unlink(missing_ok=True)
+            number += 1
+
+    def rewrite():
+        # A note rewritten nonstop changes between its listing and the end of each read.
+        number = 0
+        while not stop.is_set():
+            (corpus / "zz-rewritten.md").write_bytes(body[:(number % 7 + 1) * 131_072])
+            number += 1
+
+    threads = [threading.Thread(target=target, daemon=True) for target in (vanish, rewrite)]
+    for thread in threads:
+        thread.start()
+    skipped = {"Rust": 0, "Python": 0}
+    try:
+        for run in range(80):
+            for language in ("Rust", "Python"):
+                db = harness.workspace / f"{language}-{run}.sqlite3"
+                output = harness.invoke(language, "--json", "index", "--corpus", corpus, "--db", db)
+                payload = json.loads(output.stdout)
+                assert payload["notes"] >= 300, payload
+                skipped[language] += payload["skipped"]
+                assert payload["skipped"] == output.stderr.count(b"during indexing"), output.stderr
+                db.unlink()
+            if run >= 4 and all(skipped.values()):
+                break
+    finally:
+        stop.set()
+        for thread in threads:
+            thread.join()
+    assert all(skipped.values()), skipped
+    print(f"vanishing_notes: every run exited 0; skipped notes {skipped}")
+
+
+def case_identity(harness):
+    probe = harness.workspace / "CaseProbe"
+    probe.mkdir()
+    if not (harness.workspace / "caseprobe").is_dir():
+        print("case_identity: skipped (case-sensitive file system)")
+        return
+    corpus = probe / "Notes"
+    corpus.mkdir()
+    (corpus / "probe.md").write_text("Case probe alpha.\n", encoding="utf-8")
+    typed = harness.workspace / "caseprobe" / "notes"
+    env = {"XDG_DATA_HOME": str(harness.workspace / "data")}
+    assert harness.payload("Python", "index", "--corpus", typed, env=env)["added"] == 1
+    for language, path in (("Rust", corpus), ("Rust", typed), ("Python", corpus)):
+        assert harness.payload(language, "index", "--corpus", path, env=env)["unchanged"] == 1, (language, path)
+    assert len(list((harness.workspace / "data" / "brain").glob("index-*.sqlite3"))) == 1
+    db = harness.workspace / "shared.sqlite3"
+    assert harness.payload("Rust", "index", "--corpus", typed, "--db", db)["added"] == 1
+    assert harness.payload("Python", "index", "--corpus", typed, "--db", db)["unchanged"] == 1
+    assert harness.equal("find", "alpha", "--corpus", corpus, "--db", db)["hits"]
+    print("case_identity: both CLIs share one index for differently cased corpus paths")
+
+
+def argument_parity(harness):
+    corpus = harness.workspace / "notes"
+    corpus.mkdir()
+    (corpus / "note.md").write_text("Alpha 5 beta 2026-01-02.\n", encoding="utf-8")
+    flags = ("--corpus", corpus, "--db", harness.workspace / "index.sqlite3")
+    harness.payload("Rust", *flags, "index")
+    tokens = ("-.5", "-1e5", "-1.", "-1.5", "-1e", "-\N{ARABIC-INDIC DIGIT ONE}", "-0", "-00", "-1_000", "-5\n",
+              "-x", "-", "-1e+5", "-1.5e3", "-e5", "-0x10", "-1E9", "-1.e3", "-1..2", "-12345678901234567890")
+    for token in tokens:
+        for command in ("find", "ask", "why", "recent"):
+            codes = {language: harness.run(language, *flags, command, token).returncode
+                     for language in ("Rust", "Python")}
+            assert codes["Rust"] == codes["Python"], (command, token, codes)
+    counts = ("9" * 4500, "0" * 4500 + "7", "-" + "0" * 4500, "-" + "1" * 4500, "1" * 100_000,
+              "\N{ARABIC-INDIC DIGIT ONE}" * 5000, "1_" * 3000 + "1")
+    for value in counts:
+        for option, command in (("--days", "recent"), ("--limit", "find")):
+            args = (*flags, command, "alpha", option, value)
+            codes = {language: harness.run(language, "--json", *args).returncode for language in ("Rust", "Python")}
+            assert codes["Rust"] == codes["Python"], (option, value[:12], codes)
+            if codes["Rust"] == 0:
+                harness.equal(*args)  # same payload, too
+
+
+def config_errors(harness):
+    workspace = harness.workspace
+    (workspace / "notes").mkdir()
+    (workspace / "loop").symlink_to(workspace / "loop")
+    binary = workspace / "binary.toml"
+    binary.write_bytes(b"\xff\xfe[brain]\n")
+    nested = workspace / "nested.toml"
+    nested.write_text("value = " + "[" * 50_000 + "]" * 50_000 + "\n", encoding="utf-8")
+    for args, message in ((("index", "--corpus", "loop"), b""), (("index", "--config", "loop"), b""),
+                          (("stats", "--config", binary), f"invalid TOML in {binary}".encode()),
+                          (("stats", "--config", nested), f"invalid TOML in {nested}".encode())):
+        for language in ("Rust", "Python"):
+            failed = harness.invoke(language, *args, code=1)
+            assert failed.stderr.startswith(b"brain: ") and message in failed.stderr, (language, failed.stderr)
+            assert b"Traceback" not in failed.stderr and b"panicked" not in failed.stderr
+
+
+def terminal_controls(harness):
+    corpus = harness.workspace / "notes"
+    corpus.mkdir()
+    (corpus / "\x1b[31mred 2026-01-02.md").write_text(
+        "Decision: alert \x1b]0;title\x07 text\twith tab\x9b\nsecond line\n", encoding="utf-8")
+    outputs = {}
+    for language in ("Rust", "Python"):
+        flags = ("--corpus", corpus, "--db", harness.workspace / f"{language}.sqlite3")
+        index = harness.invoke(language, *flags, "index").stdout
+        found = [harness.invoke(language, *flags, command, "alert").stdout for command in ("find", "ask", "why")]
+        outputs[language] = (index, *found)
+    assert outputs["Rust"] == outputs["Python"], outputs
+    text = b"".join(outputs["Rust"])
+    assert not any(byte in text for byte in (b"\x1b", b"\x07", "\x9b".encode())), text
+    assert b"\\x1b[31mred 2026-01-02.md:1 (2026-01-02 \xc2\xb7 decision)\n" in text, text
+    assert b"\\x9b\nsecond line\n" in text and b"skipped: 0\n" in outputs["Rust"][0]
+
+
 REGRESSIONS = {
     "database_path": database_path_regression,
     "corpus_identity": corpus_identity_regression,
     "legacy_corpus_identity": legacy_corpus_identity,
     "database_edge_cases": database_edge_cases,
     "unicode": unicode_regression,
+    "deep_folders": deep_folders,
+    "long_lines": long_lines,
+    "vanishing_notes": vanishing_notes,
+    "case_identity": case_identity,
+    "argument_parity": argument_parity,
+    "config_errors": config_errors,
+    "terminal_controls": terminal_controls,
 }
 
 

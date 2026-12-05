@@ -2,6 +2,7 @@
 mod markdown;
 #[cfg(unix)]
 mod notes;
+mod printable;
 mod query_unicode;
 mod search;
 mod settings;
@@ -235,22 +236,23 @@ fn display_hits(out: &mut impl Write, hits: &[Hit], latest: Option<&Hit>) -> io:
     if hits.is_empty() {
         writeln!(out, "No matching passages.")?;
     }
+    // Note text and file names are untrusted: escape terminal control characters.
     for hit in hits {
-        write!(out, "{}", hit.cite)?;
+        write!(out, "{}", printable::line(&hit.cite))?;
         match (&hit.date, hit.decision) {
-            (Some(date), true) => write!(out, " ({date} · decision)")?,
-            (Some(date), false) => write!(out, " ({date})")?,
+            (Some(date), true) => write!(out, " ({} · decision)", printable::line(date))?,
+            (Some(date), false) => write!(out, " ({})", printable::line(date))?,
             (None, true) => write!(out, " (decision)")?,
             (None, false) => {}
         }
-        writeln!(out, "\n{}\n", hit.text)?;
+        writeln!(out, "\n{}\n", printable::text(&hit.text))?;
     }
     if let Some(hit) = latest {
         writeln!(
             out,
             "Newest dated hit: {} ({})",
-            hit.cite,
-            hit.date.as_deref().unwrap()
+            printable::line(&hit.cite),
+            printable::line(hit.date.as_deref().unwrap())
         )?;
     }
     Ok(())
@@ -308,11 +310,12 @@ fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
         }
         writeln!(
             out,
-            "added: {}\nupdated: {}\nremoved: {}\nunchanged: {}\nnotes: {}\nchunks: {}",
+            "added: {}\nupdated: {}\nremoved: {}\nunchanged: {}\nskipped: {}\nnotes: {}\nchunks: {}",
             counts.added,
             counts.updated,
             counts.removed,
             counts.unchanged,
+            counts.skipped,
             counts.notes,
             counts.chunks
         )?;
@@ -383,8 +386,8 @@ fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
                 stats.chunks,
                 stats.decisions,
                 stats.links,
-                stats.newest_note.as_deref().unwrap_or("—"),
-                stats.indexed_at.as_deref().unwrap_or("—"),
+                printable::line(stats.newest_note.as_deref().unwrap_or("—")),
+                printable::line(stats.indexed_at.as_deref().unwrap_or("—")),
                 stats.embeddings.model,
                 stats.embeddings.embedded,
                 stats.embeddings.pending
