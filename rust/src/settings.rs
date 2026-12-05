@@ -10,7 +10,7 @@ use std::{
     ffi::OsString,
     fmt, fs, io,
     path::{Component, Path, PathBuf},
-    sync::LazyLock,
+    sync::{LazyLock, OnceLock},
 };
 
 use anyhow::{Context, Result, bail};
@@ -693,8 +693,9 @@ pub struct ParseSettings {
     pub max_lines: usize,
     pub max_chars: usize,
     pub frontmatter_date_keys: Vec<String>,
-    decision: Option<Regex>,
-    excluders: Vec<Regex>,
+    // Compiled on first use, so commands that only search never build them.
+    decision: OnceLock<Option<Regex>>,
+    excluders: OnceLock<Vec<Regex>>,
 }
 
 impl ParseSettings {
@@ -706,8 +707,8 @@ impl ParseSettings {
         frontmatter_date_keys: Vec<String>,
     ) -> Self {
         Self {
-            decision: decision_regex(&decision_markers),
-            excluders: exclude.iter().map(|item| glob_regex(item)).collect(),
+            decision: OnceLock::new(),
+            excluders: OnceLock::new(),
             exclude,
             decision_markers,
             max_lines,
@@ -730,19 +731,23 @@ impl ParseSettings {
 
     pub fn is_decision(&self, line: &str) -> bool {
         self.decision
+            .get_or_init(|| decision_regex(&self.decision_markers))
             .as_ref()
             .is_some_and(|pattern| pattern.is_match(line))
     }
 
     /// Whether a corpus-relative note path, or any folder above it, matches an exclude glob.
     pub fn excluded(&self, path: &str) -> bool {
-        if self.excluders.is_empty() {
+        if self.exclude.is_empty() {
             return false;
         }
+        let excluders = self
+            .excluders
+            .get_or_init(|| self.exclude.iter().map(|item| glob_regex(item)).collect());
         let mut candidates: Vec<&str> =
             path.match_indices('/').map(|(at, _)| &path[..at]).collect();
         candidates.push(path);
-        self.excluders.iter().any(|pattern| {
+        excluders.iter().any(|pattern| {
             candidates
                 .iter()
                 .any(|candidate| pattern.is_match(candidate))
@@ -1058,6 +1063,16 @@ mod tests {
         ] {
             assert_eq!(parse.is_decision(line), expected, "{line}");
         }
+    }
+
+    #[test]
+    fn patterns_compile_only_when_indexing_uses_them() {
+        let parse = ParseSettings::default();
+        assert_eq!(parse.fingerprint(), *DEFAULT_FINGERPRINT);
+        assert!(!parse.excluded("a/b.md"));
+        assert!(parse.decision.get().is_none() && parse.excluders.get().is_none());
+        assert!(parse.is_decision("Decision: kiln"));
+        assert!(parse.decision.get().is_some());
     }
 
     #[test]

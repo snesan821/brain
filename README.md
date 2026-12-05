@@ -143,14 +143,14 @@ Measured December 5, 2026 on Linux with an Intel Core i7-11800H, the Cargo relea
 
 | Command | Result count | Output format | 10,000 notes | 100,000 notes |
 | --- | ---: | --- | ---: | ---: |
-| Rust `brain index` | 1 / 1 | JSON summary | 0.330 s (0.323–0.350) | 3.703 s (3.494–4.181) |
-| Python `brain index` | 1 / 1 | JSON summary | 1.208 s (1.203–1.233) | 13.410 s (12.801–13.991) |
-| Rust `brain find` | 10 / 10 | ranked JSON hits | 6.96 / 7.16 ms | 23.23 / 25.32 ms |
-| Python `brain find` | 10 / 10 | ranked JSON hits | 46.92 / 47.60 ms | 69.94 / 73.81 ms |
-| `rg -i -n` (substring baseline) | 2,000 / 20,000 | matching source lines | 12.53 / 12.91 ms | 73.78 / 75.57 ms |
-| SQLite `LIKE` (substring baseline) | 2,000 / 20,000 | pipe-delimited file and passage line | 18.78 / 19.07 ms | 196.10 / 213.92 ms |
+| Rust `brain index` | 1 / 1 | JSON summary | 0.359 s (0.344–0.407) | 3.437 s (3.371–4.029) |
+| Python `brain index` | 1 / 1 | JSON summary | 1.283 s (1.234–1.315) | 12.312 s (12.116–12.652) |
+| Rust `brain find` | 10 / 10 | ranked JSON hits | 3.21 / 3.60 ms | 16.19 / 17.12 ms |
+| Python `brain find` | 10 / 10 | ranked JSON hits | 40.44 / 40.79 ms | 53.64 / 55.56 ms |
+| `rg -i -n` (substring baseline) | 2,000 / 20,000 | matching source lines | 11.76 / 12.80 ms | 69.59 / 70.58 ms |
+| SQLite `LIKE` (substring baseline) | 2,000 / 20,000 | pipe-delimited file and passage line | 18.88 / 19.12 ms | 177.88 / 181.36 ms |
 
-Result counts are shown in corpus-size order. Search timings show the median and p90 of 20 fresh processes after one warm-up per command, including startup and output. For this warm Rust and Python comparison, Rust's median search time was 6.7× lower at 10,000 notes and 3.0× lower at 100,000 notes. The substring baselines emit all matches and illustrate different retrieval workloads.
+Result counts are shown in corpus-size order. Search timings show the median and p90 of 20 fresh processes after one warm-up per command, including startup and output. For this warm Rust and Python comparison, Rust's median search time was 12.6× lower at 10,000 notes and 3.3× lower at 100,000 notes. The substring baselines emit all matches and illustrate different retrieval workloads.
 
 Index timings show the median and min–max across four fresh databases per CLI. The runner reads the note files before each pair of builds and alternates implementation order. The spread shows index-run variance with the note cache warmed.
 

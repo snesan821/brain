@@ -7,8 +7,6 @@ import importlib.util
 import json
 import os
 import shlex
-import shutil
-import subprocess
 import sys
 
 AGENTS = ("claude", "codex", "gemini", "cursor")
@@ -21,6 +19,8 @@ PACKAGE = f"brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain@{RELEA
 
 def server_command(settings):
     """The command an agent runs to start the server, with --corpus when the agent might not find it."""
+    import shutil  # imported here, like subprocess below, so other commands start faster
+
     installed = shutil.which("brain")
     ephemeral = installed is None or any(part in installed for part in ("/uv/archive-v", "/.cache/uv/", "/tmp/"))
     command = ["uvx", "--from", PACKAGE, "brain", "mcp"] if ephemeral else [os.path.abspath(installed), "mcp"]
@@ -47,6 +47,9 @@ def cursor_snippet(server):
 
 
 def setup(settings, which="all", apply=False):
+    import shutil
+    import subprocess
+
     server = server_command(settings)
     chosen = AGENTS if which == "all" else (which,)
     notes = []

@@ -5,9 +5,8 @@ import json
 import re
 import sqlite3
 import sys
-import tomllib
 
-from . import agents, commands, notefiles
+from . import agents, commands
 from .settings import BrainError, ConfigError, resolve_settings
 
 JSON_VERSION = 1
@@ -158,6 +157,8 @@ def run(args):
     if command == "embed":
         return commands.embed(settings)
     if command == "remember":
+        from . import notefiles
+
         entry = sys.stdin.read() if args.text == "-" else args.text
         return notefiles.remember(settings, entry, args.title, args.decision, args.tags)
     query = getattr(args, "query", None)
@@ -229,7 +230,7 @@ def main(argv=None):
     except ConfigError as error:
         print(f"brain: {error}", file=sys.stderr)
         return 2
-    except (BrainError, OSError, sqlite3.Error, tomllib.TOMLDecodeError) as error:
+    except (BrainError, OSError, sqlite3.Error) as error:  # settings.py turns TOML errors into these
         print(f"brain: {error}", file=sys.stderr)
         return 1
     if payload is None:

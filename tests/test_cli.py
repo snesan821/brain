@@ -96,6 +96,24 @@ def test_sample_index_and_cli_json(cli):
             assert results["latest"]["date"] == max(hit["date"] for hit in results["hits"] if hit["date"])
 
 
+def test_find_skips_imports_that_only_other_commands_need(cli, tmp_path):
+    # Startup is most of a search's time. Config files, indexing, remember and setup need these.
+    write(tmp_path / "notes", "a.md", "# Kiln\n\nFiring notes.\n")
+    cli("--corpus", "notes", "index", "--json")
+    lazy = ["brain_cli.markdown", "brain_cli.notefiles", "subprocess", "tomllib"]
+    code = ("import sys\nfrom brain_cli.cli import main\n"
+            "main(['--corpus', 'notes', 'find', 'kiln', '--json'])\n"
+            "print(sorted(set(sys.argv[1:]) & set(sys.modules)))")
+    env = {key: value for key, value in os.environ.items() if not key.startswith("BRAIN_")}
+    env.update(PYTHONPATH=str(ROOT / "src"), XDG_DATA_HOME=str(tmp_path / "data"),
+               XDG_CONFIG_HOME=str(tmp_path / "config"))
+    process = subprocess.run([sys.executable, "-c", code, *lazy], cwd=tmp_path, capture_output=True, text=True,
+                             encoding="utf-8", env=env)
+    assert process.returncode == 0, process.stderr
+    found, modules = process.stdout.splitlines()
+    assert json.loads(found)["hits"] and modules == "[]"
+
+
 def test_bm25_and_porter_stemming(cli, tmp_path):
     corpus = tmp_path / "notes"
     write(corpus, "nested/strong.MARKDOWN", "# Tests\n\nCooling fans cool a cabinet. Cooling prevents heat.\n")

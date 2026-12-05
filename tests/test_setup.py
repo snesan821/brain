@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -116,7 +117,7 @@ def test_an_installed_brain_is_used_by_absolute_path(monkeypatch, tmp_path, foun
 
     from brain_cli.settings import resolve_settings
 
-    monkeypatch.setattr(agents.shutil, "which", lambda name: found if name == "brain" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: found if name == "brain" else None)
     settings = resolve_settings(SimpleNamespace(corpus=str(tmp_path)), {"brain.corpus": (str(tmp_path), "--corpus")})
     assert agents.server_command(settings) == [*expected, "--corpus", str(tmp_path.resolve())]
     assert agents.server_command(resolve_settings(SimpleNamespace())) == expected

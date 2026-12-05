@@ -12,8 +12,8 @@ import math
 import os
 import re
 import sys
-import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 
@@ -161,6 +161,9 @@ def checked(key_id, kind, value, where):
 
 
 def load_toml(path):
+    # Imported here: tomllib is the slowest import a search would otherwise pay for.
+    import tomllib
+
     try:
         with path.open("rb") as source:
             return tomllib.load(source)
@@ -235,6 +238,8 @@ def environment_value(key, raw):
             if not WHOLE_NUMBER.fullmatch(raw):
                 raise ValueError
             return check(key.id, key.kind, int(raw))
+        import tomllib
+
         try:
             parsed = tomllib.loads(f"v = {raw}\n")
         except (tomllib.TOMLDecodeError, UnicodeDecodeError, RecursionError):
@@ -352,12 +357,15 @@ class Parse:
     max_lines: int = 15
     max_chars: int = 1600
     frontmatter_date_keys: tuple = DEFAULT_DATE_KEYS
-    decision: object = field(default=None, compare=False, repr=False)
-    excluders: tuple = field(default=(), compare=False, repr=False)
 
-    def __post_init__(self):
-        object.__setattr__(self, "decision", decision_pattern(self.decision_markers))
-        object.__setattr__(self, "excluders", tuple(glob_pattern(item) for item in self.exclude))
+    # Compiled on first use, so commands that only search never build them.
+    @cached_property
+    def decision(self):
+        return decision_pattern(self.decision_markers)
+
+    @cached_property
+    def excluders(self):
+        return tuple(glob_pattern(item) for item in self.exclude)
 
     @property
     def fingerprint(self):

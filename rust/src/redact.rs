@@ -36,6 +36,27 @@ static BLOCK_END: LazyLock<Regex> = LazyLock::new(|| {
 static FENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("^ {0,3}(?:```|~~~)").expect("valid pattern"));
 
+/// Every key pattern needs at least this many characters in a row from [A-Za-z0-9_-].
+const SHORTEST_KEY: usize = 15;
+
+/// Whether the text could hold a key or the first line of a key block. Most text has neither,
+/// and this check is far cheaper than compiling the patterns, which a search would otherwise do
+/// just to print plain passages.
+fn may_hold_key(text: &str) -> bool {
+    if text.contains(concat!("PRIVATE KEY", "-----")) {
+        return true;
+    }
+    let mut run = 0;
+    text.bytes().any(|byte| {
+        run = if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-') {
+            run + 1
+        } else {
+            0
+        };
+        run >= SHORTEST_KEY
+    })
+}
+
 fn word_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
@@ -124,7 +145,7 @@ pub fn redact_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<(Cow<'a
 
 /// The text with keys replaced, borrowed when nothing changed.
 pub fn redact_text(text: &str) -> Cow<'_, str> {
-    if !TOKENS.is_match(text) && !BLOCK_START.is_match(text) {
+    if !may_hold_key(text) || (!TOKENS.is_match(text) && !BLOCK_START.is_match(text)) {
         return Cow::Borrowed(text);
     }
     let lines = redact_lines(text.split('\n'));
@@ -140,6 +161,43 @@ pub fn redact_text(text: &str) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_quick_check_lets_the_shortest_keys_through() {
+        for (prefix, length) in [
+            ("sk-", 20),
+            ("rk_test_", 16),
+            ("AIza", 30),
+            ("hf_", 30),
+            ("xai-", 20),
+            ("ghs_", 30),
+            ("github_pat_", 30),
+            ("glpat-", 20),
+            ("npm_", 30),
+            ("xoxb-", 10),
+            ("ASIA", 16),
+        ] {
+            let key = format!("{prefix}{}", "A".repeat(length));
+            assert_eq!(
+                redact_text(&format!("a {key} b")),
+                "a [redacted] b",
+                "{prefix}"
+            );
+            let short = format!("a {prefix}{} b", "A".repeat(length - 1));
+            assert_eq!(redact_text(&short), short, "{prefix}");
+        }
+        assert!(!may_hold_key(&format!(
+            "{} {}",
+            "a-".repeat(7),
+            "b_".repeat(7)
+        )));
+        assert!(may_hold_key(&"a-".repeat(8)));
+        let begin = concat!("-----", "BEGIN", " RSA PRIVATE KEY-----");
+        assert_eq!(
+            redact_text(&format!("x\n{begin}\nAB\n\ny")),
+            "x\n[redacted]\n[redacted]\n\ny"
+        );
+    }
 
     #[test]
     fn keys_need_a_word_edge_and_blocks_redact_every_line() {

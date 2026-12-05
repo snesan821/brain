@@ -9,7 +9,6 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .markdown import date_in, frontmatter_date, note_links, passages
 from .redact import redact_lines
 from .settings import DEFAULT_FINGERPRINT, SETTINGS_CHANGED, BrainError
 
@@ -353,6 +352,9 @@ def read_note(folder, name, attrs):
 
 
 def add_note(db, name, relative, attrs, lines, parse):
+    # Imported here so searches, which never parse Markdown, skip the import (about 0.2 µs a note).
+    from .markdown import date_in, frontmatter_date, note_links, passages
+
     # Keys never reach the index: every passage, heading, date and link comes from redacted lines.
     lines, _ = redact_lines(lines)
     note = db.execute(
