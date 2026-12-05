@@ -119,6 +119,14 @@ def open_beside(settings, folders, name, flags, mode=0o644, create_folders=False
 IDENTITY = ("st_dev", "st_ino", "st_nlink", "st_size", "st_mtime_ns", "st_ctime_ns")
 # read_note checks a note again after this wait when its ctime is less than a second old.
 SETTLE_SECONDS = 0.05
+# A note that changes or moves while it is read, as it does while an editor saves it, is read
+# again: up to this many tries in all, with this wait between them, about 300 ms at most.
+READ_TRIES = 5
+RETRY_SECONDS = 0.01
+
+
+class NoteChanged(BrainError):
+    """The note changed or moved while it was read, so reading it again may work."""
 
 
 def verify(settings, fd, relative):
@@ -126,10 +134,13 @@ def verify(settings, fd, relative):
     info = os.fstat(fd)
     if not stat.S_ISREG(info.st_mode):
         raise BrainError("only regular note files can be opened")
+    if info.st_nlink == 0:
+        # Deleted, or replaced by an editor that saves by renaming a new file over the note.
+        raise NoteChanged("the note changed while it was read; try again")
     if info.st_nlink != 1:
         raise BrainError("hard links are not allowed")
     if live_path(fd) != os.path.join(str(settings.corpus), relative):
-        raise BrainError("the note moved or is outside the notes folder")
+        raise NoteChanged("the note moved or is outside the notes folder")
     return info
 
 
@@ -153,17 +164,8 @@ def read_all(fd, limit):
     return b"".join(chunks)
 
 
-def read_note(settings, file, line=None, end=None, max_lines=200):
-    """Return lines from one indexed note, redacted before any cut."""
-    relative, cite_line, cite_end = split_cite(file)
-    line = line if line is not None else (cite_line or 1)
-    end = end if end is not None else cite_end
-    if end is not None and end < line:
-        raise BrainError("end must be at or after line")
-    with store.database(settings) as db:
-        indexed = db.execute("SELECT 1 FROM notes WHERE path = ?", (relative,)).fetchone()
-    if indexed is None:
-        raise BrainError(f"{relative} is not an indexed note; pass a file from a search result")
+def read_checked(settings, relative):
+    """The note's bytes, read through one handle that passes every check before and after the read."""
     parts = relative.split("/")
     fd = open_beside(settings, parts[:-1], parts[-1], os.O_RDONLY)
     try:
@@ -179,9 +181,31 @@ def read_note(settings, file, line=None, end=None, max_lines=200):
             time.sleep(SETTLE_SECONDS)
             checks.append(verify(settings, fd, relative))
         if any(identity(info) != identity(before) for info in checks):
-            raise BrainError("the note changed while it was read; try again")
+            raise NoteChanged("the note changed while it was read; try again")
     finally:
         os.close(fd)
+    return data
+
+
+def read_note(settings, file, line=None, end=None, max_lines=200):
+    """Return lines from one indexed note, redacted before any cut."""
+    relative, cite_line, cite_end = split_cite(file)
+    line = line if line is not None else (cite_line or 1)
+    end = end if end is not None else cite_end
+    if end is not None and end < line:
+        raise BrainError("end must be at or after line")
+    with store.database(settings) as db:
+        indexed = db.execute("SELECT 1 FROM notes WHERE path = ?", (relative,)).fetchone()
+    if indexed is None:
+        raise BrainError(f"{relative} is not an indexed note; pass a file from a search result")
+    for attempt in range(1, READ_TRIES + 1):
+        try:
+            data = read_checked(settings, relative)
+            break
+        except NoteChanged:
+            if attempt == READ_TRIES:
+                raise
+            time.sleep(RETRY_SECONDS)
     lines = decode(data).removesuffix("\n").split("\n")
     total = len(lines)
     if line > total:

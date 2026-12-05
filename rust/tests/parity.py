@@ -939,20 +939,28 @@ def redaction(harness):
     begin, end = "-----" + "BEGIN" + " RSA PRIVATE KEY-----", "-----" + "END" + " RSA PRIVATE KEY-----"
     pgp_begin = "-----" + "BEGIN" + " PGP PRIVATE KEY BLOCK-----"
     pgp_end = "-----" + "END" + " PGP PRIVATE KEY BLOCK-----"
+    secret_begin, secret_end = pgp_begin.replace("PRIVATE", "SECRET"), pgp_end.replace("PRIVATE", "SECRET")
     lines = [
         f"# Vault {key}", "", f"kiln token {key} and {aws}.", f"x{edge} kiln", f"{accent}{openai} kiln",
         f"_{edge} kiln", f"{key}{key} kiln", "risk-1026-notes kiln", "", "Kiln key below.", begin,
         *[f"MIIE{number:04}kiln" for number in range(40)], end, "after the block kiln", "",
         begin, "AAAAkiln", "\t", "kiln after a tab-only line", "", f"Decision: kiln {openai}", "",
         # A PGP key as gpg exports it, and an encrypted PEM key: a blank line follows the headers.
-        "PGP kiln key below.", pgp_begin, "", *[f"lQVY{number:04}kiln" for number in range(20)], "=Ab12",
+        "PGP kiln key below.", pgp_begin, "", *[f"lQVY{number:04}kilnABCDEFGH" for number in range(20)], "=Ab12",
         pgp_end, "after the pgp block kiln", "", begin, "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,00", "",
-        *[f"ENCB{number:04}kiln" for number in range(20)], end, "after the encrypted block kiln", "",
-        pgp_begin, "Version: kiln 1", "", "QUIT0000kiln", "", "kiln after an unfinished pgp block",
+        *[f"ENCB{number:04}kilnABCD+/EF" for number in range(20)], end, "after the encrypted block kiln", "",
+        pgp_begin, "Version: kiln 1", "", "QUIT0000kilnABCDEFGH", "", "kiln after an unfinished pgp block", "",
+        # The same keys indented in a list item and quoted, PGP 2's SECRET markers, and a start line
+        # written in prose, whose next paragraph is not key data and stays.
+        "- kiln list key:", *[f"    {line}" for line in (begin, "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,00")],
+        "", *[f"    INDT{number:04}kilnABCDEFGH" for number in range(10)], f"    {end}", "", "kiln after the list key", "",
+        *[f"> {line}" for line in (secret_begin, "Comment: kiln", "")],
+        *[f"> SECR{number:04}kilnABCDEFGH" for number in range(10)], f"> {secret_end}", "", "kiln after the quote",
+        "", "Kiln keys start with", begin, "", "The kiln schedule moved to Tuesday. It needs two people.", "",
     ]
     (corpus / "vault.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (corpus / "plain.md").write_text("Plain kiln note.\n", encoding="utf-8")
-    secrets = (key, aws, openai, "MIIE0", "AAAAkiln", "lQVY0", "ENCB0", "QUIT0")
+    secrets = (key, aws, openai, "MIIE0", "AAAAkiln", "lQVY0", "ENCB0", "QUIT0", "INDT0", "SECR0")
     databases = {}
     for language in ("Rust", "Python"):
         databases[language] = harness.workspace / f"{language}.sqlite3"
@@ -962,6 +970,7 @@ def redaction(harness):
         data = db.read_bytes().lower()
         assert not any(secret.lower().encode() in data for secret in secrets), language
         assert edge.lower().encode() in data, language
+        assert b"the kiln schedule moved to tuesday" in data, language
         with sqlite3.connect(db) as connection:
             rows[language] = connection.execute("SELECT line, end, heading, date, decision, text FROM chunks"
                                                 " ORDER BY line").fetchall()
@@ -1135,6 +1144,9 @@ def during_vacuum(harness, language, corpus, db, action):
     process = subprocess.Popen([*harness.commands[language], "--json", "--corpus", str(corpus), "--db", str(db), "index"],
                                env={**harness.env, "SQLITE_TMPDIR": str(scratch)}, cwd=harness.workspace,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    # The CLI runs at a lower priority, so on a busy machine VACUUM slows down more than this watcher,
+    # which then still sees the temporary file. It indexes 2000 notes before VACUUM starts.
+    os.setpriority(os.PRIO_PROCESS, process.pid, 10)
     fds, acted = Path(f"/proc/{process.pid}/fd"), False
     while not acted and process.poll() is None:
         try:
@@ -1171,21 +1183,24 @@ def interrupted_compaction(harness):
         return reader, action
 
     def attempt(language, mode):
-        for tries in range(5):
+        # On a busy machine a try can miss VACUUM: the watcher sees the temporary file too late, or
+        # VACUUM finishes before the kill lands or the reader holds the index, and the CLI exits 0.
+        # Such a try is run again. Only a try that stopped VACUUM counts, so a CLI that never fails
+        # the way it should still fails below.
+        for tries in range(12):
             corpus, db, keys = compaction_target(harness, language, f"{language}-{mode}-{tries}")
-            reader = None
             if mode == "kill":
                 acted, code, stderr = during_vacuum(harness, language, corpus, db, kill)
+                stopped = acted and code == -9
             else:
                 reader, action = hold(db)
                 acted, code, stderr = during_vacuum(harness, language, corpus, db, action)
                 reader.close()
-            if acted:
+                stopped = acted and code != 0
+            if stopped:
                 break
-        assert acted, (language, mode, "VACUUM finished before the test could interrupt it")
-        if mode == "kill":
-            assert code == -9, (language, code)
-        else:
+        assert stopped, (language, mode, acted, code, stderr, "no try stopped VACUUM")
+        if mode == "lock":
             assert code == 1 and (b"could not compact the index" in stderr or b"database is locked" in stderr), stderr
         with sqlite3.connect(db) as connection:
             assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("pending",)
@@ -1194,7 +1209,7 @@ def interrupted_compaction(harness):
         assert key_traces(db, keys) == 0, (language, mode)
         with sqlite3.connect(db) as connection:
             assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("1",)
-        return f"{language} {mode}: redone, 0 keys"
+        return f"{language} {mode}: redone, 0 keys" + (f" (caught on try {tries + 1})" if tries else "")
 
     results = [attempt(language, "kill") for language in ("Rust", "Python")]
     # A held reader makes VACUUM wait out its 30 s busy timeout, so both CLIs wait at once.

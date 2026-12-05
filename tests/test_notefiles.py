@@ -301,14 +301,21 @@ def test_read_note_checks_the_file_again_after_reading(notes, monkeypatch, tmp_p
         notefiles.read_note(notes, "race.md")
     os.unlink(tmp_path / "outside-name.md")
 
+    # A note that changes during every read is tried READ_TRIES times, then refused.
+    tries = []
+
     def touch_while_reading(fd, limit):
         data = read_all(fd, limit)
-        os.chmod(notes.corpus / "race.md", 0o600)
+        tries.append(fd)
+        os.chmod(notes.corpus / "race.md", 0o600 if len(tries) % 2 else 0o644)
         return data
 
     monkeypatch.setattr(notefiles, "read_all", touch_while_reading)
     with pytest.raises(BrainError, match="the note changed while it was read"):
         notefiles.read_note(notes, "race.md")
+    assert len(tries) == notefiles.READ_TRIES
+    # All the tries and the waits between them stay under 300 ms.
+    assert notefiles.READ_TRIES * notefiles.SETTLE_SECONDS + (notefiles.READ_TRIES - 1) * notefiles.RETRY_SECONDS < 0.3
     monkeypatch.setattr(notefiles, "read_all", read_all)
     assert notefiles.read_note(notes, "race.md")["text"] == "Kiln race note."
 
@@ -324,16 +331,60 @@ def test_read_note_waits_and_checks_a_just_changed_note_again(notes, monkeypatch
     assert waits == [notefiles.SETTLE_SECONDS]
 
     # A rename over the note that was still under way during the first two checks has finished
-    # by the third: the open file has no link left at the note's path.
+    # by the third: the open file has no link left, so its text is dropped and the note read again.
     def finish_rename(seconds):
-        os.replace(tmp_path / "swap.md", notes.corpus / "fresh.md")
+        waits.append(seconds)
+        if (tmp_path / "swap.md").exists():
+            os.replace(tmp_path / "swap.md", notes.corpus / "fresh.md")
 
+    waits.clear()
     monkeypatch.setattr(clock, "sleep", finish_rename)
-    with pytest.raises(BrainError, match="hard links are not allowed|the note moved"):
+    assert notefiles.read_note(notes, "fresh.md")["text"] == "Swapped in."
+    assert waits == [notefiles.SETTLE_SECONDS, notefiles.RETRY_SECONDS, notefiles.SETTLE_SECONDS]
+
+    # Replaced during every wait: refused after READ_TRIES tries, as a note that changed.
+    def save_again(seconds):
+        waits.append(seconds)
+        (tmp_path / "again.md").write_text("Saved again.\n", encoding="utf-8")
+        os.replace(tmp_path / "again.md", notes.corpus / "fresh.md")
+
+    waits.clear()
+    monkeypatch.setattr(clock, "sleep", save_again)
+    with pytest.raises(notefiles.NoteChanged, match="the note changed while it was read"):
         notefiles.read_note(notes, "fresh.md")
+    assert waits.count(notefiles.SETTLE_SECONDS) == notefiles.READ_TRIES
 
     # A note whose ctime is more than a second old is read without the wait.
     waits.clear()
     monkeypatch.setattr(clock, "sleep", waits.append)
     monkeypatch.setattr(clock, "time_ns", lambda: (notes.corpus / "fresh.md").stat().st_ctime_ns + 2 * 10**9)
-    assert notefiles.read_note(notes, "fresh.md")["text"] == "Swapped in." and waits == []
+    assert notefiles.read_note(notes, "fresh.md")["text"] == "Saved again." and waits == []
+
+
+def test_read_note_says_a_deleted_or_replaced_note_changed(notes, monkeypatch, tmp_path):
+    path = notes.corpus / "saved.md"
+    path.write_text("Kiln first save.\n", encoding="utf-8")
+    store.index(notes)
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        path.unlink()
+        with pytest.raises(notefiles.NoteChanged, match="the note changed while it was read"):
+            notefiles.verify(notes, fd, "saved.md")
+    finally:
+        os.close(fd)
+    # An editor that saves by renaming a new file over the note, during the read: the read tries
+    # again and returns the new text.
+    path.write_text("Kiln first save.\n", encoding="utf-8")
+    read_all, saves = notefiles.read_all, []
+
+    def save_while_reading(fd, limit):
+        data = read_all(fd, limit)
+        if not saves:
+            saves.append(data)
+            (tmp_path / "new.md").write_text("Kiln second save.\n", encoding="utf-8")
+            os.replace(tmp_path / "new.md", path)
+        return data
+
+    monkeypatch.setattr(notefiles, "read_all", save_while_reading)
+    assert notefiles.read_note(notes, "saved.md")["text"] == "Kiln second save."
+    assert saves == [b"Kiln first save.\n"]

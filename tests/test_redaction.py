@@ -226,12 +226,26 @@ def test_block_lines_each_count_and_blank_means_spaces_or_tabs():
 
 
 def test_pgp_and_encrypted_pem_blocks_keep_their_header_blank_line(tmp_path):
-    lines, counts = redact_lines(["intro", PGP_BEGIN, "", "lQVYkiln", "=Ab12", PGP_END, "after"])
+    lines, counts = redact_lines(["intro", PGP_BEGIN, "", "lQVYBGkilnABCDEFGH", "=Ab12", PGP_END, "after"])
     assert lines == ["intro", *["[redacted]"] * 5, "after"] and counts == [0, 1, 1, 1, 1, 1, 0]
     # Armor headers, then the blank line; the next blank line still ends a block with no end line.
     headers = [BEGIN, "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,00", ""]
-    lines, _ = redact_lines([*headers, "MIIEkiln", "", "after"])
+    lines, _ = redact_lines([*headers, "MIIEkilnABCD+/EFGH==", "", "after"])
     assert lines == [*["[redacted]"] * 5, "", "after"]
+    # The same key indented by a list or a blockquote, and PGP 2's SECRET markers.
+    for indent in ("    ", "  ", "> ", "\t", " > "):
+        lines, _ = redact_lines([indent + line for line in headers[:3]]
+                                + [indent.rstrip(), indent + "MIIEkilnABCD+/EFGH==", indent + "MIIEkilnABCD", "", "after"])
+        assert lines == [*["[redacted]"] * 6, "", "after"], indent
+    secret_begin, secret_end = PGP_BEGIN.replace("PRIVATE", "SECRET"), PGP_END.replace("PRIVATE", "SECRET")
+    lines, _ = redact_lines([secret_begin, "Version: 2.6.3i", "", "lQVYBGkilnABCDEFGH", secret_end, "after"])
+    assert lines == [*["[redacted]"] * 5, "after"] and key_shaped(secret_begin)
+    # A start line written in prose: the paragraph after its blank line is not key data, so it stays.
+    kiln = "The kiln schedule moved to Tuesday. It needs two people."
+    lines, _ = redact_lines(["Keys start with", BEGIN, "", kiln, "", "end"])
+    assert lines == ["Keys start with", "[redacted]", "", kiln, "", "end"]
+    lines, _ = redact_lines([PGP_BEGIN, "Comment: x", "", "kiln", "", "end"])
+    assert lines == ["[redacted]", "[redacted]", "", "kiln", "", "end"]
     # After a line that is not a header, a blank line ends the block as before.
     lines, _ = redact_lines([PGP_BEGIN, "lQVY", "", "after", PGP_END])
     assert lines == ["[redacted]", "[redacted]", "", "after", PGP_END]
@@ -241,10 +255,15 @@ def test_pgp_and_encrypted_pem_blocks_keep_their_header_blank_line(tmp_path):
     # A PGP key as gpg exports it never reaches the index.
     corpus = tmp_path / "notes"
     corpus.mkdir()
-    body = [f"lQVYBG{number:04}kiln" for number in range(30)]
+    body = [f"lQVYBG{number:04}kilnABCDEFGH+/" for number in range(30)]
     (corpus / "gpg.md").write_text("\n".join(["# Keys", "", "kiln", PGP_BEGIN, "", *body, "=Ab12", PGP_END, "kiln after"])
                                    + "\n", encoding="utf-8")
+    # An encrypted PEM key pasted into a list item, indented under it.
+    pem = [BEGIN, "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,00", "", *[f"MIIEpq{n:04}kilnABCDEFGH" for n in range(30)], END]
+    (corpus / "listed.md").write_text("\n".join(["# More keys", "", "- kiln key:", *["    " + line for line in pem], "", "kiln"])
+                                      + "\n", encoding="utf-8")
     settings = Settings(corpus.resolve(), tmp_path / "index.sqlite3")
     store.index(settings)
     assert b"lqvybg0" not in settings.database.read_bytes().lower()
-    assert "lQVY" not in json.dumps(commands.find(settings, "kiln", limit=50))
+    assert b"miiepq0" not in settings.database.read_bytes().lower()
+    assert not re.search("lQVY|MIIEpq", json.dumps(commands.find(settings, "kiln", limit=50)))
