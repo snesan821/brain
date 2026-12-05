@@ -429,6 +429,35 @@ def test_read_note_reads_a_note_saved_in_place_every_10_ms(notes):
     assert all(re.fullmatch(r"Kiln busy save [0-9]{6}\.(?:\nKiln busy save [0-9]{6}\.){2}", text) for text in texts)
 
 
+def test_read_note_reads_again_a_note_emptied_and_refilled_during_the_wait(notes, monkeypatch):
+    path = notes.corpus / "saving.md"
+    path.write_text("Kiln full text.\n", encoding="utf-8")
+    store.index(notes)
+    # The read lands between an editor's truncate and its write, which comes during the first wait.
+    path.write_text("", encoding="utf-8")
+    waits = []
+
+    def refill(seconds):
+        waits.append(seconds)
+        if len(waits) == 1:
+            path.write_text("Kiln full text.\n", encoding="utf-8")
+
+    monkeypatch.setattr(notefiles, "time", SimpleNamespace(time_ns=lambda: path.stat().st_ctime_ns, sleep=refill))
+    assert notefiles.read_note(notes, "saving.md")["text"] == "Kiln full text."
+    assert waits == [notefiles.SETTLE_SECONDS, notefiles.RETRY_WAITS[0], notefiles.SETTLE_SECONDS]
+
+
+def test_read_note_returns_a_fresh_truly_empty_note_as_empty(notes):
+    path = notes.corpus / "empty.md"
+    path.write_text("Kiln note to empty.\n", encoding="utf-8")
+    store.index(notes)
+    path.write_text("", encoding="utf-8")
+    started = time.monotonic()
+    result = notefiles.read_note(notes, "empty.md")
+    assert result["text"] == "" and result["lines"] == 1
+    assert time.monotonic() - started < 0.3
+
+
 def test_read_note_says_a_deleted_or_replaced_note_changed(notes, monkeypatch, tmp_path):
     path = notes.corpus / "saved.md"
     path.write_text("Kiln first save.\n", encoding="utf-8")

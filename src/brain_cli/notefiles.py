@@ -131,6 +131,10 @@ class NoteChanged(BrainError):
     """The note changed or moved while it was read, so reading it again may work."""
 
 
+class EmptyRead(NoteChanged):
+    """A just-changed note read as empty, as it may be in the middle of a save."""
+
+
 def verify(settings, fd, relative):
     """Refuse anything but a single-link regular file that still lives at the expected path."""
     info = os.fstat(fd)
@@ -190,6 +194,9 @@ def read_checked(settings, relative):
             if wait > 0:
                 time.sleep(wait)
             verify(settings, fd, relative)
+            if not data:
+                # An empty read of a just-changed note can land between an editor's truncate and write.
+                raise EmptyRead("the note changed while it was read; try again")
     finally:
         os.close(fd)
     return data
@@ -210,6 +217,11 @@ def read_note(settings, file, line=None, end=None, max_lines=200):
         try:
             data = read_checked(settings, relative)
             break
+        except EmptyRead:
+            if attempt == READ_TRIES:
+                data = b""
+                break
+            time.sleep(RETRY_WAITS[attempt - 1])
         except NoteChanged:
             if attempt == READ_TRIES:
                 raise
