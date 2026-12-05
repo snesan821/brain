@@ -80,7 +80,7 @@ codex plugin marketplace add snesan821/brain
 codex plugin add brain@brain
 ```
 
-Both plugins start the server with `uvx`, so they need [uv](https://docs.astral.sh/uv/) but no separate install of brain. To run `brain mcp` from an installed command instead, add the `[mcp]` extra: `uv tool install --force 'brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain'`. The extra brings the official MCP SDK, 28 packages and about 33 MB in a fresh environment; the base install has no dependencies.
+Both plugins start the server with `uvx`, so they need [uv](https://docs.astral.sh/uv/) but no separate install of brain. The plugins and `brain setup` point `uvx` at one release commit by its full SHA, so after the first start the server starts from uv's cache, even offline. To run `brain mcp` from an installed command instead, add the `[mcp]` extra: `uv tool install --force 'brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain'`. The extra brings the official MCP SDK, 28 packages and about 33 MB in a fresh environment; the base install has no dependencies.
 
 Other agents: `brain setup` prints the command that registers the server with Claude Code, Codex, and Gemini CLI, and the JSON block to paste into Cursor's `mcp.json`. Add `--apply` to run those commands. brain only runs each agent's own CLI and never edits agent config files.
 

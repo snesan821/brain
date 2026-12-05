@@ -10,6 +10,7 @@ A Rust build of the same `brain` command installs with `cargo install --locked -
 - **Claude Code plugin.** `/plugin install brain --marketplace snesan821/brain` (Claude Code 2.1.275 or later), or `/plugin marketplace add snesan821/brain` and then `/plugin install brain@brain`. The plugin starts the server with `uvx` and adds the brain skill.
 - **Codex plugin.** `codex plugin marketplace add snesan821/brain`, then `codex plugin add brain@brain`.
 - **Skill only.** `skills/brain/SKILL.md` follows the Agent Skills format. `npx skills add snesan821/brain` copies it into agents that read skills.
+- The plugins and `brain setup` run `uvx` with the release pinned to a full commit SHA, which lets the server start from uv's cache when GitHub is unreachable. `scripts/pin-release.sh SHA` moves every pin at once, and `tests/test_pins.py` fails on a branch, a tag, a short SHA or an unpinned source.
 - The plugins start the server from their own folder, so run `brain init DIR` once (or set `BRAIN_CORPUS` in the agent's MCP settings) to tell the server where the notes are.
 
 ## Commands and flags

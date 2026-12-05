@@ -21,7 +21,7 @@
       "command": "uvx",
       "args": [
         "--from",
-        "brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain",
+        "brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain@e0d1d91b2855658f9e1f1316f64ab4a96a810b17",
         "brain",
         "mcp"
       ]
