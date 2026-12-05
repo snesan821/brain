@@ -69,7 +69,7 @@ def database(settings, *, write=False, create=False, check_parse=True):
     with closing(sqlite3.connect(location, uri=not create, timeout=30, isolation_level=None)) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
-        if write:  # deleted text is overwritten, so a removed or rebuilt note leaves nothing behind
+        if write:  # zero freed pages and deleted rows; index() also clears FTS5 term data on a rebuild
             db.execute("PRAGMA secure_delete = ON")
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         try:
@@ -292,6 +292,13 @@ class Changed(Exception):
 
 # Stored in the index once its text is redacted; an index without it is rebuilt by the next index run.
 REDACTION_VERSION = "1"
+# Any tool that inserts a passage clears the mark. This release sets it again at the end of each
+# index run, so only a write by an older tool, which never sets it, leaves the index unmarked.
+UNREDACTED_WRITES = (
+    "CREATE TRIGGER IF NOT EXISTS unredacted_write AFTER INSERT ON chunks"
+    " WHEN EXISTS (SELECT 1 FROM meta WHERE key = 'redaction')"
+    " BEGIN DELETE FROM meta WHERE key = 'redaction'; END"
+)
 
 
 class Vanished(Exception):
@@ -369,15 +376,23 @@ def index(settings, rebuild=False):
     with (open_root(settings.corpus, flags) as root,
           database(settings, write=True, create=True, check_parse=not rebuild) as db,
           closing(markdown_files(root, flags, skips)) as files):
-        # An index written before redaction may hold keys: redo every note once, in this transaction.
+        db.execute(UNREDACTED_WRITES)
+        # An index written before redaction, or written since by an older tool, may hold keys:
+        # redo every note once, in this transaction.
         rebuild = rebuild or metadata(db, "redaction") != REDACTION_VERSION
+        # Old text can also sit in pages that were freed before secure_delete was on; compact()
+        # rewrites the file after this transaction when the index held anything.
+        compacting = rebuild and bool(
+            db.execute("SELECT EXISTS (SELECT 1 FROM notes) OR EXISTS (SELECT 1 FROM chunks)").fetchone()[0]
+            or db.execute("PRAGMA freelist_count").fetchone()[0])
         if rebuild:
             db.execute("DELETE FROM search_text")
             db.execute("DELETE FROM notes")
+            # FTS5 keeps the terms of deleted rows until its segments merge. Rebuilding the now empty
+            # table drops all of them, and secure_delete zeroes the pages they used.
+            db.execute("INSERT INTO search_text(search_text) VALUES ('rebuild')")
         if metadata(db, "parse_fingerprint") != parse.fingerprint:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('parse_fingerprint', ?)", (parse.fingerprint,))
-        if metadata(db, "redaction") != REDACTION_VERSION:
-            db.execute("INSERT OR REPLACE INTO meta VALUES ('redaction', ?)", (REDACTION_VERSION,))
         known = {row["path"]: row for row in db.execute("SELECT * FROM notes")}
         for folder, name, relative, attrs in files:
             if parse.excluded(relative):
@@ -417,11 +432,28 @@ def index(settings, rebuild=False):
                 counts["removed"] += 1
         counts["skipped"] += skips.notes
         counts["skipped_folders"] = skips.folders
+        if metadata(db, "redaction") != REDACTION_VERSION:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('redaction', ?)", (REDACTION_VERSION,))
         if rebuild or counts["added"] or counts["updated"] or counts["removed"] or not metadata(db, "indexed_at"):
             db.execute("INSERT OR REPLACE INTO meta VALUES ('indexed_at', ?)",
                        (datetime.now(timezone.utc).isoformat(),))
-        return {**counts, "notes": db.execute("SELECT count(*) FROM notes").fetchone()[0],
-                "chunks": db.execute("SELECT count(*) FROM chunks").fetchone()[0]}
+        counts["notes"] = db.execute("SELECT count(*) FROM notes").fetchone()[0]
+        counts["chunks"] = db.execute("SELECT count(*) FROM chunks").fetchone()[0]
+    if compacting:
+        compact(settings)
+    return counts
+
+
+def compact(settings):
+    """Rewrite the index file with VACUUM, so no freed page or leftover fragment keeps old text."""
+    with closing(sqlite3.connect(settings.database, timeout=30, isolation_level=None)) as db:
+        db.execute("PRAGMA secure_delete = ON")
+        try:
+            db.execute("VACUUM")
+        except sqlite3.Error:
+            # Leave the index unmarked, so the next index run redoes the rebuild and tries again.
+            db.execute("DELETE FROM meta WHERE key = 'redaction'")
+            raise
 
 
 def metadata(db, key):

@@ -29,6 +29,14 @@ use crate::{
 /// Stored in the index once its text is redacted; an index without it is rebuilt by the next index run.
 #[cfg(unix)]
 const REDACTION_VERSION: &str = "1";
+/// Any tool that inserts a passage clears the mark. This release sets it again at the end of each
+/// index run, so only a write by an older tool, which never sets it, leaves the index unmarked.
+#[cfg(unix)]
+const UNREDACTED_WRITES: &str = concat!(
+    "CREATE TRIGGER IF NOT EXISTS unredacted_write AFTER INSERT ON chunks",
+    " WHEN EXISTS (SELECT 1 FROM meta WHERE key = 'redaction')",
+    " BEGIN DELETE FROM meta WHERE key = 'redaction'; END"
+);
 
 const SCHEMA: &str = "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -135,7 +143,7 @@ pub fn database<T>(
     db.busy_timeout(Duration::from_secs(30))?;
     db.pragma_update(None, "foreign_keys", true)?;
     if create {
-        // Deleted text is overwritten, so a removed or rebuilt note leaves nothing behind.
+        // Zero freed pages and deleted rows; index() also clears FTS5 term data on a rebuild.
         db.pragma_update(None, "secure_delete", true)?;
     }
     let tx = db.transaction_with_behavior(if create {
@@ -287,23 +295,30 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
     settings.corpus_identity()?;
     let root = notes::open_root(&settings.corpus)?;
     let open = if rebuild { Open::Rebuild } else { Open::Index };
-    database(settings, open, |db| {
-        // An index written before redaction may hold keys: redo every note once, in this transaction.
+    let (counts, compacting) = database(settings, open, |db| {
+        db.execute_batch(UNREDACTED_WRITES)?;
+        // An index written before redaction, or written since by an older tool, may hold keys:
+        // redo every note once, in this transaction.
         let rebuild = rebuild || metadata(db, "redaction")?.as_deref() != Some(REDACTION_VERSION);
+        // Old text can also sit in pages that were freed before secure_delete was on; compact()
+        // rewrites the file after this transaction when the index held anything.
+        let compacting = rebuild
+            && (db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM notes) OR EXISTS (SELECT 1 FROM chunks)",
+                [],
+                |row| row.get::<_, bool>(0),
+            )? || db.query_row("PRAGMA freelist_count", [], |row| row.get::<_, i64>(0))? != 0);
         if rebuild {
             db.execute_batch("DELETE FROM search_text; DELETE FROM notes;")?;
+            // FTS5 keeps the terms of deleted rows until its segments merge. Rebuilding the now
+            // empty table drops all of them, and secure_delete zeroes the pages they used.
+            db.execute_batch("INSERT INTO search_text(search_text) VALUES ('rebuild');")?;
         }
         let fingerprint = settings.parse.fingerprint();
         if metadata(db, "parse_fingerprint")?.as_deref() != Some(fingerprint.as_str()) {
             db.execute(
                 "INSERT OR REPLACE INTO meta VALUES ('parse_fingerprint', ?)",
                 [&fingerprint],
-            )?;
-        }
-        if metadata(db, "redaction")?.as_deref() != Some(REDACTION_VERSION) {
-            db.execute(
-                "INSERT OR REPLACE INTO meta VALUES ('redaction', ?)",
-                [REDACTION_VERSION],
             )?;
         }
         let mut known = db
@@ -367,6 +382,12 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
         for note in known.into_values() {
             remove(db, note.id)?;
         }
+        if metadata(db, "redaction")?.as_deref() != Some(REDACTION_VERSION) {
+            db.execute(
+                "INSERT OR REPLACE INTO meta VALUES ('redaction', ?)",
+                [REDACTION_VERSION],
+            )?;
+        }
         if rebuild
             || counts.added + counts.updated + counts.removed != 0
             || metadata(db, "indexed_at")?.is_none()
@@ -379,8 +400,26 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
         }
         counts.notes = db.query_row("SELECT count(*) FROM notes", [], |row| row.get(0))?;
         counts.chunks = db.query_row("SELECT count(*) FROM chunks", [], |row| row.get(0))?;
-        Ok(counts)
-    })
+        Ok((counts, compacting))
+    })?;
+    if compacting {
+        compact(settings)?;
+    }
+    Ok(counts)
+}
+
+/// Rewrite the index file with VACUUM, so no freed page or leftover fragment keeps old text.
+#[cfg(unix)]
+fn compact(settings: &Settings) -> Result<()> {
+    let db = Connection::open_with_flags(&settings.database, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    db.busy_timeout(Duration::from_secs(30))?;
+    db.pragma_update(None, "secure_delete", true)?;
+    if let Err(error) = db.execute_batch("VACUUM") {
+        // Leave the index unmarked, so the next index run redoes the rebuild and tries again.
+        db.execute("DELETE FROM meta WHERE key = 'redaction'", [])?;
+        return Err(error.into());
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]

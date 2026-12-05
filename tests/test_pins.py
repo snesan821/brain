@@ -84,8 +84,8 @@ def copy(tmp_path):
     return tmp_path
 
 
-def pin(copy, sha, verify=False):
-    env = {"PATH": "/usr/bin:/bin", **({} if verify else {"BRAIN_PIN_SKIP_VERIFY": "1"})}
+def pin(copy, sha, verify=False, path="/usr/bin:/bin"):
+    env = {"PATH": path, **({} if verify else {"BRAIN_PIN_SKIP_VERIFY": "1"})}
     return subprocess.run(["sh", str(copy / "scripts" / "pin-release.sh"), sha], env=env,
                           capture_output=True, text=True, timeout=30)
 
@@ -125,3 +125,27 @@ def test_pin_release_refuses_anything_but_a_full_sha(copy, sha):
 def test_pin_release_checks_the_commit_exists(copy):
     result = pin(copy, "f" * 40, verify=True)
     assert result.returncode == 1 and "is not a commit in this repository" in result.stderr
+
+
+def leftovers(copy):
+    return sorted(path.name for path in copy.rglob("*.??????") if path.is_file())
+
+
+def test_pin_release_leaves_no_temporary_file_when_sed_fails(copy, tmp_path):
+    tools = tmp_path / "failing-tools"
+    tools.mkdir()
+    (tools / "sed").write_text("#!/bin/sh\nexit 4\n", encoding="utf-8")
+    (tools / "sed").chmod(0o755)
+    before = {name: (copy / name).read_bytes() for name in PINNED}
+    result = pin(copy, "1" * 40, path=f"{tools}:/usr/bin:/bin")
+    assert result.returncode != 0 and leftovers(copy) == []
+    assert {name: (copy / name).read_bytes() for name in PINNED} == before
+
+
+def test_pin_release_changes_nothing_when_a_pin_is_missing(copy):
+    agents_file = copy / "src" / "brain_cli" / "agents.py"
+    agents_file.write_text(agents_file.read_text(encoding="utf-8").replace("RELEASE = ", "RELEASED = "), encoding="utf-8")
+    before = {name: (copy / name).read_bytes() for name in PINNED}
+    result = pin(copy, "1" * 40)
+    assert result.returncode == 1 and "found no pin to rewrite in src/brain_cli/agents.py" in result.stderr
+    assert {name: (copy / name).read_bytes() for name in PINNED} == before and leftovers(copy) == []

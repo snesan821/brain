@@ -33,6 +33,8 @@ static BLOCK_START: LazyLock<Regex> = LazyLock::new(|| {
 static BLOCK_END: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!("-----", "END", " [A-Z0-9 ]*PRIVATE KEY-----")).expect("valid pattern")
 });
+static FENCE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new("^ {0,3}(?:```|~~~)").expect("valid pattern"));
 
 fn word_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
@@ -69,14 +71,15 @@ fn blank(line: &str) -> bool {
 }
 
 /// Each line with keys replaced, and how many replacements each line got. A private key
-/// block is replaced line by line from its first line through its end line, or through the
-/// line before the next blank line when the end line is missing; each block line counts once.
+/// block is replaced line by line from its first line through its end line, or, when the end
+/// line is missing, up to the next blank line or code fence, which stays as it is. Each block
+/// line counts once.
 pub fn redact_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<(Cow<'a, str>, usize)> {
     let mut output = Vec::new();
     let mut inside = false;
     for line in lines {
         if inside {
-            if blank(line) {
+            if blank(line) || FENCE.is_match(line) {
                 inside = false;
             } else {
                 output.push((Cow::Borrowed(REDACTED), 1));
@@ -123,10 +126,15 @@ mod tests {
         );
         let begin = concat!("-----", "BEGIN", " OPENSSH PRIVATE KEY-----");
         let end = concat!("-----", "END", " OPENSSH PRIVATE KEY-----");
-        let lines = redact_lines([begin, "AAAA", end, "after", begin, "BBBB", " ", "free"]);
+        let lines = redact_lines([
+            begin, "AAAA", end, "after", begin, "BBBB", " ", "free", "```", begin, "CCCC", "  ```",
+            "out",
+        ]);
         let counts: Vec<_> = lines.iter().map(|(_, count)| *count).collect();
-        assert_eq!(counts, [1, 1, 1, 0, 1, 1, 0, 0]);
+        assert_eq!(counts, [1, 1, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0]);
         assert_eq!(lines[3].0, "after");
         assert_eq!(lines[7].0, "free");
+        assert_eq!(lines[11].0, "  ```");
+        assert_eq!(lines[12].0, "out");
     }
 }

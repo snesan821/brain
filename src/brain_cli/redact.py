@@ -24,6 +24,7 @@ TOKENS = re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join((
 # Built from parts so this file does not look like a key block itself.
 BLOCK_START = re.compile("-----" + "BEGIN" + r" [A-Z0-9 ]*PRIVATE KEY-----")
 BLOCK_END = re.compile("-----" + "END" + r" [A-Z0-9 ]*PRIVATE KEY-----")
+FENCE = re.compile(r" {0,3}(?:```|~~~)")
 
 
 def blank(line):
@@ -33,15 +34,15 @@ def blank(line):
 def redact_lines(lines):
     """Return (lines, counts): each line with keys replaced, and how many replacements each line got.
 
-    A private key block is replaced line by line from its first line through its end line, or
-    through the line before the next blank line when the end line is missing. Each replaced
-    block line counts as one replacement.
+    A private key block is replaced line by line from its first line through its end line, or,
+    when the end line is missing, up to the next blank line or code fence, which stays as it is.
+    Each replaced block line counts as one replacement.
     """
     output, counts = [], []
     inside = False
     for line in lines:
         if inside:
-            if blank(line):
+            if blank(line) or FENCE.match(line):
                 inside = False
             else:
                 output.append(REDACTED)

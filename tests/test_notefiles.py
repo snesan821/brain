@@ -282,3 +282,30 @@ def test_12_concurrent_mcp_calls_lose_nothing(notes, tmp_path):
     results = anyio.run(main)
     assert not any(result.is_error for result in results), [result.content for result in results]
     check_entries(notes, [result.structured_content for result in results], 12)
+
+
+def test_read_note_checks_the_file_again_after_reading(notes, monkeypatch, tmp_path):
+    (notes.corpus / "race.md").write_text("Kiln race note.\n", encoding="utf-8")
+    store.index(notes)
+    read_all = notefiles.read_all
+
+    def link_while_reading(fd, limit):
+        data = read_all(fd, limit)
+        os.link(notes.corpus / "race.md", tmp_path / "outside-name.md")
+        return data
+
+    monkeypatch.setattr(notefiles, "read_all", link_while_reading)
+    with pytest.raises(BrainError, match="hard links are not allowed"):
+        notefiles.read_note(notes, "race.md")
+    os.unlink(tmp_path / "outside-name.md")
+
+    def touch_while_reading(fd, limit):
+        data = read_all(fd, limit)
+        os.chmod(notes.corpus / "race.md", 0o600)
+        return data
+
+    monkeypatch.setattr(notefiles, "read_all", touch_while_reading)
+    with pytest.raises(BrainError, match="the note changed while it was read"):
+        notefiles.read_note(notes, "race.md")
+    monkeypatch.setattr(notefiles, "read_all", read_all)
+    assert notefiles.read_note(notes, "race.md")["text"] == "Kiln race note."

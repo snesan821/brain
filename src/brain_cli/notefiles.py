@@ -115,6 +115,9 @@ def open_beside(settings, folders, name, flags, mode=0o644, create_folders=False
                 os.close(handle)
 
 
+IDENTITY = ("st_dev", "st_ino", "st_nlink", "st_size", "st_mtime_ns", "st_ctime_ns")
+
+
 def verify(settings, fd, relative):
     """Refuse anything but a single-link regular file that still lives at the expected path."""
     info = os.fstat(fd)
@@ -157,10 +160,16 @@ def read_note(settings, file, line=None, end=None, max_lines=200):
     parts = relative.split("/")
     fd = open_beside(settings, parts[:-1], parts[-1], os.O_RDONLY)
     try:
-        verify(settings, fd, relative)
-        lines = decode(read_all(fd, MAX_NOTE_BYTES)).removesuffix("\n").split("\n")
+        before = verify(settings, fd, relative)
+        data = read_all(fd, MAX_NOTE_BYTES)
+        # Check again after the read. A rename over a hard link can show one link at the expected
+        # path for a moment, so the link check is best effort; linking or renaming also changes ctime.
+        after = verify(settings, fd, relative)
+        if [getattr(before, field) for field in IDENTITY] != [getattr(after, field) for field in IDENTITY]:
+            raise BrainError("the note changed while it was read; try again")
     finally:
         os.close(fd)
+    lines = decode(data).removesuffix("\n").split("\n")
     total = len(lines)
     if line > total:
         raise BrainError(f"line {line} is past the end of {relative} ({total} lines)")

@@ -26,21 +26,33 @@ if [ "${BRAIN_PIN_SKIP_VERIFY:-0}" != 1 ] && ! git -C "$root" cat-file -e "$sha^
   exit 1
 fi
 
-# Rewrite through a temporary file, then copy back so the file keeps its mode.
-rewrite() {
-  file=$root/$1
-  expression=$2
-  temporary=$(mktemp "$file.XXXXXX")
-  sed -E "$expression" "$file" > "$temporary"
-  cat "$temporary" > "$file"
-  rm -f "$temporary"
-  if ! grep -q "$sha" "$file"; then
-    echo "pin-release: found no pin to rewrite in $1" >&2
+repository='git\+https://github\.com/snesan821/brain'
+release='^RELEASE = "[^"]*"$'
+# Check every file before changing any, so a missing pin leaves all of them as they were.
+for name in .claude-plugin/plugin.json mcp.json src/brain_cli/agents.py; do
+  case $name in
+    *.json) pattern=$repository ;;
+    *) pattern=$release ;;
+  esac
+  if ! grep -Eq "$pattern" "$root/$name"; then
+    echo "pin-release: found no pin to rewrite in $name" >&2
     exit 1
   fi
+done
+
+# Rewrite through a temporary file, then copy back so the file keeps its mode. The trap removes
+# the temporary file when sed or the copy fails.
+temporary=
+trap 'rm -f -- "$temporary"' EXIT
+trap 'exit 1' HUP INT TERM
+rewrite() {
+  temporary=$(mktemp "$root/$1.XXXXXX")
+  sed -E "$2" "$root/$1" > "$temporary"
+  cat "$temporary" > "$root/$1"
+  rm -f -- "$temporary"
+  temporary=
 }
 
-repository='git\+https://github\.com/snesan821/brain'
 rewrite .claude-plugin/plugin.json 's#('"$repository"')(@[^"]*)?"#\1@'"$sha"'"#g'
 rewrite mcp.json 's#('"$repository"')(@[^"]*)?"#\1@'"$sha"'"#g'
 rewrite src/brain_cli/agents.py 's#^RELEASE = "[^"]*"$#RELEASE = "'"$sha"'"#'

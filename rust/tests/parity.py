@@ -1,7 +1,9 @@
 """Compare the Rust binary to the Python CLI from the same checkout."""
 
+import hashlib
 import json
 import os
+import re
 import sqlite3
 import stat
 import subprocess
@@ -1024,6 +1026,89 @@ def empty_arguments(harness):
     print("empty_arguments: empty --corpus and --config exit 2; unreadable config messages identical")
 
 
+def old_key(number):
+    return "gh" + "p_" + hashlib.sha256(str(number).encode()).hexdigest()[:36]
+
+
+def key_traces(database, keys):
+    """How many keys leave a trace in the index files: the key or the tail of its longest word.
+
+    FTS5 stores lowercase terms split at _ and -, and shares a term's first bytes with the term
+    before it, so the scan looks for the last 24 characters of the longest word.
+    """
+    data = b"".join(path.read_bytes().lower() for path in database.parent.glob(database.name + "*"))
+    tails = [max(re.findall("[A-Za-z0-9]+", key), key=len)[-24:].lower().encode() for key in keys]
+    return sum(1 for key, tail in zip(keys, tails) if key.lower().encode() in data or tail in data)
+
+
+def old_write(database, keys, *, upgrade_marks=False, delete_every=0):
+    """Write raw rows the way a tool from before redaction does, then delete some, as later edits would."""
+    connection = sqlite3.connect(database, isolation_level=None)
+    try:
+        connection.execute("PRAGMA secure_delete = OFF")
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("BEGIN")
+        if upgrade_marks:  # an index from before this release has neither the trigger nor the mark
+            connection.execute("DROP TRIGGER IF EXISTS unredacted_write")
+            connection.execute("DELETE FROM meta WHERE key = 'redaction'")
+        for number, key in enumerate(keys):
+            path, text = f"old/{number}.md", f"Old kiln note {number} with token {key}."
+            note = connection.execute("INSERT INTO notes(path, mtime, ctime, size) VALUES (?, 0, 0, 0)",
+                                      (path,)).lastrowid
+            chunk = connection.execute("INSERT INTO chunks(note, line, end, heading, date, decision, text)"
+                                       " VALUES (?, 1, 1, ?, NULL, 0, ?)", (note, f"Old {key}", text)).lastrowid
+            connection.execute("INSERT INTO search_text(rowid, body, heading, path) VALUES (?, ?, ?, ?)",
+                               (chunk, text, f"Old {key}", path))
+        connection.execute("COMMIT")
+        if delete_every:
+            connection.execute("BEGIN")
+            for (chunk,) in connection.execute("SELECT id FROM chunks WHERE text LIKE 'Old kiln note %'"
+                                               " AND id % ? = 0", (delete_every,)).fetchall():
+                connection.execute("DELETE FROM search_text WHERE rowid = ?", (chunk,))
+                connection.execute("DELETE FROM notes WHERE id = (SELECT note FROM chunks WHERE id = ?)", (chunk,))
+            connection.execute("COMMIT")
+    finally:
+        connection.close()
+
+
+def upgrade_scrub(harness):
+    """Upgrading an old index, or redoing one an older tool wrote to, leaves no key anywhere in the file."""
+    corpus = harness.workspace / "notes"
+    generate_notes(corpus, 40)
+    (corpus / "vault.md").write_text("# Vault\n\nKiln note with no key.\n", encoding="utf-8")
+    keys = [old_key(number) for number in range(400)]
+    deleted = [old_key(number) for number in range(400, 700)]
+    queries = (("find", "kiln", "-n", "50"), ("why", "decision", "-n", "50"), ("ask", "vault"))
+    fresh = {}
+    for language in ("Rust", "Python"):
+        db = harness.workspace / f"{language}-fresh.sqlite3"
+        harness.payload(language, "--corpus", corpus, "--db", db, "index")
+        fresh[language] = [harness.payload(language, "--corpus", corpus, "--db", db, *query) for query in queries]
+    schemas = {}
+    for language in ("Rust", "Python"):
+        for flags in ((), ("--rebuild",)):
+            db = harness.workspace / f"{language}-old{''.join(flags)}.sqlite3"
+            harness.payload(language, "--corpus", corpus, "--db", db, "index")
+            old_write(db, deleted, upgrade_marks=True, delete_every=1)
+            old_write(db, keys)
+            assert key_traces(db, keys) == len(keys) and key_traces(db, deleted) > 0
+            counts = harness.payload(language, "--corpus", corpus, "--db", db, "index", *flags)
+            assert counts["notes"] == 41, counts
+            assert key_traces(db, keys + deleted) == 0, (language, flags)
+            assert [harness.payload(language, "--corpus", corpus, "--db", db, *query) for query in queries] == fresh[language]
+            # A tool from before this release writes again: the trigger clears the mark, and the next run redoes it.
+            old_write(db, keys[:5])
+            with sqlite3.connect(db) as connection:
+                assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() is None
+            assert harness.payload(language, "--corpus", corpus, "--db", db, "index")["added"] == 41
+            assert key_traces(db, keys[:5]) == 0
+            with sqlite3.connect(db) as connection:
+                assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("1",)
+                schemas[language] = connection.execute("SELECT type, name, sql FROM sqlite_schema ORDER BY name").fetchall()
+    assert fresh["Rust"] == fresh["Python"] and schemas["Rust"] == schemas["Python"]
+    print(f"upgrade_scrub: {len(keys)} live and {len(deleted)} deleted keys, 0 left after index and --rebuild in both CLIs")
+
+
 REGRESSIONS = {
     "database_path": database_path_regression,
     "corpus_identity": corpus_identity_regression,
@@ -1046,6 +1131,7 @@ REGRESSIONS = {
     "redaction": redaction,
     "hard_links": hard_links,
     "empty_arguments": empty_arguments,
+    "upgrade_scrub": upgrade_scrub,
 }
 
 

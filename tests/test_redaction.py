@@ -1,8 +1,11 @@
 """Keys are redacted before indexing, so hits and the index file never hold them; hard-linked notes are skipped."""
 
+import hashlib
 import json
 import os
+import re
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -66,9 +69,100 @@ def test_hard_linked_notes_are_skipped_and_dropped(tmp_path, capsys):
     assert commands.find(settings, "kiln")["hits"] == []
 
 
+def old_key(number):
+    return "gh" + "p_" + hashlib.sha256(str(number).encode()).hexdigest()[:36]
+
+
+def traces(database, keys):
+    """How many keys leave a trace in the file: the key itself or the tail of its longest word.
+
+    FTS5 stores lowercase terms split at _ and -, and shares a term's first bytes with the term
+    before it, so the scan looks for the last 24 characters of the longest word.
+    """
+    data = b"".join(path.read_bytes().lower() for path in database.parent.glob(database.name + "*"))
+    tails = [max(re.findall("[A-Za-z0-9]+", key), key=len)[-24:].lower().encode() for key in keys]
+    return sum(1 for key, tail in zip(keys, tails) if key.lower().encode() in data or tail in data)
+
+
+def old_write(database, keys, *, upgrade_marks=False, delete_every=0):
+    """Write raw rows the way a tool from before redaction does, then delete some, as later edits would."""
+    with closing(sqlite3.connect(database, isolation_level=None)) as connection:
+        connection.execute("PRAGMA secure_delete = OFF")
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("BEGIN")
+        if upgrade_marks:  # an index from before this release has neither the trigger nor the mark
+            connection.execute("DROP TRIGGER IF EXISTS unredacted_write")
+            connection.execute("DELETE FROM meta WHERE key = 'redaction'")
+        for number, key in enumerate(keys):
+            path, text = f"old/{number}.md", f"Old kiln note {number} with token {key}."
+            note = connection.execute("INSERT INTO notes(path, mtime, ctime, size) VALUES (?, 0, 0, 0)",
+                                      (path,)).lastrowid
+            chunk = connection.execute("INSERT INTO chunks(note, line, end, heading, date, decision, text)"
+                                       " VALUES (?, 1, 1, ?, NULL, 0, ?)", (note, f"Old {key}", text)).lastrowid
+            connection.execute("INSERT INTO search_text(rowid, body, heading, path) VALUES (?, ?, ?, ?)",
+                               (chunk, text, f"Old {key}", path))
+        connection.execute("COMMIT")
+        if delete_every:
+            connection.execute("BEGIN")
+            for (chunk,) in connection.execute("SELECT id FROM chunks WHERE text LIKE 'Old kiln note %'"
+                                               " AND id % ? = 0", (delete_every,)).fetchall():
+                connection.execute("DELETE FROM search_text WHERE rowid = ?", (chunk,))
+                connection.execute("DELETE FROM notes WHERE id = (SELECT note FROM chunks WHERE id = ?)", (chunk,))
+            connection.execute("COMMIT")
+
+
+QUERIES = ("kiln", "vault", "key below", "after", "decision")
+
+
+def answers(settings):
+    return [json.dumps([commands.find(settings, query, limit=50), commands.why(settings, query, limit=50)])
+            for query in QUERIES]
+
+
+@pytest.mark.parametrize("count", [3, 400])
+def test_upgrading_an_old_index_leaves_no_key_in_the_file(vault, tmp_path, count):
+    fresh = Settings(vault.corpus, tmp_path / "fresh.sqlite3")
+    store.index(fresh)
+    keys = [old_key(number) for number in range(count)]
+    deleted = [old_key(number) for number in range(count, count + 300)]
+    old_write(vault.database, deleted, upgrade_marks=True, delete_every=1)
+    old_write(vault.database, keys)
+    assert traces(vault.database, keys) == count and traces(vault.database, deleted) > 0
+    counts = store.index(vault)
+    assert (counts["added"], counts["notes"]) == (1, 1)
+    assert traces(vault.database, keys + deleted) == 0
+    assert answers(vault) == answers(fresh)
+
+
+def test_a_write_by_an_older_tool_after_the_upgrade_is_redone(vault):
+    with closing(sqlite3.connect(vault.database)) as connection:
+        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("1",)
+    keys = [old_key(number) for number in range(5)]
+    old_write(vault.database, keys)
+    with closing(sqlite3.connect(vault.database)) as connection:
+        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() is None
+    assert KEYS[0] not in json.dumps(commands.find(vault, "kiln", limit=50))
+    assert store.index(vault)["added"] == 1 and traces(vault.database, keys) == 0
+    with closing(sqlite3.connect(vault.database)) as connection:
+        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("1",)
+    assert store.index(vault)["unchanged"] == 1
+
+
+def test_this_release_keeps_its_own_mark(vault):
+    (vault.corpus / "new.md").write_text("A new kiln note.\n", encoding="utf-8")
+    counts = store.index(vault)
+    assert (counts["added"], counts["unchanged"]) == (1, 1)
+    with closing(sqlite3.connect(vault.database)) as connection:
+        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("1",)
+
+
 def test_block_lines_each_count_and_blank_means_spaces_or_tabs():
     lines, counts = redact_lines([BEGIN, "AAAA", END, "after", BEGIN, "BBBB", " \t", "free", BEGIN, "CCCC", "\x1c"])
     assert counts == [1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1]
     assert lines[3] == "after" and lines[7] == "free" and lines[10] == "[redacted]"
     assert redact_text(f"x{KEYS[0]} risk-1026-notes") == (f"x{KEYS[0]} risk-1026-notes", 0)
+    # A block with no end line stops at a code fence, which stays.
+    lines, counts = redact_lines(["```", BEGIN, "AAAA", "```", "after", "~~~", BEGIN, "BBBB", "   ~~~", "out"])
+    assert lines == ["```", "[redacted]", "[redacted]", "```", "after", "~~~", "[redacted]", "[redacted]", "   ~~~", "out"]
+    assert counts == [0, 1, 1, 0, 0, 0, 1, 1, 0, 0]
     assert key_shaped(KEYS[1]) and key_shaped(f"tag/{KEYS[0]}") and not key_shaped("build/roof")
