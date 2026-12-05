@@ -15,8 +15,9 @@ JSON_VERSION = 1
 # does for the Rust CLI. argparse's own pattern differs between Python versions.
 NEGATIVE_NUMBER = re.compile(r"-(?:[0-9]+(?:\.[0-9]*)?(?:[eE][0-9]+)?)?\Z")
 LONG_COUNT = re.compile(r"\s*([+-]?)(\d+(?:_\d+)*)\s*")
-CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-TEXT_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+# Control characters and Unicode Bidi_Control characters, which can reorder a displayed line.
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+TEXT_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 
 def count(value):
@@ -49,14 +50,19 @@ def nonnegative(value):
     return number
 
 
+def escaped(match):
+    code = ord(match[0])
+    return f"\\x{code:02x}" if code < 0x100 else f"\\u{code:04x}"
+
+
 def line(value):
-    """Escape terminal control characters, including line breaks, in untrusted text."""
-    return CONTROL.sub(lambda match: f"\\x{ord(match[0]):02x}", str(value))
+    """Escape terminal and bidirectional control characters, including line breaks, in untrusted text."""
+    return CONTROL.sub(escaped, str(value))
 
 
 def text(value):
-    """Escape terminal control characters other than tabs and line breaks."""
-    return TEXT_CONTROL.sub(lambda match: f"\\x{ord(match[0]):02x}", value)
+    """Escape terminal and bidirectional control characters other than tabs and line breaks."""
+    return TEXT_CONTROL.sub(escaped, value)
 
 
 def common_flags(parser):

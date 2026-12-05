@@ -87,22 +87,62 @@ fn entries(folder: &OwnedFd) -> rustix::io::Result<Vec<OsString>> {
     Ok(names)
 }
 
+/// Whether a name that was just not found is still missing rather than replaced.
+fn gone(parent: &OwnedFd, name: &OsStr) -> bool {
+    matches!(entry_status(parent, name), Err(Errno::NOENT))
+}
+
+/// What a walk could not index, and folders whose existing index entries stay.
+#[derive(Default)]
+pub struct Skips {
+    /// Notes with non-UTF-8 names and entries that could not be examined.
+    pub notes: usize,
+    /// Folders whose contents were not indexed.
+    pub folders: usize,
+    /// Corpus-relative folders that changed during the walk.
+    kept: Vec<String>,
+}
+
+impl Skips {
+    fn changed(&mut self, relative: &Path) {
+        warn(format_args!(
+            "skipping folder that changed during indexing: {}",
+            quoted(relative)
+        ));
+        self.folders += 1;
+        self.kept.extend(relative.to_str().map(str::to_owned));
+    }
+
+    fn unreadable(&mut self, relative: &Path, error: impl std::fmt::Display) {
+        warn(format_args!(
+            "skipping unreadable folder {}: {error}",
+            quoted(relative)
+        ));
+        self.folders += 1;
+    }
+
+    /// Whether an indexed note lies under a folder that changed during the walk.
+    pub fn keeps(&self, note: &str) -> bool {
+        self.kept.iter().any(|folder| {
+            note.strip_prefix(folder.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
+    }
+}
+
 type Visit<'a> = dyn FnMut(&OwnedFd, &str, &str, &Stat) -> Result<()> + 'a;
 
 /// Visit the notes in one open folder and return its subfolders, both sorted by name.
 fn list(
     folder: &OwnedFd,
     relative: &Path,
-    skipped: &mut usize,
+    skips: &mut Skips,
     visit: &mut Visit<'_>,
 ) -> Result<Vec<(OsString, Stat)>> {
     let names = match entries(folder) {
         Ok(names) => names,
         Err(error) => {
-            warn(format_args!(
-                "skipping unreadable folder {}: {error}",
-                quoted(relative)
-            ));
+            skips.unreadable(relative, error);
             return Ok(Vec::new());
         }
     };
@@ -116,6 +156,7 @@ fn list(
                     "skipping unreadable entry {}: {error}",
                     quoted(&relative.join(&name))
                 ));
+                skips.notes += 1;
                 continue;
             }
         };
@@ -127,6 +168,7 @@ fn list(
                     warn(format_args!(
                         "skipping folder with a non-UTF-8 name: {name:?}"
                     ));
+                    skips.folders += 1;
                 }
             }
             FileType::RegularFile
@@ -146,7 +188,7 @@ fn list(
                     warn(format_args!(
                         "skipping note with a non-UTF-8 name: {name:?}"
                     ));
-                    *skipped += 1;
+                    skips.notes += 1;
                 }
             }
             _ => {}
@@ -156,51 +198,51 @@ fn list(
 }
 
 /// Open a listed subfolder, or warn and return None if it vanished, changed, or is unreadable.
-fn open_folder(parent: &OwnedFd, name: &OsStr, relative: &Path, attrs: &Stat) -> Option<OwnedFd> {
+fn open_folder(
+    parent: &OwnedFd,
+    name: &OsStr,
+    relative: &Path,
+    attrs: &Stat,
+    skips: &mut Skips,
+) -> Option<OwnedFd> {
     let child = match openat(parent, name, DIRECTORY, Mode::empty()) {
         Ok(child) => child,
-        Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP) => {
+        Err(Errno::NOENT) if gone(parent, name) => {
             warn(format_args!(
-                "skipping folder that changed during indexing: {}",
+                "folder vanished during indexing: {}",
                 quoted(relative)
             ));
             return None;
         }
+        Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP) => {
+            skips.changed(relative);
+            return None;
+        }
         Err(error) => {
-            warn(format_args!(
-                "skipping unreadable folder {}: {error}",
-                quoted(relative)
-            ));
+            skips.unreadable(relative, error);
             return None;
         }
     };
     match fstat(&child) {
         Ok(opened) if same_file(attrs, &opened) => Some(child),
         Ok(_) => {
-            warn(format_args!(
-                "skipping folder that changed during indexing: {}",
-                quoted(relative)
-            ));
+            skips.changed(relative);
             None
         }
         Err(error) => {
-            warn(format_args!(
-                "skipping unreadable folder {}: {error}",
-                quoted(relative)
-            ));
+            skips.unreadable(relative, error);
             None
         }
     }
 }
 
-/// Visit every note depth first in sorted order and return how many listed notes were
-/// skipped for non-UTF-8 names.
+/// Visit every note depth first in sorted order and return what the walk skipped.
 ///
 /// The walk keeps its own stack instead of recursing, so deep trees cannot overflow the
 /// thread stack. Each frame keeps its folder open for directory-relative opens.
-pub fn walk(root: &OwnedFd, visit: &mut Visit<'_>) -> Result<usize> {
-    let mut skipped = 0;
-    let folders = list(root, Path::new(""), &mut skipped, visit)?;
+pub fn walk(root: &OwnedFd, visit: &mut Visit<'_>) -> Result<Skips> {
+    let mut skips = Skips::default();
+    let folders = list(root, Path::new(""), &mut skips, visit)?;
     let mut stack = vec![(None, PathBuf::new(), folders.into_iter())];
     while let Some((handle, relative, remaining)) = stack.last_mut() {
         let Some((name, attrs)) = remaining.next() else {
@@ -209,13 +251,13 @@ pub fn walk(root: &OwnedFd, visit: &mut Visit<'_>) -> Result<usize> {
         };
         let relative = relative.join(&name);
         let parent: &OwnedFd = handle.as_ref().unwrap_or(root);
-        let Some(child) = open_folder(parent, &name, &relative, &attrs) else {
+        let Some(child) = open_folder(parent, &name, &relative, &attrs, &mut skips) else {
             continue;
         };
-        let folders = list(&child, &relative, &mut skipped, visit)?;
+        let folders = list(&child, &relative, &mut skips, visit)?;
         stack.push((Some(child), relative, folders.into_iter()));
     }
-    Ok(skipped)
+    Ok(skips)
 }
 
 #[derive(PartialEq, Eq)]
@@ -241,9 +283,10 @@ impl Fingerprint {
 /// Why a listed note was not indexed in this run.
 #[derive(Debug)]
 pub enum Skip {
-    /// The note was deleted or renamed after it was listed.
+    /// The note no longer exists.
     Vanished,
-    /// The entry was replaced or modified after it was listed; nothing from it is used.
+    /// The entry was replaced or modified after it was listed, including a note deleted and
+    /// saved again; nothing from it is used.
     Changed,
     /// The note could not be opened or read.
     Unreadable(io::Error),
@@ -254,7 +297,7 @@ impl Skip {
     pub fn warning(&self, name: &str) -> String {
         let name = quoted(Path::new(name));
         match self {
-            Self::Vanished => format!("skipping note that vanished during indexing: {name}"),
+            Self::Vanished => format!("note vanished during indexing: {name}"),
             Self::Changed => {
                 format!("skipping note that changed during indexing; run brain index again: {name}")
             }
@@ -269,13 +312,22 @@ impl From<Errno> for Skip {
     }
 }
 
+/// Classify a note that was not found: vanished if still missing, else changed.
+fn missing(parent: &OwnedFd, entry: &str) -> Skip {
+    if gone(parent, OsStr::new(entry)) {
+        Skip::Vanished
+    } else {
+        Skip::Changed
+    }
+}
+
 fn open_note(parent: &OwnedFd, entry: &str, initial: &Stat) -> Result<OwnedFd, Skip> {
     // NONBLOCK keeps a replaced FIFO from blocking before we can verify its type.
     let flags =
         OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
     let file = match openat(parent, entry, flags, Mode::empty()) {
         Ok(file) => file,
-        Err(Errno::NOENT) => return Err(Skip::Vanished),
+        Err(Errno::NOENT) => return Err(missing(parent, entry)),
         Err(Errno::LOOP) => return Err(Skip::Changed),
         Err(error) => return Err(error.into()),
     };
@@ -295,7 +347,7 @@ pub fn read_note(parent: &OwnedFd, entry: &str, initial: &Stat) -> Result<Vec<u8
     file.read_to_end(&mut bytes).map_err(Skip::Unreadable)?;
     let current = match entry_status(parent, OsStr::new(entry)) {
         Ok(current) => current,
-        Err(Errno::NOENT) => return Err(Skip::Vanished),
+        Err(Errno::NOENT) => return Err(missing(parent, entry)),
         Err(error) => return Err(error.into()),
     };
     if !same_file(initial, &current) || Fingerprint::of(initial) != Fingerprint::of(&current) {
@@ -350,8 +402,20 @@ mod tests {
         assert!(matches!(error, Skip::Vanished), "{error:?}");
         assert_eq!(
             error.warning("sub/\u{1b}[31mnote.md"),
-            "skipping note that vanished during indexing: 'sub/\\x1b[31mnote.md'"
+            "note vanished during indexing: 'sub/\\x1b[31mnote.md'"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn tells_a_vanished_name_from_a_replaced_one() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().canonicalize()?;
+        let folder = open_root(&root)?;
+        assert!(gone(&folder, OsStr::new("note.md")));
+        fs::write(root.join("note.md"), "saved again")?;
+        assert!(!gone(&folder, OsStr::new("note.md")));
+        assert!(matches!(missing(&folder, "note.md"), Skip::Changed));
         Ok(())
     }
 }

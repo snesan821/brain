@@ -310,12 +310,13 @@ fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
         }
         writeln!(
             out,
-            "added: {}\nupdated: {}\nremoved: {}\nunchanged: {}\nskipped: {}\nnotes: {}\nchunks: {}",
+            "added: {}\nupdated: {}\nremoved: {}\nunchanged: {}\nskipped: {}\nskipped_folders: {}\nnotes: {}\nchunks: {}",
             counts.added,
             counts.updated,
             counts.removed,
             counts.unchanged,
             counts.skipped,
+            counts.skipped_folders,
             counts.notes,
             counts.chunks
         )?;

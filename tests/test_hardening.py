@@ -1,6 +1,7 @@
 """Regression tests for deep folders, long lines, notes that change during indexing,
 path identity, argument parsing, configuration errors, and terminal output."""
 
+import errno
 import itertools
 import os
 import random
@@ -95,6 +96,27 @@ def test_deep_folders_index_without_recursion(tmp_path, open_files):
         remove_chain(corpus, depth)
 
 
+def test_tree_deeper_than_the_open_file_limit_counts_a_skipped_folder(tmp_path, open_files):
+    resource = pytest.importorskip("resource")
+    depth = 3000
+    if open_files < depth + 64:
+        pytest.skip("needs one open file per folder level to build the tree")
+    corpus = tmp_path / "notes"
+    corpus.mkdir()
+    make_chain(corpus, depth, {0: "Root note.\n", 100: "Shallow note.\n", depth: "Bottom note.\n"})
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    settings_ = Settings(corpus, tmp_path / "index.sqlite3")
+    try:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (256, hard))
+        counts = store.index(settings_)
+        again = store.index(settings_)
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+        remove_chain(corpus, depth)
+    assert (counts["notes"], counts["skipped"], counts["skipped_folders"]) == (2, 0, 1), counts
+    assert (again["unchanged"], again["skipped_folders"]) == (2, 1), again
+
+
 def old_heading(line):
     match = HEADING.match(line)
     return None if match is None else (match[1], match[2])
@@ -151,35 +173,72 @@ def vanishing(monkeypatch):
     return actions
 
 
-def test_note_that_vanishes_mid_index_is_skipped(tmp_path, vanishing, capsys):
+def matches(settings_, word):
+    with store.database(settings_) as db:
+        return [row[0] for row in db.execute(
+            "SELECT path FROM search_text WHERE search_text MATCH ? ORDER BY path", (word,))]
+
+
+def test_note_that_vanishes_mid_index_is_removed(tmp_path, vanishing, capsys):
     corpus = tmp_path / "notes"
     corpus.mkdir()
     (corpus / "keep.md").write_text("Stable alpha.\n")
     gone = corpus / "gone.md"
     gone.write_text("Vanishing beta.\n")
+    settings_ = Settings(corpus, tmp_path / "index.sqlite3")
+    assert store.index(settings_)["notes"] == 2
+    gone.write_text("Vanishing beta, edited.\n")
     vanishing["gone.md"] = gone.unlink
-    counts = store.index(Settings(corpus, tmp_path / "index.sqlite3"))
-    assert (counts["notes"], counts["skipped"], counts["added"]) == (1, 1, 1)
-    assert "skipping note that vanished during indexing: 'gone.md'" in capsys.readouterr().err
+    counts = store.index(settings_)
+    assert (counts["notes"], counts["removed"], counts["skipped"]) == (1, 1, 0)
+    assert "note vanished during indexing: 'gone.md'" in capsys.readouterr().err
+    assert not matches(settings_, "beta")
 
 
-def test_note_that_changes_mid_index_is_skipped_without_its_new_content(tmp_path, vanishing, capsys):
+def test_note_that_changes_mid_index_keeps_its_previous_entry(tmp_path, vanishing, capsys):
     corpus = tmp_path / "notes"
     corpus.mkdir()
     edited = corpus / "edited.md"
     edited.write_text("Original gamma.\n")
-    vanishing["edited.md"] = lambda: edited.write_text("Original gamma.\nAppended delta.\n")
     settings_ = Settings(corpus, tmp_path / "index.sqlite3")
-    counts = store.index(settings_)
-    assert (counts["notes"], counts["skipped"]) == (0, 1)
-    assert "skipping note that changed during indexing; run brain index again: 'edited.md'" in capsys.readouterr().err
-    with store.database(settings_) as db:
-        assert db.execute("SELECT count(*) FROM chunks").fetchone()[0] == 0
-    # The next run indexes the settled note.
     assert store.index(settings_)["added"] == 1
+    edited.write_text("Original gamma.\nSaved delta.\n")
+    vanishing["edited.md"] = lambda: edited.write_text("Original gamma.\nSaved delta.\nAutosaved epsilon.\n")
+    counts = store.index(settings_)
+    assert (counts["notes"], counts["skipped"], counts["updated"], counts["removed"]) == (1, 1, 0, 0)
+    assert "skipping note that changed during indexing; run brain index again: 'edited.md'" in capsys.readouterr().err
+    # The previous entry stays searchable, and nothing from the changing note is indexed.
+    assert matches(settings_, "gamma") == ["edited.md"] and not matches(settings_, "delta")
+    # The next run indexes the settled note.
+    assert store.index(settings_)["updated"] == 1 and matches(settings_, "epsilon") == ["edited.md"]
 
 
-def test_folder_that_vanishes_mid_index_is_skipped(tmp_path, vanishing, capsys):
+def test_note_that_vanishes_and_reappears_mid_index_keeps_its_previous_entry(tmp_path, monkeypatch, capsys):
+    corpus = tmp_path / "notes"
+    corpus.mkdir()
+    note = corpus / "flicker.md"
+    note.write_text("Steady theta.\n")
+    settings_ = Settings(corpus, tmp_path / "index.sqlite3")
+    store.index(settings_)
+    note.write_text("Steady theta, saved again.\n")
+    real_open = os.open
+
+    def gap(path, flags, mode=0o777, *, dir_fd=None):
+        # A save that deletes the note and writes it again is caught between the two steps.
+        if path == "flicker.md" and dir_fd is not None:
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), path)
+        return real_open(path, flags, mode, dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, "open", gap)
+    monkeypatch.setattr(os, "supports_dir_fd", os.supports_dir_fd | {gap})
+    counts = store.index(settings_)
+    monkeypatch.undo()
+    assert (counts["notes"], counts["skipped"], counts["removed"]) == (1, 1, 0)
+    assert "note that changed during indexing" in capsys.readouterr().err
+    assert matches(settings_, "theta") == ["flicker.md"]
+
+
+def test_folder_that_vanishes_mid_index_is_removed(tmp_path, vanishing, capsys):
     corpus = tmp_path / "notes"
     (corpus / "sub").mkdir(parents=True)
     (corpus / "top.md").write_text("Top epsilon.\n")
@@ -189,8 +248,45 @@ def test_folder_that_vanishes_mid_index_is_skipped(tmp_path, vanishing, capsys):
     (corpus / "top.md").write_text("Top epsilon edited.\n")
     vanishing["sub"] = lambda: shutil.rmtree(corpus / "sub")
     counts = store.index(settings_)
-    assert (counts["notes"], counts["removed"], counts["updated"]) == (1, 1, 1)
+    assert (counts["notes"], counts["removed"], counts["updated"], counts["skipped_folders"]) == (1, 1, 1, 0)
+    assert "folder vanished during indexing: 'sub'" in capsys.readouterr().err
+
+
+def test_folder_that_changes_mid_index_keeps_its_notes_entries(tmp_path, vanishing, capsys):
+    corpus = tmp_path / "notes"
+    (corpus / "sub").mkdir(parents=True)
+    (corpus / "top.md").write_text("Top epsilon.\n")
+    (corpus / "sub" / "inner.md").write_text("Inner zeta.\n")
+    settings_ = Settings(corpus, tmp_path / "index.sqlite3")
+    assert store.index(settings_)["notes"] == 2
+
+    def replace_folder():
+        (corpus / "sub").rename(tmp_path / "moved")
+        (corpus / "sub").mkdir()
+
+    vanishing["sub"] = replace_folder
+    counts = store.index(settings_)
+    assert (counts["notes"], counts["removed"], counts["skipped_folders"]) == (2, 0, 1)
     assert "skipping folder that changed during indexing: 'sub'" in capsys.readouterr().err
+    assert matches(settings_, "zeta") == ["sub/inner.md"]
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a non-root user")
+def test_unreadable_folder_is_counted_and_its_notes_dropped(tmp_path, capsys):
+    corpus = tmp_path / "notes"
+    locked = corpus / "locked"
+    locked.mkdir(parents=True)
+    (corpus / "top.md").write_text("Top eta.\n")
+    (locked / "inner.md").write_text("Inner iota.\n")
+    settings_ = Settings(corpus, tmp_path / "index.sqlite3")
+    assert store.index(settings_)["notes"] == 2
+    locked.chmod(0)
+    try:
+        counts = store.index(settings_)
+    finally:
+        locked.chmod(0o700)
+    assert (counts["notes"], counts["removed"], counts["skipped_folders"]) == (1, 1, 1)
+    assert "skipping unreadable folder 'locked': Permission denied" in capsys.readouterr().err
 
 
 def test_case_insensitive_volume_gives_one_corpus_identity(tmp_path, monkeypatch):
@@ -267,3 +363,6 @@ def test_human_output_escapes_terminal_controls(tmp_path):
     output = run_cli(tmp_path, "find", "alert").stdout
     assert output == "\\x1b[31mred.md:1\nAlert \\x1b]0;title\\x07 text\twith tab\nsecond line\n\n"
     assert cli.line("a\nb\x9b") == "a\\x0ab\\x9b" and cli.text("a\nb\tc\x7f") == "a\nb\tc\\x7f"
+    rtl, isolate, close = "\N{RIGHT-TO-LEFT OVERRIDE}", "\N{RIGHT-TO-LEFT ISOLATE}", "\N{POP DIRECTIONAL ISOLATE}"
+    assert cli.line(f"invoice{rtl}fdp.md") == "invoice\\u%04xfdp.md" % ord(rtl)
+    assert cli.text(f"a{isolate}b{close}\n") == "a\\u%04xb\\u%04x\n" % (ord(isolate), ord(close))

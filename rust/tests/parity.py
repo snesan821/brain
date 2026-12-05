@@ -173,7 +173,8 @@ def interoperability(harness):
     indexed = harness.payload("Rust", "index", env=env)
     assert indexed == {
         "schema_version": 1, "command": "index", "added": 0, "updated": 1,
-        "removed": 1, "unchanged": 1, "skipped": int(os.name == "posix"), "notes": 2, "chunks": 7,
+        "removed": 1, "unchanged": 1, "skipped": int(os.name == "posix"), "skipped_folders": 0,
+        "notes": 2, "chunks": 7,
     }, indexed
     assert harness.equal("stats", env=env)["embeddings"]["embedded"] == 6
     assert harness.equal("find", "fig", env=env)["hits"][0]["line"] == 1
@@ -372,7 +373,7 @@ def deep_folders(harness):
         flags = {language: ("--corpus", corpus, "--db", harness.workspace / f"{language}.sqlite3")
                  for language in ("Rust", "Python")}
         indexed = harness.payload("Python", *flags["Python"], "index")
-        assert (indexed["notes"], indexed["skipped"]) == (3, 0), indexed
+        assert (indexed["notes"], indexed["skipped"], indexed["skipped_folders"]) == (3, 0, 0), indexed
         assert harness.payload("Rust", *flags["Rust"], "index") == indexed
         expected = harness.payload("Python", *flags["Python"], "find", "marker")
         assert harness.payload("Rust", *flags["Rust"], "find", "marker") == expected
@@ -442,7 +443,8 @@ def vanishing_notes(harness):
                 payload = json.loads(output.stdout)
                 assert payload["notes"] >= 300, payload
                 skipped[language] += payload["skipped"]
-                assert payload["skipped"] == output.stderr.count(b"during indexing"), output.stderr
+                counted = payload["skipped"] + payload["skipped_folders"]
+                assert counted == output.stderr.count(b"warning: skipping "), output.stderr
                 db.unlink()
             if run >= 4 and all(skipped.values()):
                 break
@@ -452,6 +454,95 @@ def vanishing_notes(harness):
             thread.join()
     assert all(skipped.values()), skipped
     print(f"vanishing_notes: every run exited 0; skipped notes {skipped}")
+
+
+def autosaving_note(harness):
+    """A note that an editor keeps saving stays searchable through runs that catch a save."""
+    corpus = harness.workspace / "notes"
+    corpus.mkdir()
+    for number in range(200):
+        (corpus / f"stable-{number:03}.md").write_text(f"Stable note {number}.\n", encoding="utf-8")
+    draft = corpus / "draft.md"
+    header = b"Zephyr draft.\n\n"
+    filler = (b"Autosaved paragraph line.\n" * 50 + b"\n") * 3_000
+    draft.write_bytes(header + filler)
+    flags = {language: ("--corpus", corpus, "--db", harness.workspace / f"{language}.sqlite3")
+             for language in ("Rust", "Python")}
+    for language in ("Rust", "Python"):
+        assert harness.payload(language, *flags[language], "index")["added"] == 201
+    stop = threading.Event()
+
+    def autosave():
+        # Editors save by renaming a finished copy over the note or by rewriting it in
+        # place. Every version on disk starts with the same searchable line.
+        number = 0
+        staging = harness.workspace / "draft.partial"
+        while not stop.is_set():
+            number += 1
+            size = len(header) + len(filler) - number % 5 * 65_536
+            if number % 2:
+                staging.write_bytes((header + filler)[:size])
+                os.replace(staging, draft)
+            else:
+                with open(draft, "r+b") as note:
+                    note.seek(len(header) + 1_000_000)
+                    note.write(b"Edited paragraph %d.\n" % number)
+                    note.truncate(size)
+
+    caught = {"Rust": 0, "Python": 0}
+    thread = threading.Thread(target=autosave, daemon=True)
+    thread.start()
+    try:
+        for run in range(60):
+            for language in ("Rust", "Python"):
+                output = harness.invoke(language, "--json", *flags[language], "index")
+                payload = json.loads(output.stdout)
+                counted = payload["skipped"] + payload["skipped_folders"]
+                assert counted == output.stderr.count(b"warning: skipping "), output.stderr
+                assert (payload["notes"], payload["removed"]) == (201, 0), (language, run, payload)
+                caught[language] += b"changed during indexing" in output.stderr
+                found = harness.payload(language, *flags[language], "find", "zephyr")
+                assert [hit["file"] for hit in found["hits"]] == ["draft.md"], (language, run, found)
+            if run >= 4 and min(caught.values()) >= 2:
+                break
+    finally:
+        stop.set()
+        thread.join()
+    assert all(caught.values()), caught
+    print(f"autosaving_note: the note stayed searchable; runs that caught a save {caught}")
+
+
+def open_file_limit(harness):
+    """A tree deeper than the open-file limit is indexed down to the limit, and the folder
+    past it is counted in skipped_folders."""
+    if os.name != "posix":
+        return
+    import resource
+
+    depth, limit = 3000, 256
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if hard != resource.RLIM_INFINITY and hard < depth + 256:
+        print(f"open_file_limit: skipped (open file limit {hard})")
+        return
+    resource.setrlimit(resource.RLIMIT_NOFILE, (depth + 256, hard))  # to build the tree
+    corpus = harness.workspace / "notes"
+    corpus.mkdir()
+    make_chain(corpus, depth, {0: "Root marker.\n", 100: "Shallow marker.\n", depth: "Bottom marker.\n"})
+    try:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (limit, hard))  # children inherit it
+        payloads = {}
+        for language in ("Rust", "Python"):
+            flags = ("--corpus", corpus, "--db", harness.workspace / f"{language}.sqlite3")
+            for run in range(2):
+                output = harness.invoke(language, "--json", *flags, "index")
+                assert b"open files" in output.stderr, output.stderr[-500:]
+            payloads[language] = json.loads(output.stdout)
+        assert payloads["Rust"] == payloads["Python"], payloads
+        assert (payloads["Rust"]["unchanged"], payloads["Rust"]["skipped_folders"]) == (2, 1), payloads
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (depth + 256, hard))
+        remove_chain(corpus, depth)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
 
 
 def case_identity(harness):
@@ -522,6 +613,9 @@ def terminal_controls(harness):
     corpus.mkdir()
     (corpus / "\x1b[31mred 2026-01-02.md").write_text(
         "Decision: alert \x1b]0;title\x07 text\twith tab\x9b\nsecond line\n", encoding="utf-8")
+    rtl, isolate, close = "\N{RIGHT-TO-LEFT OVERRIDE}", "\N{RIGHT-TO-LEFT ISOLATE}", "\N{POP DIRECTIONAL ISOLATE}"
+    (corpus / f"invoice{rtl}dm.exe 2026-01-03.md").write_text(
+        f"Alert from {isolate}bidi{close} text.\n", encoding="utf-8")
     outputs = {}
     for language in ("Rust", "Python"):
         flags = ("--corpus", corpus, "--db", harness.workspace / f"{language}.sqlite3")
@@ -532,7 +626,10 @@ def terminal_controls(harness):
     text = b"".join(outputs["Rust"])
     assert not any(byte in text for byte in (b"\x1b", b"\x07", "\x9b".encode())), text
     assert b"\\x1b[31mred 2026-01-02.md:1 (2026-01-02 \xc2\xb7 decision)\n" in text, text
-    assert b"\\x9b\nsecond line\n" in text and b"skipped: 0\n" in outputs["Rust"][0]
+    assert b"\\x9b\nsecond line\n" in text and b"skipped: 0\nskipped_folders: 0\n" in outputs["Rust"][0]
+    assert not any(character.encode() in text for character in (rtl, isolate, close)), text
+    assert b"invoice\\u%04xdm.exe 2026-01-03.md:1" % ord(rtl) in text, text
+    assert b"Alert from \\u%04xbidi\\u%04x text." % (ord(isolate), ord(close)) in text, text
 
 
 REGRESSIONS = {
@@ -544,6 +641,8 @@ REGRESSIONS = {
     "deep_folders": deep_folders,
     "long_lines": long_lines,
     "vanishing_notes": vanishing_notes,
+    "autosaving_note": autosaving_note,
+    "open_file_limit": open_file_limit,
     "case_identity": case_identity,
     "argument_parity": argument_parity,
     "config_errors": config_errors,

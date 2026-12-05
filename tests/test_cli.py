@@ -12,7 +12,7 @@ import pytest
 fixture, parametrize, skipif = pytest.fixture, pytest.mark.parametrize, pytest.mark.skipif
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = {
-    "index": {"added", "updated", "removed", "unchanged", "skipped", "notes", "chunks"},
+    "index": {"added", "updated", "removed", "unchanged", "skipped", "skipped_folders", "notes", "chunks"},
     "find": {"query", "mode", "hits"},
     "ask": {"query", "hits", "latest"},
     "why": {"query", "hits"},

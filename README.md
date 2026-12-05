@@ -67,7 +67,7 @@ Set the corpus with `--corpus DIR`, `BRAIN_CORPUS`, or the `corpus` key under `[
 
 Brain keeps one index per corpus in your user data folder, `${XDG_DATA_HOME:-~/.local/share}/brain/index-<hash of the corpus path>.sqlite3`. The folder is created with mode 0700 and each index file with mode 0600. Because the name comes from the corpus path, use the same corpus path each time. On macOS, both CLIs resolve the corpus to the spelling stored on disk, so `~/notes` and `~/Notes` share one index. Nothing is written inside your notes or your working directory. Set a specific index path with `--db FILE`, `BRAIN_DB`, or the `database` TOML key. Settings resolve in this order from highest to lowest priority: command-line flags, environment, TOML, defaults. Relative TOML values resolve beside that file. Flag and environment paths resolve from the working directory. The local database contains note text, so treat it like the original notes.
 
-`brain index` detects added, edited, and deleted Markdown files. Indexing requires a Unix platform with directory-relative, no-follow file opens. Corpus roots must resolve to valid UTF-8 paths. If an older Rust index has an ambiguous corpus path containing the replacement character U+FFFD, select a new database and reindex. Notes with non-UTF-8 filenames, notes that cannot be read, and notes that vanish or change while the run reads them are skipped with a warning on stderr instead of stopping the run, and `--json` reports them as `skipped`. Run it when the corpus changes. `brain find` uses porter stemming and weighted BM25. `brain ask` returns evidence and highlights the newest dated match. `brain why` puts decisions first. `brain recent` lists dated passages, optionally filtered by a topic. See [AGENTS.md](AGENTS.md) for CLI flags, exit codes, and JSON fields.
+`brain index` detects added, edited, and deleted Markdown files. Indexing requires a Unix platform with directory-relative, no-follow file opens. Corpus roots must resolve to valid UTF-8 paths. If an older Rust index has an ambiguous corpus path containing the replacement character U+FFFD, select a new database and reindex. Notes and folders it cannot index (non-UTF-8 names, unreadable files or folders, or changes while the run reads them) are skipped with a warning on stderr instead of stopping the run, and `--json` reports them as `skipped` and `skipped_folders`. A note that changes mid-run keeps its previous entry until the next run; a deleted note is removed. Run it when the corpus changes. `brain find` uses porter stemming and weighted BM25. `brain ask` returns evidence and highlights the newest dated match. `brain why` puts decisions first. `brain recent` lists dated passages, optionally filtered by a topic. See [AGENTS.md](AGENTS.md) for CLI flags, exit codes, and JSON fields.
 
 ## Optional hybrid search
 
@@ -104,14 +104,14 @@ Measured December 4, 2026 on Linux with an Intel Core i7-11800H, the Cargo relea
 
 | Command | Result count | Output format | 10,000 notes | 100,000 notes |
 | --- | ---: | --- | ---: | ---: |
-| Rust `brain index` | 1 / 1 | JSON summary | 0.301 s (0.287–0.314) | 3.706 s (3.298–3.911) |
-| Python `brain index` | 1 / 1 | JSON summary | 1.072 s (1.062–1.091) | 12.435 s (10.593–12.985) |
-| Rust `brain find` | 10 / 10 | ranked JSON hits | 3.31 / 3.65 ms | 17.00 / 19.08 ms |
-| Python `brain find` | 10 / 10 | ranked JSON hits | 41.49 / 43.40 ms | 57.54 / 66.60 ms |
-| `rg -i -n` (substring baseline) | 2,000 / 20,000 | matching source lines | 12.76 / 13.66 ms | 70.43 / 79.93 ms |
-| SQLite `LIKE` (substring baseline) | 2,000 / 20,000 | pipe-delimited file and passage line | 19.40 / 19.67 ms | 196.53 / 204.60 ms |
+| Rust `brain index` | 1 / 1 | JSON summary | 0.361 s (0.319–0.386) | 3.722 s (3.419–4.447) |
+| Python `brain index` | 1 / 1 | JSON summary | 1.114 s (1.087–1.166) | 11.218 s (10.731–11.395) |
+| Rust `brain find` | 10 / 10 | ranked JSON hits | 3.19 / 3.47 ms | 15.80 / 16.76 ms |
+| Python `brain find` | 10 / 10 | ranked JSON hits | 40.90 / 41.79 ms | 53.77 / 54.51 ms |
+| `rg -i -n` (substring baseline) | 2,000 / 20,000 | matching source lines | 11.93 / 12.84 ms | 69.47 / 70.58 ms |
+| SQLite `LIKE` (substring baseline) | 2,000 / 20,000 | pipe-delimited file and passage line | 18.98 / 19.37 ms | 176.85 / 180.36 ms |
 
-Result counts are shown in corpus-size order. Search timings show the median and p90 of 20 fresh processes after one warm-up per command, including startup and output. For this warm Rust and Python comparison, Rust's median search time was 12.5× lower at 10,000 notes and 3.4× lower at 100,000 notes. The substring baselines emit all matches and illustrate different retrieval workloads.
+Result counts are shown in corpus-size order. Search timings show the median and p90 of 20 fresh processes after one warm-up per command, including startup and output. For this warm Rust and Python comparison, Rust's median search time was 12.8× lower at 10,000 notes and 3.4× lower at 100,000 notes. The substring baselines emit all matches and illustrate different retrieval workloads.
 
 Index timings show the median and min–max across four fresh databases per CLI. The runner reads the note files before each pair of builds and alternates implementation order. The spread shows index-run variance with the note cache warmed.
 

@@ -22,7 +22,7 @@ use crate::settings::Settings;
 #[cfg(unix)]
 use crate::{
     markdown,
-    notes::{self, Fingerprint},
+    notes::{self, Fingerprint, Skip},
 };
 
 const SCHEMA: &str = "
@@ -239,7 +239,8 @@ pub struct IndexCounts {
     pub removed: usize,
     pub unchanged: usize,
     pub skipped: usize,
-    pub notes: usize,
+    pub skipped_folders: usize,
+    pub notes: i64,
     pub chunks: i64,
 }
 
@@ -271,34 +272,43 @@ pub fn index(settings: &Settings) -> Result<IndexCounts> {
             })?
             .collect::<rusqlite::Result<HashMap<_, _>>>()?;
         let mut counts = IndexCounts::default();
-        let unnamed = notes::walk(&root, &mut |parent, entry, name, attrs| {
+        let skips = notes::walk(&root, &mut |parent, entry, name, attrs| {
             let old = known.remove(name);
             let initial = Fingerprint::of(attrs);
             if old.as_ref().is_some_and(|note| note.fingerprint == initial) {
                 counts.unchanged += 1;
                 return Ok(());
             }
-            if let Some(note) = &old {
-                remove(db, note.id)?;
-            }
-            match notes::read_note(parent, entry, attrs) {
+            let skip = match notes::read_note(parent, entry, attrs) {
                 Ok(bytes) => {
-                    add(db, name, initial, &bytes, entry)?;
-                    if old.is_some() {
+                    if let Some(note) = &old {
+                        remove(db, note.id)?;
                         counts.updated += 1;
                     } else {
                         counts.added += 1;
                     }
+                    add(db, name, initial, &bytes, entry)?;
+                    return Ok(());
                 }
-                Err(skip) => {
-                    notes::warn(skip.warning(name));
-                    counts.skipped += 1;
-                    counts.removed += usize::from(old.is_some());
-                }
+                Err(skip) => skip,
+            };
+            notes::warn(skip.warning(name));
+            // A changed note keeps its previous entry until a later run reads it cleanly.
+            if matches!(skip, Skip::Changed) {
+                counts.skipped += 1;
+                return Ok(());
+            }
+            counts.skipped += usize::from(matches!(skip, Skip::Unreadable(_)));
+            if let Some(note) = old {
+                remove(db, note.id)?;
+                counts.removed += 1;
             }
             Ok(())
         })?;
-        counts.skipped += unnamed;
+        counts.skipped += skips.notes;
+        counts.skipped_folders = skips.folders;
+        // Notes under a folder that changed during the walk keep their entries.
+        known.retain(|path, _| !skips.keeps(path));
         counts.removed += known.len();
         for note in known.into_values() {
             remove(db, note.id)?;
@@ -312,7 +322,7 @@ pub fn index(settings: &Settings) -> Result<IndexCounts> {
                 [now],
             )?;
         }
-        counts.notes = counts.added + counts.updated + counts.unchanged;
+        counts.notes = db.query_row("SELECT count(*) FROM notes", [], |row| row.get(0))?;
         counts.chunks = db.query_row("SELECT count(*) FROM chunks", [], |row| row.get(0))?;
         Ok(counts)
     })
