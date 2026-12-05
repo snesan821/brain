@@ -937,15 +937,22 @@ def redaction(harness):
     edge = "gh" + "p_" + "Z9" * 18  # not at a word edge, so it stays
     accent = "\N{LATIN SMALL LETTER E WITH ACUTE}"
     begin, end = "-----" + "BEGIN" + " RSA PRIVATE KEY-----", "-----" + "END" + " RSA PRIVATE KEY-----"
+    pgp_begin = "-----" + "BEGIN" + " PGP PRIVATE KEY BLOCK-----"
+    pgp_end = "-----" + "END" + " PGP PRIVATE KEY BLOCK-----"
     lines = [
         f"# Vault {key}", "", f"kiln token {key} and {aws}.", f"x{edge} kiln", f"{accent}{openai} kiln",
         f"_{edge} kiln", f"{key}{key} kiln", "risk-1026-notes kiln", "", "Kiln key below.", begin,
         *[f"MIIE{number:04}kiln" for number in range(40)], end, "after the block kiln", "",
-        begin, "AAAAkiln", "\t", "kiln after a tab-only line", "", f"Decision: kiln {openai}",
+        begin, "AAAAkiln", "\t", "kiln after a tab-only line", "", f"Decision: kiln {openai}", "",
+        # A PGP key as gpg exports it, and an encrypted PEM key: a blank line follows the headers.
+        "PGP kiln key below.", pgp_begin, "", *[f"lQVY{number:04}kiln" for number in range(20)], "=Ab12",
+        pgp_end, "after the pgp block kiln", "", begin, "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,00", "",
+        *[f"ENCB{number:04}kiln" for number in range(20)], end, "after the encrypted block kiln", "",
+        pgp_begin, "Version: kiln 1", "", "QUIT0000kiln", "", "kiln after an unfinished pgp block",
     ]
     (corpus / "vault.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (corpus / "plain.md").write_text("Plain kiln note.\n", encoding="utf-8")
-    secrets = (key, aws, openai, "MIIE0", "AAAAkiln")
+    secrets = (key, aws, openai, "MIIE0", "AAAAkiln", "lQVY0", "ENCB0", "QUIT0")
     databases = {}
     for language in ("Rust", "Python"):
         databases[language] = harness.workspace / f"{language}.sqlite3"

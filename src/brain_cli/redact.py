@@ -22,9 +22,12 @@ TOKENS = re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join((
     r"(?:AKIA|ASIA)[0-9A-Z]{16}",
 )) + ")")
 # Built from parts so this file does not look like a key block itself.
-BLOCK_START = re.compile("-----" + "BEGIN" + r" [A-Z0-9 ]*PRIVATE KEY-----")
-BLOCK_END = re.compile("-----" + "END" + r" [A-Z0-9 ]*PRIVATE KEY-----")
+# PGP armor adds " BLOCK": -----BEGIN PGP PRIVATE KEY BLOCK-----.
+BLOCK_START = re.compile("-----" + "BEGIN" + r" [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+BLOCK_END = re.compile("-----" + "END" + r" [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
 FENCE = re.compile(r" {0,3}(?:```|~~~)")
+# An armor header line, such as "Version: GnuPG" in a PGP key or "Proc-Type: 4,ENCRYPTED" in PEM.
+ARMOR_HEADER = re.compile(r"[A-Za-z][A-Za-z0-9-]*: ")
 
 
 def blank(line):
@@ -36,21 +39,28 @@ def block_ends(lines):
 
     A complete block runs through its end line, as long as no blank line comes first, even past a
     stray code fence. A block with no end line stops before the next blank line or code fence.
+    The blank line right after the start line, or after armor header lines that follow it, is part
+    of the block: PGP and encrypted PEM keys put one between their headers and the key data.
     Built in one backward pass, so many block starts in one note never cost more than one scan.
     """
     size = len(lines)
-    blank_at = end_at = fence_at = size
+    # For the lines after index: the next blank line, the blank line after that, the next blank
+    # line reached through armor header lines only (or size), the next end line and code fence.
+    blank_at = after_blank = header_blank = end_at = fence_at = size
     ends = [0] * size
     for index in range(size - 1, -1, -1):
         line = lines[index]
+        stop = after_blank if header_blank == blank_at < size else blank_at
         if BLOCK_END.search(line):
             ends[index] = index
-        elif end_at < blank_at:
+        elif end_at < stop:
             ends[index] = end_at
         else:
-            ends[index] = min(blank_at, fence_at) - 1
+            ends[index] = min(stop, fence_at) - 1
         if blank(line):
-            blank_at = index
+            after_blank, blank_at, header_blank = blank_at, index, index
+        elif not ARMOR_HEADER.match(line):
+            header_blank = size
         if BLOCK_END.search(line):
             end_at = index
         if FENCE.match(line):
@@ -63,6 +73,7 @@ def redact_lines(lines):
 
     A private key block is replaced line by line from its first line through its end line. When
     the end line is missing, it stops at the next blank line or code fence, which stays as it is.
+    A blank line that only follows the start line and its armor headers does not end a block.
     Each replaced block line counts as one replacement.
     """
     lines = list(lines)
@@ -87,8 +98,13 @@ def redact_lines(lines):
 
 
 def redact_text(text):
-    lines, counts = redact_lines(text.split("\n"))
-    return "\n".join(lines), sum(counts)
+    """Return the text with keys replaced and the number of replacements.
+
+    A final newline ends the last line, as it does for the indexer, instead of adding an empty one.
+    """
+    body = text.removesuffix("\n")
+    lines, counts = redact_lines(body.split("\n"))
+    return "\n".join(lines) + text[len(body):], sum(counts)
 
 
 def key_shaped(text):

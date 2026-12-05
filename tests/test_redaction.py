@@ -19,6 +19,9 @@ from brain_cli.settings import BrainError, Settings
 KEYS = ("gh" + "p_" + "Q7" * 18, "AK" + "IA" + "Q" * 16, "sk-" + "proj-" + "a1B2" * 6, "xo" + "xb-" + "1234567890ab")
 BEGIN = "-----" + "BEGIN" + " RSA PRIVATE KEY-----"
 END = "-----" + "END" + " RSA PRIVATE KEY-----"
+# Built with replace() so compiled test files do not hold key-block text either.
+PGP_BEGIN = BEGIN.replace("RSA PRIVATE KEY", "PGP PRIVATE KEY BLOCK")
+PGP_END = END.replace("RSA PRIVATE KEY", "PGP PRIVATE KEY BLOCK")
 
 
 @pytest.fixture
@@ -220,3 +223,28 @@ def test_block_lines_each_count_and_blank_means_spaces_or_tabs():
     lines, _ = redact_lines([BEGIN, "AAAA", "~~~", "BBBB", END, "", BEGIN, "CCCC", "~~~", "", "x", END])
     assert lines == [*["[redacted]"] * 5, "", "[redacted]", "[redacted]", "~~~", "", "x", END]
     assert key_shaped(KEYS[1]) and key_shaped(f"tag/{KEYS[0]}") and not key_shaped("build/roof")
+
+
+def test_pgp_and_encrypted_pem_blocks_keep_their_header_blank_line(tmp_path):
+    lines, counts = redact_lines(["intro", PGP_BEGIN, "", "lQVYkiln", "=Ab12", PGP_END, "after"])
+    assert lines == ["intro", *["[redacted]"] * 5, "after"] and counts == [0, 1, 1, 1, 1, 1, 0]
+    # Armor headers, then the blank line; the next blank line still ends a block with no end line.
+    headers = [BEGIN, "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,00", ""]
+    lines, _ = redact_lines([*headers, "MIIEkiln", "", "after"])
+    assert lines == [*["[redacted]"] * 5, "", "after"]
+    # After a line that is not a header, a blank line ends the block as before.
+    lines, _ = redact_lines([PGP_BEGIN, "lQVY", "", "after", PGP_END])
+    assert lines == ["[redacted]", "[redacted]", "", "after", PGP_END]
+    assert key_shaped(PGP_BEGIN) and key_shaped(PGP_END.replace("END", "BEGIN"))
+    # A final newline ends the last line; it does not add a blank line to the block.
+    assert redact_text(PGP_BEGIN + "\n") == ("[redacted]\n", 1)
+    # A PGP key as gpg exports it never reaches the index.
+    corpus = tmp_path / "notes"
+    corpus.mkdir()
+    body = [f"lQVYBG{number:04}kiln" for number in range(30)]
+    (corpus / "gpg.md").write_text("\n".join(["# Keys", "", "kiln", PGP_BEGIN, "", *body, "=Ab12", PGP_END, "kiln after"])
+                                   + "\n", encoding="utf-8")
+    settings = Settings(corpus.resolve(), tmp_path / "index.sqlite3")
+    store.index(settings)
+    assert b"lqvybg0" not in settings.database.read_bytes().lower()
+    assert "lQVY" not in json.dumps(commands.find(settings, "kiln", limit=50))

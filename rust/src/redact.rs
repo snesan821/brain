@@ -26,12 +26,22 @@ static TOKENS: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .expect("valid token pattern")
 });
-// Built from parts so this file does not look like a key block itself.
+// Built from parts so this file does not look like a key block itself. PGP armor adds " BLOCK".
 static BLOCK_START: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!("-----", "BEGIN", " [A-Z0-9 ]*PRIVATE KEY-----")).expect("valid pattern")
+    Regex::new(concat!(
+        "-----",
+        "BEGIN",
+        " [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+    ))
+    .expect("valid pattern")
 });
 static BLOCK_END: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!("-----", "END", " [A-Z0-9 ]*PRIVATE KEY-----")).expect("valid pattern")
+    Regex::new(concat!(
+        "-----",
+        "END",
+        " [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+    ))
+    .expect("valid pattern")
 });
 static FENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("^ {0,3}(?:```|~~~)").expect("valid pattern"));
@@ -43,7 +53,8 @@ const SHORTEST_KEY: usize = 15;
 /// and this check is far cheaper than compiling the patterns, which a search would otherwise do
 /// just to print plain passages.
 fn may_hold_key(text: &str) -> bool {
-    if text.contains(concat!("PRIVATE KEY", "-----")) {
+    // Every key block start line holds this, with or without PGP's " BLOCK" after it.
+    if text.contains("PRIVATE KEY") {
         return true;
     }
     let mut run = 0;
@@ -91,25 +102,50 @@ fn blank(line: &str) -> bool {
     line.trim_matches([' ', '\t']).is_empty()
 }
 
+/// An armor header line, such as "Version: GnuPG" in a PGP key or "Proc-Type: 4,ENCRYPTED" in
+/// PEM: a letter, then letters, digits or hyphens, then ": ".
+fn armor_header(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    let name = bytes
+        .iter()
+        .take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'-')
+        .count();
+    bytes.first().is_some_and(u8::is_ascii_alphabetic) && bytes[name..].starts_with(b": ")
+}
+
 /// For each line, the index of the last line of a key block that starts there. A complete block
 /// runs through its end line, as long as no blank line comes first, even past a stray code fence.
-/// A block with no end line stops before the next blank line or code fence. Built in one backward
-/// pass, so many block starts in one note never cost more than one scan.
+/// A block with no end line stops before the next blank line or code fence. The blank line right
+/// after the start line, or after armor header lines that follow it, is part of the block: PGP and
+/// encrypted PEM keys put one between their headers and the key data. Built in one backward pass,
+/// so many block starts in one note never cost more than one scan.
 fn block_ends(lines: &[&str]) -> Vec<usize> {
     let size = lines.len();
-    let (mut blank_at, mut end_at, mut fence_at) = (size, size, size);
+    // For the lines after index: the next blank line, the blank line after that, the next blank
+    // line reached through armor header lines only (or size), the next end line and code fence.
+    let (mut blank_at, mut after_blank, mut header_blank) = (size, size, size);
+    let (mut end_at, mut fence_at) = (size, size);
     let mut ends = vec![0; size];
     for (index, line) in lines.iter().enumerate().rev() {
+        let stop = if header_blank == blank_at && blank_at < size {
+            after_blank
+        } else {
+            blank_at
+        };
         let is_end = BLOCK_END.is_match(line);
         ends[index] = if is_end {
             index
-        } else if end_at < blank_at {
+        } else if end_at < stop {
             end_at
         } else {
-            blank_at.min(fence_at) - 1
+            stop.min(fence_at) - 1
         };
         if blank(line) {
+            after_blank = blank_at;
             blank_at = index;
+            header_blank = index;
+        } else if !armor_header(line) {
+            header_blank = size;
         }
         if is_end {
             end_at = index;
@@ -123,7 +159,8 @@ fn block_ends(lines: &[&str]) -> Vec<usize> {
 
 /// Each line with keys replaced, and how many replacements each line got. A private key block is
 /// replaced line by line from its first line through its end line. When the end line is missing,
-/// it stops at the next blank line or code fence, which stays as it is. Each block line counts once.
+/// it stops at the next blank line or code fence, which stays as it is. A blank line that only
+/// follows the start line and its armor headers does not end a block. Each block line counts once.
 pub fn redact_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<(Cow<'a, str>, usize)> {
     let lines: Vec<&str> = lines.into_iter().collect();
     let mut output = Vec::with_capacity(lines.len());
@@ -143,19 +180,21 @@ pub fn redact_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<(Cow<'a
     output
 }
 
-/// The text with keys replaced, borrowed when nothing changed.
+/// The text with keys replaced, borrowed when nothing changed. A final newline ends the last
+/// line, as it does for the indexers, instead of adding an empty one.
 pub fn redact_text(text: &str) -> Cow<'_, str> {
     if !may_hold_key(text) || (!TOKENS.is_match(text) && !BLOCK_START.is_match(text)) {
         return Cow::Borrowed(text);
     }
-    let lines = redact_lines(text.split('\n'));
-    Cow::Owned(
-        lines
-            .iter()
-            .map(|(line, _)| line.as_ref())
-            .collect::<Vec<_>>()
-            .join("\n"),
-    )
+    let body = text.strip_suffix('\n').unwrap_or(text);
+    let lines = redact_lines(body.split('\n'));
+    let mut redacted = lines
+        .iter()
+        .map(|(line, _)| line.as_ref())
+        .collect::<Vec<_>>()
+        .join("\n");
+    redacted.push_str(&text[body.len()..]);
+    Cow::Owned(redacted)
 }
 
 #[cfg(test)]
@@ -197,6 +236,47 @@ mod tests {
             redact_text(&format!("x\n{begin}\nAB\n\ny")),
             "x\n[redacted]\n[redacted]\n\ny"
         );
+    }
+
+    #[test]
+    fn pgp_and_encrypted_pem_blocks_keep_their_header_blank_line() {
+        let pgp_begin = concat!("-----", "BEGIN", " PGP PRIVATE KEY BLOCK-----");
+        let pgp_end = concat!("-----", "END", " PGP PRIVATE KEY BLOCK-----");
+        let begin = concat!("-----", "BEGIN", " RSA PRIVATE KEY-----");
+        let texts = |lines: &[&str]| -> Vec<String> {
+            redact_lines(lines.iter().copied())
+                .into_iter()
+                .map(|(line, _)| line.into_owned())
+                .collect()
+        };
+        let r = REDACTED;
+        assert_eq!(
+            texts(&[
+                "intro", pgp_begin, "", "lQVYkiln", "=Ab12", pgp_end, "after"
+            ]),
+            ["intro", r, r, r, r, r, "after"]
+        );
+        // Armor headers, then the blank line; the next blank line still ends a block with no end.
+        let headers = [
+            begin,
+            "Proc-Type: 4,ENCRYPTED",
+            "DEK-Info: AES-128-CBC,00",
+            "",
+        ];
+        assert_eq!(
+            texts(&[&headers[..], &["MIIEkiln", "", "after"]].concat()),
+            [r, r, r, r, r, "", "after"]
+        );
+        // After a line that is not a header, a blank line ends the block as before.
+        assert_eq!(
+            texts(&[pgp_begin, "lQVY", "", "after", pgp_end]),
+            [r, r, "", "after", pgp_end]
+        );
+        assert!(may_hold_key(pgp_begin));
+        // A final newline ends the last line; it does not add a blank line to the block.
+        assert_eq!(redact_text(&format!("{pgp_begin}\n")), format!("{r}\n"));
+        assert!(armor_header("Version: GnuPG") && armor_header("DEK-Info: x"));
+        assert!(!armor_header("9x: y") && !armor_header("Version:x") && !armor_header(": x"));
     }
 
     #[test]

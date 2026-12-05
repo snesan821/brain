@@ -12,6 +12,7 @@ import re
 import stat
 import sys
 import threading
+import time
 from datetime import datetime
 
 from . import store
@@ -116,6 +117,8 @@ def open_beside(settings, folders, name, flags, mode=0o644, create_folders=False
 
 
 IDENTITY = ("st_dev", "st_ino", "st_nlink", "st_size", "st_mtime_ns", "st_ctime_ns")
+# read_note checks a note again after this wait when its ctime is less than a second old.
+SETTLE_SECONDS = 0.05
 
 
 def verify(settings, fd, relative):
@@ -128,6 +131,10 @@ def verify(settings, fd, relative):
     if live_path(fd) != os.path.join(str(settings.corpus), relative):
         raise BrainError("the note moved or is outside the notes folder")
     return info
+
+
+def identity(info):
+    return [getattr(info, field) for field in IDENTITY]
 
 
 def decode(data):
@@ -162,10 +169,16 @@ def read_note(settings, file, line=None, end=None, max_lines=200):
     try:
         before = verify(settings, fd, relative)
         data = read_all(fd, MAX_NOTE_BYTES)
-        # Check again after the read. A rename over a hard link can show one link at the expected
-        # path for a moment, so the link check is best effort; linking or renaming also changes ctime.
+        # Check again after the read. A rename over a hard link that is still under way can show
+        # one link at the expected path during both checks. Linking or renaming always updates the
+        # file's ctime, and once the rename finishes the handle no longer sits at that path, so a
+        # note whose ctime is less than a second old gets a short wait and one more check.
         after = verify(settings, fd, relative)
-        if [getattr(before, field) for field in IDENTITY] != [getattr(after, field) for field in IDENTITY]:
+        checks = [before, after]
+        if identity(before) == identity(after) and abs(time.time_ns() - after.st_ctime_ns) < 1_000_000_000:
+            time.sleep(SETTLE_SECONDS)
+            checks.append(verify(settings, fd, relative))
+        if any(identity(info) != identity(before) for info in checks):
             raise BrainError("the note changed while it was read; try again")
     finally:
         os.close(fd)

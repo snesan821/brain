@@ -6,8 +6,10 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -309,3 +311,29 @@ def test_read_note_checks_the_file_again_after_reading(notes, monkeypatch, tmp_p
         notefiles.read_note(notes, "race.md")
     monkeypatch.setattr(notefiles, "read_all", read_all)
     assert notefiles.read_note(notes, "race.md")["text"] == "Kiln race note."
+
+
+def test_read_note_waits_and_checks_a_just_changed_note_again(notes, monkeypatch, tmp_path):
+    (notes.corpus / "fresh.md").write_text("Kiln fresh note.\n", encoding="utf-8")
+    store.index(notes)
+    (tmp_path / "swap.md").write_text("Swapped in.\n", encoding="utf-8")
+    waits = []
+    clock = SimpleNamespace(time_ns=time.time_ns, sleep=waits.append)
+    monkeypatch.setattr(notefiles, "time", clock)
+    assert notefiles.read_note(notes, "fresh.md")["text"] == "Kiln fresh note."
+    assert waits == [notefiles.SETTLE_SECONDS]
+
+    # A rename over the note that was still under way during the first two checks has finished
+    # by the third: the open file has no link left at the note's path.
+    def finish_rename(seconds):
+        os.replace(tmp_path / "swap.md", notes.corpus / "fresh.md")
+
+    monkeypatch.setattr(clock, "sleep", finish_rename)
+    with pytest.raises(BrainError, match="hard links are not allowed|the note moved"):
+        notefiles.read_note(notes, "fresh.md")
+
+    # A note whose ctime is more than a second old is read without the wait.
+    waits.clear()
+    monkeypatch.setattr(clock, "sleep", waits.append)
+    monkeypatch.setattr(clock, "time_ns", lambda: (notes.corpus / "fresh.md").stat().st_ctime_ns + 2 * 10**9)
+    assert notefiles.read_note(notes, "fresh.md")["text"] == "Swapped in." and waits == []
