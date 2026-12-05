@@ -117,12 +117,14 @@ def open_beside(settings, folders, name, flags, mode=0o644, create_folders=False
 
 
 IDENTITY = ("st_dev", "st_ino", "st_nlink", "st_size", "st_mtime_ns", "st_ctime_ns")
-# read_note checks a note again after this wait when its ctime is less than a second old.
+# read_note checks a note whose ctime is less than a second old a third time, once that change
+# is at least this old.
 SETTLE_SECONDS = 0.05
 # A note that changes or moves while it is read, as it does while an editor saves it, is read
-# again: up to this many tries in all, with this wait between them, about 300 ms at most.
-READ_TRIES = 5
-RETRY_SECONDS = 0.01
+# again after each of these waits, about 300 ms at most in all. They grow, so the tries don't
+# keep landing on the saves of an editor that saves at a steady pace.
+RETRY_WAITS = (0.0025, 0.005, 0.01, 0.02)
+READ_TRIES = len(RETRY_WAITS) + 1
 
 
 class NoteChanged(BrainError):
@@ -171,17 +173,23 @@ def read_checked(settings, relative):
     try:
         before = verify(settings, fd, relative)
         data = read_all(fd, MAX_NOTE_BYTES)
-        # Check again after the read. A rename over a hard link that is still under way can show
-        # one link at the expected path during both checks. Linking or renaming always updates the
-        # file's ctime, and once the rename finishes the handle no longer sits at that path, so a
-        # note whose ctime is less than a second old gets a short wait and one more check.
+        # Check again after the read. Both checks must match exactly, so the bytes are one clean
+        # snapshot of the note. A rename over a hard link that is still under way can show one link
+        # at the expected path during both checks. Linking or renaming always updates the file's
+        # ctime, and once the rename finishes the handle no longer sits at that path, so a note whose
+        # ctime is less than a second old is checked a third time, once that change is at least
+        # SETTLE_SECONDS old. That check refuses a note that moved, gained a link or was deleted; a
+        # save in place after the read leaves the bytes already read as they were, so it passes.
         after = verify(settings, fd, relative)
-        checks = [before, after]
-        if identity(before) == identity(after) and abs(time.time_ns() - after.st_ctime_ns) < 1_000_000_000:
-            time.sleep(SETTLE_SECONDS)
-            checks.append(verify(settings, fd, relative))
-        if any(identity(info) != identity(before) for info in checks):
+        if identity(after) != identity(before):
             raise NoteChanged("the note changed while it was read; try again")
+        age = (time.time_ns() - after.st_ctime_ns) / 1e9
+        if abs(age) < 1:
+            # After the clock was set back, the wait is the full SETTLE_SECONDS, no longer.
+            wait = min(SETTLE_SECONDS, SETTLE_SECONDS - age)
+            if wait > 0:
+                time.sleep(wait)
+            verify(settings, fd, relative)
     finally:
         os.close(fd)
     return data
@@ -205,7 +213,7 @@ def read_note(settings, file, line=None, end=None, max_lines=200):
         except NoteChanged:
             if attempt == READ_TRIES:
                 raise
-            time.sleep(RETRY_SECONDS)
+            time.sleep(RETRY_WAITS[attempt - 1])
     lines = decode(data).removesuffix("\n").split("\n")
     total = len(lines)
     if line > total:

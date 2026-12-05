@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -315,7 +316,7 @@ def test_read_note_checks_the_file_again_after_reading(notes, monkeypatch, tmp_p
         notefiles.read_note(notes, "race.md")
     assert len(tries) == notefiles.READ_TRIES
     # All the tries and the waits between them stay under 300 ms.
-    assert notefiles.READ_TRIES * notefiles.SETTLE_SECONDS + (notefiles.READ_TRIES - 1) * notefiles.RETRY_SECONDS < 0.3
+    assert notefiles.READ_TRIES * notefiles.SETTLE_SECONDS + sum(notefiles.RETRY_WAITS) < 0.3
     monkeypatch.setattr(notefiles, "read_all", read_all)
     assert notefiles.read_note(notes, "race.md")["text"] == "Kiln race note."
 
@@ -325,7 +326,8 @@ def test_read_note_waits_and_checks_a_just_changed_note_again(notes, monkeypatch
     store.index(notes)
     (tmp_path / "swap.md").write_text("Swapped in.\n", encoding="utf-8")
     waits = []
-    clock = SimpleNamespace(time_ns=time.time_ns, sleep=waits.append)
+    # The clock reads the note's own ctime, so every change looks brand new.
+    clock = SimpleNamespace(time_ns=lambda: (notes.corpus / "fresh.md").stat().st_ctime_ns, sleep=waits.append)
     monkeypatch.setattr(notefiles, "time", clock)
     assert notefiles.read_note(notes, "fresh.md")["text"] == "Kiln fresh note."
     assert waits == [notefiles.SETTLE_SECONDS]
@@ -340,7 +342,7 @@ def test_read_note_waits_and_checks_a_just_changed_note_again(notes, monkeypatch
     waits.clear()
     monkeypatch.setattr(clock, "sleep", finish_rename)
     assert notefiles.read_note(notes, "fresh.md")["text"] == "Swapped in."
-    assert waits == [notefiles.SETTLE_SECONDS, notefiles.RETRY_SECONDS, notefiles.SETTLE_SECONDS]
+    assert waits == [notefiles.SETTLE_SECONDS, notefiles.RETRY_WAITS[0], notefiles.SETTLE_SECONDS]
 
     # Replaced during every wait: refused after READ_TRIES tries, as a note that changed.
     def save_again(seconds):
@@ -359,6 +361,72 @@ def test_read_note_waits_and_checks_a_just_changed_note_again(notes, monkeypatch
     monkeypatch.setattr(clock, "sleep", waits.append)
     monkeypatch.setattr(clock, "time_ns", lambda: (notes.corpus / "fresh.md").stat().st_ctime_ns + 2 * 10**9)
     assert notefiles.read_note(notes, "fresh.md")["text"] == "Saved again." and waits == []
+
+
+def test_read_note_waits_only_until_a_change_is_50_ms_old(notes, monkeypatch, tmp_path):
+    (notes.corpus / "fresh.md").write_text("Kiln fresh note.\n", encoding="utf-8")
+    store.index(notes)
+    waits, checks = [], []
+    since = {"ns": 0}
+    clock = SimpleNamespace(time_ns=lambda: (notes.corpus / "fresh.md").stat().st_ctime_ns + since["ns"], sleep=waits.append)
+    monkeypatch.setattr(notefiles, "time", clock)
+    verify = notefiles.verify
+
+    def counted(settings, fd, relative):
+        checks.append(relative)
+        return verify(settings, fd, relative)
+
+    monkeypatch.setattr(notefiles, "verify", counted)
+    # Changed 60 ms ago: no sleep, and the third check still runs.
+    since["ns"] = 60_000_000
+    assert notefiles.read_note(notes, "fresh.md")["text"] == "Kiln fresh note."
+    assert waits == [] and len(checks) == 3
+    # Changed 20 ms ago: it waits only the other 30 ms.
+    since["ns"] = 20_000_000
+    assert notefiles.read_note(notes, "fresh.md")["text"] == "Kiln fresh note."
+    assert waits == [pytest.approx(0.03)]
+
+    # A save in place during the wait leaves the clean read as it is, but a hard link made
+    # during the wait is still refused by the third check.
+    since["ns"] = 0
+
+    def save_in_place(seconds):
+        (notes.corpus / "fresh.md").write_text("Kiln saved in place.\n", encoding="utf-8")
+
+    monkeypatch.setattr(clock, "sleep", save_in_place)
+    assert notefiles.read_note(notes, "fresh.md")["text"] == "Kiln fresh note."
+
+    def link(seconds):
+        os.link(notes.corpus / "fresh.md", tmp_path / "outside-name.md")
+
+    monkeypatch.setattr(clock, "sleep", link)
+    with pytest.raises(BrainError, match="hard links are not allowed"):
+        notefiles.read_note(notes, "fresh.md")
+
+
+def test_read_note_reads_a_note_saved_in_place_every_10_ms(notes):
+    path = notes.corpus / "busy.md"
+    path.write_text("Kiln busy save 000000.\n" * 3, encoding="utf-8")
+    store.index(notes)
+    stop = threading.Event()
+
+    def save():
+        number = 0
+        while not stop.is_set():
+            number += 1
+            # The same length each time, so no read lands on a note cut short by the save.
+            with open(path, "r+", encoding="utf-8") as note:
+                note.write(f"Kiln busy save {number:06}.\n" * 3)
+            time.sleep(0.01)
+
+    saver = threading.Thread(target=save)
+    saver.start()
+    try:
+        texts = [notefiles.read_note(notes, "busy.md")["text"] for _ in range(20)]
+    finally:
+        stop.set()
+        saver.join()
+    assert all(re.fullmatch(r"Kiln busy save [0-9]{6}\.(?:\nKiln busy save [0-9]{6}\.){2}", text) for text in texts)
 
 
 def test_read_note_says_a_deleted_or_replaced_note_changed(notes, monkeypatch, tmp_path):
