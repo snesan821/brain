@@ -366,3 +366,8 @@ def test_human_output_escapes_terminal_controls(tmp_path):
     rtl, isolate, close = "\N{RIGHT-TO-LEFT OVERRIDE}", "\N{RIGHT-TO-LEFT ISOLATE}", "\N{POP DIRECTIONAL ISOLATE}"
     assert cli.line(f"invoice{rtl}fdp.md") == "invoice\\u%04xfdp.md" % ord(rtl)
     assert cli.text(f"a{isolate}b{close}\n") == "a\\u%04xb\\u%04x\n" % (ord(isolate), ord(close))
+    # Directional marks in right-to-left text print unchanged.
+    arabic = ("\N{ARABIC LETTER ALEF}\N{ARABIC LETTER LAM}\N{ARABIC LETTER SEEN}\N{ARABIC LETTER LAM}"
+              "\N{ARABIC LETTER ALEF}\N{ARABIC LETTER MEEM}\N{RIGHT-TO-LEFT MARK} (2026)"
+              "\N{ARABIC LETTER MARK} \N{LEFT-TO-RIGHT MARK}")
+    assert cli.line(arabic) == arabic and cli.text(f"{arabic}\n") == f"{arabic}\n"

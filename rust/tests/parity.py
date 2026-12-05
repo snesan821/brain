@@ -616,6 +616,11 @@ def terminal_controls(harness):
     rtl, isolate, close = "\N{RIGHT-TO-LEFT OVERRIDE}", "\N{RIGHT-TO-LEFT ISOLATE}", "\N{POP DIRECTIONAL ISOLATE}"
     (corpus / f"invoice{rtl}dm.exe 2026-01-03.md").write_text(
         f"Alert from {isolate}bidi{close} text.\n", encoding="utf-8")
+    # Directional marks in right-to-left text print unchanged.
+    arabic = ("\N{ARABIC LETTER ALEF}\N{ARABIC LETTER LAM}\N{ARABIC LETTER SEEN}\N{ARABIC LETTER LAM}"
+              "\N{ARABIC LETTER ALEF}\N{ARABIC LETTER MEEM}\N{RIGHT-TO-LEFT MARK}")
+    (corpus / f"{arabic} 2026-01-04.md").write_text(
+        f"Alert: {arabic} (2026)\N{ARABIC LETTER MARK} and \N{LEFT-TO-RIGHT MARK}mixed text.\n", encoding="utf-8")
     outputs = {}
     for language in ("Rust", "Python"):
         flags = ("--corpus", corpus, "--db", harness.workspace / f"{language}.sqlite3")
@@ -630,6 +635,9 @@ def terminal_controls(harness):
     assert not any(character.encode() in text for character in (rtl, isolate, close)), text
     assert b"invoice\\u%04xdm.exe 2026-01-03.md:1" % ord(rtl) in text, text
     assert b"Alert from \\u%04xbidi\\u%04x text." % (ord(isolate), ord(close)) in text, text
+    assert f"{arabic} 2026-01-04.md:1 (2026-01-04)\n".encode() in text, text
+    marks = "\N{ARABIC LETTER MARK} and \N{LEFT-TO-RIGHT MARK}"
+    assert f"Alert: {arabic} (2026){marks}mixed text.\n".encode() in text, text
 
 
 REGRESSIONS = {

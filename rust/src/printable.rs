@@ -2,12 +2,11 @@
 
 use std::borrow::Cow;
 
-/// Unicode Bidi_Control characters, which can reorder how the rest of a line displays.
+/// Bidirectional embedding, override, and isolate controls, which can reorder how the rest
+/// of a line displays. Directional marks (U+200E, U+200F, U+061C) print unchanged, since
+/// right-to-left text uses them and they cannot reorder other characters.
 fn bidi_control(character: char) -> bool {
-    matches!(
-        character,
-        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-    )
+    matches!(character, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 fn escape(text: &str, keep: impl Fn(char) -> bool) -> Cow<'_, str> {
@@ -33,13 +32,13 @@ fn escape(text: &str, keep: impl Fn(char) -> bool) -> Cow<'_, str> {
 }
 
 /// Escape every control character, including tabs and line breaks, as `\xNN`, and
-/// bidirectional controls as `\uNNNN`.
+/// bidirectional embedding, override, and isolate controls as `\uNNNN`.
 pub fn line(text: &str) -> Cow<'_, str> {
     escape(text, |_| false)
 }
 
 /// Escape control characters other than tabs and line breaks as `\xNN`, and
-/// bidirectional controls as `\uNNNN`.
+/// bidirectional embedding, override, and isolate controls as `\uNNNN`.
 pub fn text(text: &str) -> Cow<'_, str> {
     escape(text, |character| matches!(character, '\n' | '\t'))
 }
@@ -59,10 +58,13 @@ mod tests {
             "a\\x1b]0;x\\x07\tb\nc\\x0d"
         );
         assert_eq!(
-            line("invoice\u{202e}fdp.md \u{2066}x\u{2069}\u{200f}"),
-            "invoice\\u202efdp.md \\u2066x\\u2069\\u200f"
+            line("invoice\u{202e}fdp.md \u{2066}x\u{2069}\u{202a}y\u{202c}"),
+            "invoice\\u202efdp.md \\u2066x\\u2069\\u202ay\\u202c"
         );
-        assert_eq!(text("a\u{61c}b"), "a\\u061cb");
+        // Directional marks in right-to-left text print unchanged.
+        let arabic = "\u{627}\u{644}\u{633}\u{644}\u{627}\u{645}\u{200f} (2026)\u{61c} \u{200e}";
+        assert!(matches!(line(arabic), Cow::Borrowed(_)));
+        assert!(matches!(text(arabic), Cow::Borrowed(_)));
         assert!(matches!(text("plain\ttext\n"), Cow::Borrowed(_)));
     }
 }

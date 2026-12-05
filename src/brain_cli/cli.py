@@ -15,9 +15,10 @@ JSON_VERSION = 1
 # does for the Rust CLI. argparse's own pattern differs between Python versions.
 NEGATIVE_NUMBER = re.compile(r"-(?:[0-9]+(?:\.[0-9]*)?(?:[eE][0-9]+)?)?\Z")
 LONG_COUNT = re.compile(r"\s*([+-]?)(\d+(?:_\d+)*)\s*")
-# Control characters and Unicode Bidi_Control characters, which can reorder a displayed line.
-CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
-TEXT_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+# Control characters and the bidirectional embedding, override, and isolate controls, which can
+# reorder a displayed line. Directional marks (U+200E, U+200F, U+061C) print unchanged.
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+TEXT_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 
 
 def count(value):
