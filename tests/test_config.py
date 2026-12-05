@@ -109,12 +109,36 @@ def test_path_keys_resolve_beside_their_source(tmp_path, monkeypatch):
     ("[parse]\nmax_chars = 0\n", "invalid setting 'parse.max_chars'"),
     ("[brain]\ninbox = \"a/../b\"\n", "invalid setting 'brain.inbox'"),
     ("[mcp]\ntools = [\"search\", \"delete\"]\n", "invalid setting 'mcp.tools'"),
+    ("[brain]\ninbox = \" \"\n", "invalid setting 'brain.inbox'"),
+    ("[brain]\ninbox = \"~\"\n", "invalid setting 'brain.inbox'"),
+    ("[brain]\ninbox = \"notes/~drafts\"\n", "invalid setting 'brain.inbox'"),
+    ("[brain]\ninbox = \"in box \"\n", "invalid setting 'brain.inbox'"),
+    ("[brain]\ninbox = \"a\\bb\"\n", "invalid setting 'brain.inbox'"),
 ])
 def test_unknown_and_invalid_settings_exit_2_and_name_the_key(tmp_path, text, message):
     (tmp_path / "brain.toml").write_text(text, encoding="utf-8")
     for command in (("config",), ("find", "x"), ("index",)):
         process = cli(tmp_path, *command, code=2)
         assert process.stderr.startswith(f"brain: {message} in ") and process.stdout == ""
+
+
+def test_inbox_accepts_ordinary_folder_names(tmp_path):
+    (tmp_path / "brain.toml").write_text('[brain]\ninbox = "notes/my inbox"\n', encoding="utf-8")
+    payload = json.loads(cli(tmp_path, "config", "--json").stdout)
+    assert next(item for item in payload["settings"] if item["key"] == "brain.inbox")["value"] == "notes/my inbox"
+    assert "invalid BRAIN_INBOX" in cli(tmp_path, "config", env={"BRAIN_INBOX": " "}, code=2).stderr
+
+
+@pytest.mark.parametrize("flag", ["--corpus", "--config"])
+def test_empty_path_flags_exit_2(tmp_path, flag):
+    assert "a value is required" in cli(tmp_path, flag, "", "config", code=2).stderr
+
+
+def test_unreadable_config_files_name_the_file(tmp_path):
+    missing = tmp_path / "missing.toml"
+    expected = f"brain: could not read config {missing}: No such file or directory (os error 2)\n"
+    assert cli(tmp_path, "--config", missing, "config", code=1).stderr == expected
+    assert cli(tmp_path, "config", env={"BRAIN_CONFIG": str(missing)}, code=1).stderr == expected
 
 
 def test_config_json_reports_every_key_with_its_source(tmp_path):

@@ -76,7 +76,7 @@ def reason(kind):
     if kind == "path":
         return "must be a non-empty string"
     if kind == "folder":
-        return "must be a relative folder inside the notes folder, without . or .. parts"
+        return "must be a relative folder inside the notes folder, with no empty, ., .. or ~ parts, no spaces at either end of a part, and no control characters"
     if kind == "bool":
         return "must be true or false"
     if kind == "weights":
@@ -96,9 +96,15 @@ def blank(value):
     return not value.strip()
 
 
+def valid_part(part):
+    return (part not in ("", ".", "..") and not part.startswith("~") and part[0] not in " \t"
+            and part[-1] not in " \t")
+
+
 def valid_folder(value):
-    return (isinstance(value, str) and 0 < len(value) <= 255 and "\\" not in value and "\0" not in value
-            and all(part not in ("", ".", "..") for part in value.split("/")))
+    return (isinstance(value, str) and 0 < len(value) <= 255 and "\\" not in value
+            and not any(ord(character) < 32 or ord(character) == 127 for character in value)
+            and all(valid_part(part) for part in value.split("/")))
 
 
 def check(key_id, kind, value):
@@ -162,6 +168,8 @@ def load_toml(path):
         raise BrainError(f"invalid TOML in {path}: {error}") from None
     except (UnicodeDecodeError, RecursionError):  # binary or deeply nested files
         raise BrainError(f"invalid TOML in {path}") from None
+    except OSError as error:  # worded like the Rust CLI's message
+        raise BrainError(f"could not read config {path}: {error.strerror} (os error {error.errno})") from None
 
 
 def check_imports(entries, where):

@@ -1,4 +1,8 @@
-"""Replace key-shaped strings with [redacted], keeping every line so file:line cites stay exact."""
+"""Replace key-shaped strings with [redacted], keeping every line so file:line cites stay exact.
+
+The Rust CLI (rust/src/redact.rs) applies the same rules, and both apply them to note text
+before indexing, so the index never stores what they replace.
+"""
 
 import re
 
@@ -22,21 +26,26 @@ BLOCK_START = re.compile("-----" + "BEGIN" + r" [A-Z0-9 ]*PRIVATE KEY-----")
 BLOCK_END = re.compile("-----" + "END" + r" [A-Z0-9 ]*PRIVATE KEY-----")
 
 
+def blank(line):
+    return not line.strip(" \t")
+
+
 def redact_lines(lines):
-    """Return (lines, counts): each line with keys replaced, and how many keys each line held.
+    """Return (lines, counts): each line with keys replaced, and how many replacements each line got.
 
     A private key block is replaced line by line from its first line through its end line, or
-    through the line before the next blank line when the end line is missing.
+    through the line before the next blank line when the end line is missing. Each replaced
+    block line counts as one replacement.
     """
     output, counts = [], []
     inside = False
     for line in lines:
         if inside:
-            if not line.strip():
+            if blank(line):
                 inside = False
             else:
                 output.append(REDACTED)
-                counts.append(0)
+                counts.append(1)
                 inside = not BLOCK_END.search(line)
                 continue
         if BLOCK_START.search(line):
@@ -53,3 +62,8 @@ def redact_lines(lines):
 def redact_text(text):
     lines, counts = redact_lines(text.split("\n"))
     return "\n".join(lines), sum(counts)
+
+
+def key_shaped(text):
+    """Whether text holds anything redact_text would replace."""
+    return bool(TOKENS.search(text) or BLOCK_START.search(text))

@@ -191,7 +191,7 @@ fn reason(kind: Kind) -> String {
     match kind {
         Kind::Path => "must be a non-empty string".into(),
         Kind::Folder => {
-            "must be a relative folder inside the notes folder, without . or .. parts".into()
+            "must be a relative folder inside the notes folder, with no empty, ., .. or ~ parts, no spaces at either end of a part, and no control characters".into()
         }
         Kind::Bool => "must be true or false".into(),
         Kind::Weights => "must be a table of body, heading and path weights from 0 to 1000".into(),
@@ -241,13 +241,21 @@ fn blank(value: &str) -> bool {
     value.trim_matches(whitespace).is_empty()
 }
 
+fn valid_part(part: &str) -> bool {
+    !matches!(part, "" | "." | "..")
+        && !part.starts_with('~')
+        && !part.starts_with([' ', '\t'])
+        && !part.ends_with([' ', '\t'])
+}
+
 fn valid_folder(value: &str) -> bool {
     let length = value.chars().count();
     (1..=255).contains(&length)
-        && !value.contains(['\\', '\0'])
-        && value
-            .split('/')
-            .all(|part| !matches!(part, "" | "." | ".."))
+        && !value.contains('\\')
+        && !value
+            .chars()
+            .any(|character| character < ' ' || character == '\u{7f}')
+        && value.split('/').all(valid_part)
 }
 
 fn weights_value(weights: [f64; 3]) -> Value {

@@ -16,7 +16,7 @@ from datetime import datetime
 
 from . import store
 from .markdown import FENCE
-from .redact import redact_lines, redact_text
+from .redact import key_shaped, redact_lines, redact_text
 from .settings import BrainError
 
 MAX_FILE_ARGUMENT = 1024
@@ -71,6 +71,13 @@ def live_path(fd):
     return None
 
 
+def is_symlink(folder, name):
+    try:
+        return stat.S_ISLNK(os.stat(name, dir_fd=folder, follow_symlinks=False).st_mode)
+    except OSError:
+        return False
+
+
 def open_beside(settings, folders, name, flags, mode=0o644, create_folders=False):
     """Open name inside the given folders under the notes folder, never following a symlink."""
     directory = store.directory_flags()
@@ -83,15 +90,23 @@ def open_beside(settings, folders, name, flags, mode=0o644, create_folders=False
                         os.mkdir(part, dir_fd=current)
                     except FileExistsError:
                         pass
-                current = os.open(part, directory, dir_fd=current)
+                try:
+                    current = os.open(part, directory, dir_fd=current)
+                except OSError as error:
+                    if error.errno in (errno.ELOOP, errno.ENOTDIR) and is_symlink(current, part):
+                        raise BrainError(f"the folder {part} is a symlink; symlinks are not allowed "
+                                         "inside the notes path") from None
+                    if error.errno == errno.ENOTDIR:
+                        raise BrainError(f"{part} in the path is a file, not a folder") from None
+                    raise
                 owned.append(current)
             return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC,
                            mode, dir_fd=current)
         except OSError as error:
             if error.errno == errno.ELOOP:
                 raise BrainError("symlinks are not allowed inside the notes path") from None
-            if error.errno == errno.ENOTDIR:
-                raise BrainError("a folder in the path is not a folder") from None
+            if error.errno == errno.EISDIR:
+                raise BrainError(f"{name} is a folder, not a note file") from None
             if error.errno == errno.ENOENT:
                 raise BrainError("note not found in the notes folder") from None
             raise
@@ -215,10 +230,13 @@ def remember(settings, text, title=None, decision=False, tags=()):
     text = clean_text(text, MAX_REMEMBER_CHARS, "text")
     text, redacted = redact_text(text)
     if title is not None:
-        title = " ".join(clean_text(title, MAX_TITLE_CHARS, "title").split())
+        title, count = redact_text(" ".join(clean_text(title, MAX_TITLE_CHARS, "title").split()))
+        redacted += count
     tags = list(tags or ())
     if len(tags) > MAX_TAGS or not all(isinstance(tag, str) and TAG.fullmatch(tag) for tag in tags):
         raise BrainError(f"tags must be at most {MAX_TAGS} words of letters, digits, _, / or -")
+    if any(key_shaped(tag) for tag in tags):
+        raise BrainError("tags must not be key-shaped strings such as API keys or access tokens")
     now = datetime.now().astimezone()
     name = f"{now:%Y-%m-%d}.md"
     relative = f"{settings.inbox}/{name}"

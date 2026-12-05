@@ -14,7 +14,7 @@ Each setting can come from five places. The first one that sets it wins:
 | --- | --- | --- | --- |
 | `brain.corpus` | `BRAIN_CORPUS` | `./notes` | Notes folder. |
 | `brain.database` | `BRAIN_DB` | per-user index | Index file. |
-| `brain.inbox` | `BRAIN_INBOX` | `inbox` | Folder inside the notes folder where `remember` appends. |
+| `brain.inbox` | `BRAIN_INBOX` | `inbox` | Folder inside the notes folder where `remember` appends. No `.`, `..` or `~` parts and no spaces at either end of a part. |
 | `brain.read_only` | `BRAIN_READ_ONLY` | `false` | Hide `remember` and `sync` from agents. |
 | `search.limit` | `BRAIN_SEARCH_LIMIT` | `10` | Default hit count for `find` and the `search` tool. |
 | `search.hybrid` | `BRAIN_SEARCH_HYBRID` | `false` | Use hybrid search by default (Python, needs `brain embed`). |

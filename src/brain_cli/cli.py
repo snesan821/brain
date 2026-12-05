@@ -66,10 +66,16 @@ def text(value):
     return TEXT_CONTROL.sub(escaped, value)
 
 
+def nonempty(value):
+    if not value:
+        raise argparse.ArgumentTypeError("a value is required")
+    return value
+
+
 def common_flags(parser):
-    parser.add_argument("--config", metavar="FILE", help="read settings from a TOML file")
-    parser.add_argument("--corpus", metavar="DIR", help="index or search this Markdown directory")
-    parser.add_argument("--db", dest="database", metavar="FILE", help="use this SQLite index")
+    parser.add_argument("--config", metavar="FILE", type=nonempty, help="read settings from a TOML file")
+    parser.add_argument("--corpus", metavar="DIR", type=nonempty, help="index or search this Markdown directory")
+    parser.add_argument("--db", dest="database", metavar="FILE", help="use this SQLite index (empty: the default)")
     parser.add_argument("--json", action="store_true", help="print versioned JSON")
 
 

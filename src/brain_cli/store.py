@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .markdown import date_in, frontmatter_date, note_links, passages
+from .redact import redact_lines
 from .settings import DEFAULT_FINGERPRINT, SETTINGS_CHANGED, BrainError
 
 SCHEMA_VERSION = 1
@@ -68,6 +69,8 @@ def database(settings, *, write=False, create=False, check_parse=True):
     with closing(sqlite3.connect(location, uri=not create, timeout=30, isolation_level=None)) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
+        if write:  # deleted text is overwritten, so a removed or rebuilt note leaves nothing behind
+            db.execute("PRAGMA secure_delete = ON")
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         try:
             version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -287,16 +290,25 @@ class Changed(Exception):
     """A listed note changed after it was listed; nothing read from it is used."""
 
 
+# Stored in the index once its text is redacted; an index without it is rebuilt by the next index run.
+REDACTION_VERSION = "1"
+
+
 class Vanished(Exception):
     """A listed note no longer exists."""
+
+
+class HardLinked(Exception):
+    """A listed note has more than one hard link, so another name may point at it from outside."""
 
 
 def read_note(folder, name, attrs):
     """Read a listed note through a verified handle and return its lines.
 
     Raises Changed when the note was replaced or modified after it was listed, including
-    a note deleted and saved again, Vanished when it no longer exists, and OSError when it
-    cannot be read. Content from a changed note is never returned.
+    a note deleted and saved again, Vanished when it no longer exists, HardLinked when it
+    has more than one hard link, and OSError when it cannot be read. Content from a changed
+    or hard-linked note is never returned.
     """
     # NONBLOCK keeps a replaced FIFO from blocking before we can verify its type.
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY
@@ -313,6 +325,8 @@ def read_note(folder, name, attrs):
         if (not stat.S_ISREG(opened.st_mode) or not same_file(attrs, opened)
                 or fingerprint(attrs) != fingerprint(opened)):
             raise Changed()
+        if opened.st_nlink != 1:
+            raise HardLinked()
         with os.fdopen(fd, encoding="utf-8-sig", errors="replace", closefd=False) as source:
             lines = source.read().removesuffix("\n").split("\n")
         try:
@@ -327,6 +341,8 @@ def read_note(folder, name, attrs):
 
 
 def add_note(db, name, relative, attrs, lines, parse):
+    # Keys never reach the index: every passage, heading, date and link comes from redacted lines.
+    lines, _ = redact_lines(lines)
     note = db.execute(
         "INSERT INTO notes(path, mtime, ctime, size) VALUES (?, ?, ?, ?)",
         (relative, *fingerprint(attrs)),
@@ -353,11 +369,15 @@ def index(settings, rebuild=False):
     with (open_root(settings.corpus, flags) as root,
           database(settings, write=True, create=True, check_parse=not rebuild) as db,
           closing(markdown_files(root, flags, skips)) as files):
+        # An index written before redaction may hold keys: redo every note once, in this transaction.
+        rebuild = rebuild or metadata(db, "redaction") != REDACTION_VERSION
         if rebuild:
             db.execute("DELETE FROM search_text")
             db.execute("DELETE FROM notes")
         if metadata(db, "parse_fingerprint") != parse.fingerprint:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('parse_fingerprint', ?)", (parse.fingerprint,))
+        if metadata(db, "redaction") != REDACTION_VERSION:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('redaction', ?)", (REDACTION_VERSION,))
         known = {row["path"]: row for row in db.execute("SELECT * FROM notes")}
         for folder, name, relative, attrs in files:
             if parse.excluded(relative):
@@ -375,6 +395,9 @@ def index(settings, rebuild=False):
                 continue
             except Vanished:
                 warn(f"note vanished during indexing: {ascii(relative)}")
+            except HardLinked:
+                warn(f"skipping note with more than one hard link: {ascii(relative)}")
+                counts["skipped"] += 1
             except OSError as error:
                 warn(f"skipping unreadable note {ascii(relative)}: {error.strerror}")
                 counts["skipped"] += 1

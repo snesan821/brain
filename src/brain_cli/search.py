@@ -4,6 +4,7 @@ import re
 from datetime import date, timedelta
 
 from . import query_unicode
+from .redact import redact_text
 from .settings import DEFAULT_WEIGHTS
 
 ASCII_TOKEN = re.compile(r"[A-Za-z0-9]+")
@@ -27,6 +28,9 @@ def match_expression(query):
 
 def result(row, score=None):
     hit = dict(row)
+    # Indexes built by 0.2 or later hold redacted text already; this covers older ones.
+    hit["heading"] = redact_text(hit["heading"])[0]
+    hit["text"] = redact_text(hit["text"])[0]
     hit["cite"] = f"{hit['file']}:{hit['line']}"
     hit["decision"] = bool(hit["decision"])
     hit["score"] = score

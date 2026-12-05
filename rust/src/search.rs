@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::query_unicode;
+use crate::{query_unicode, redact};
 use chrono::{Days, Local, NaiveDate};
 use rusqlite::{Connection, Row, Statement, params};
 use serde::Serialize;
@@ -55,10 +55,11 @@ fn hit(row: &Row<'_>, rank: Option<f64>) -> rusqlite::Result<Hit> {
         file,
         line,
         end: row.get(2)?,
-        heading: row.get(3)?,
+        // Indexes built by 0.2 or later hold redacted text already; this covers older ones.
+        heading: redact::redact_text(&row.get::<_, String>(3)?).into_owned(),
         date: row.get(4)?,
         decision: row.get(5)?,
-        text: row.get(6)?,
+        text: redact::redact_text(&row.get::<_, String>(6)?).into_owned(),
         cite,
         score: rank.map(|score| -score),
     })

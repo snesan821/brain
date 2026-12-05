@@ -21,11 +21,11 @@ Every command run with `--json`, and every MCP tool result, is one JSON object w
 
 ## read_note (MCP only)
 
-`file`, `line`, `end`, `cite`, `lines` (total lines in the note), `clamped` (the range was cut to `max_lines` or 100,000 characters), `redacted` (key-shaped strings replaced) and `text`.
+`file`, `line`, `end`, `cite`, `lines` (total lines in the note), `clamped` (the range was cut to `max_lines` or 100,000 characters), `redacted` (key-shaped strings replaced in the range; each line of a private key block counts once) and `text`.
 
 ## remember
 
-`file` (the inbox day file), `line`, `end`, `cite` (points at the entry heading), `decision`, `redacted` and `index` (the index counts after the write).
+`file` (the inbox day file), `line`, `end`, `cite` (points at the entry heading), `decision`, `redacted` (replacements in the text and title) and `index` (the index counts after the write).
 
 ## sync (MCP only)
 

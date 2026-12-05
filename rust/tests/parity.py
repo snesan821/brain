@@ -408,10 +408,23 @@ def long_lines(harness):
 
 
 def vanishing_notes(harness):
+    """Notes that vanish or change mid-run never fail a run, and every skip is warned and counted.
+
+    The racing writers make vanished and changed notes likely but never certain, so the race
+    checks only what must hold on every run. Two notes that are always skipped (an unreadable
+    note and a hard-linked note) prove that both CLIs count and warn the same way every time.
+    """
     corpus = harness.workspace / "notes"
     corpus.mkdir()
     for number in range(300):
         (corpus / f"stable-{number:03}.md").write_text(f"Stable note {number}.\n", encoding="utf-8")
+    outside = harness.workspace / "outside.md"
+    outside.write_text("Outside note.\n", encoding="utf-8")
+    os.link(outside, corpus / "linked.md")
+    locked = corpus / "locked.md"
+    locked.write_text("Locked note.\n", encoding="utf-8")
+    locked.chmod(0)
+    always = 1 if os.geteuid() == 0 else 2  # root can read the locked note
     stop = threading.Event()
     body = b"Temporary note.\n" * 65_536
 
@@ -432,29 +445,40 @@ def vanishing_notes(harness):
             (corpus / "zz-rewritten.md").write_bytes(body[:(number % 7 + 1) * 131_072])
             number += 1
 
+    def check(output):
+        payload = json.loads(output.stdout)
+        assert payload["notes"] >= 300 and payload["skipped"] >= always, payload
+        counted = payload["skipped"] + payload["skipped_folders"]
+        assert counted == output.stderr.count(b"warning: skipping "), output.stderr
+        assert output.stderr.count(b"warning: skipping note with more than one hard link: 'linked.md'") == 1
+        return payload
+
     threads = [threading.Thread(target=target, daemon=True) for target in (vanish, rewrite)]
     for thread in threads:
         thread.start()
-    skipped = {"Rust": 0, "Python": 0}
+    raced = {"Rust": 0, "Python": 0}
     try:
-        for run in range(80):
+        for run in range(10):
             for language in ("Rust", "Python"):
                 db = harness.workspace / f"{language}-{run}.sqlite3"
                 output = harness.invoke(language, "--json", "index", "--corpus", corpus, "--db", db)
-                payload = json.loads(output.stdout)
-                assert payload["notes"] >= 300, payload
-                skipped[language] += payload["skipped"]
-                counted = payload["skipped"] + payload["skipped_folders"]
-                assert counted == output.stderr.count(b"warning: skipping "), output.stderr
+                raced[language] += check(output)["skipped"] - always
                 db.unlink()
-            if run >= 4 and all(skipped.values()):
-                break
     finally:
         stop.set()
         for thread in threads:
             thread.join()
-    assert all(skipped.values()), skipped
-    print(f"vanishing_notes: every run exited 0; skipped notes {skipped}")
+    for name in ("zz-rewritten.md", *(f"zz-vanishing-{number}.md" for number in range(8))):
+        (corpus / name).unlink(missing_ok=True)
+    calm = {}
+    for language in ("Rust", "Python"):
+        output = harness.invoke(language, "--json", "index", "--corpus", corpus, "--db",
+                                harness.workspace / f"{language}-calm.sqlite3")
+        calm[language] = check(output)
+        assert calm[language]["skipped"] == always and calm[language]["notes"] == 300, calm[language]
+    assert calm["Rust"] == calm["Python"], calm
+    locked.chmod(0o600)
+    print(f"vanishing_notes: every run exited 0; skips caught by the race {raced}; fixed skips identical")
 
 
 def autosaving_note(harness):
@@ -760,6 +784,10 @@ def config_errors_exit_2(harness):
         ("[parse]\nfrontmatter_date_keys = [\"a b\"]\n", "invalid setting 'parse.frontmatter_date_keys'"),
         ("[mcp]\ntools = [\"nope\"]\n", "invalid setting 'mcp.tools'"),
         ("[brain]\ninbox = \"../outside\"\n", "invalid setting 'brain.inbox'"),
+        ("[brain]\ninbox = \" \"\n", "invalid setting 'brain.inbox'"),
+        ("[brain]\ninbox = \"~\"\n", "invalid setting 'brain.inbox'"),
+        ("[brain]\ninbox = \"a/ b\"\n", "invalid setting 'brain.inbox'"),
+        ("[brain]\ninbox = \"a\\tb\"\n", "invalid setting 'brain.inbox'"),
         ("[brain]\ncorpus = \"  \"\n", "invalid setting 'brain.corpus'"),
         ("[[import]]\nkind = \"mystery\"\nfrom = \"x\"\n", "invalid setting 'import.kind'"),
         ("[[import]]\nfrom = \"x\"\n", "invalid setting 'import.kind'"),
@@ -780,6 +808,8 @@ def config_errors_exit_2(harness):
         ({"BRAIN_PARSE_EXCLUDE": '["a"]\nx = 1'}, "invalid BRAIN_PARSE_EXCLUDE"),
         ({"BRAIN_SEARCH_WEIGHTS": "{size = 1}"}, "invalid BRAIN_SEARCH_WEIGHTS"),
         ({"BRAIN_CORPUS": "   "}, "invalid BRAIN_CORPUS"),
+        ({"BRAIN_INBOX": "  "}, "invalid BRAIN_INBOX"),
+        ({"BRAIN_INBOX": "~/inbox"}, "invalid BRAIN_INBOX"),
     )
     for env, message in environment:
         outputs = [harness.invoke(language, "config", env=env, code=2) for language in ("Python", "Rust")]
@@ -894,6 +924,106 @@ def init_command(harness):
     print("init_command: identical user config, summaries, refusal and follow-up search")
 
 
+def redaction(harness):
+    """Both CLIs redact keys before indexing, return identical hits, and keep keys out of the index file."""
+    corpus = harness.workspace / "notes"
+    corpus.mkdir()
+    # Fake keys are assembled at run time so this file holds no key-shaped text.
+    key = "gh" + "p_" + "Q7" * 18
+    aws = "AK" + "IA" + "Q" * 16
+    openai = "sk-" + "proj-" + "a1B2" * 6
+    edge = "gh" + "p_" + "Z9" * 18  # not at a word edge, so it stays
+    accent = "\N{LATIN SMALL LETTER E WITH ACUTE}"
+    begin, end = "-----" + "BEGIN" + " RSA PRIVATE KEY-----", "-----" + "END" + " RSA PRIVATE KEY-----"
+    lines = [
+        f"# Vault {key}", "", f"kiln token {key} and {aws}.", f"x{edge} kiln", f"{accent}{openai} kiln",
+        f"_{edge} kiln", f"{key}{key} kiln", "risk-1026-notes kiln", "", "Kiln key below.", begin,
+        *[f"MIIE{number:04}kiln" for number in range(40)], end, "after the block kiln", "",
+        begin, "AAAAkiln", "\t", "kiln after a tab-only line", "", f"Decision: kiln {openai}",
+    ]
+    (corpus / "vault.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (corpus / "plain.md").write_text("Plain kiln note.\n", encoding="utf-8")
+    secrets = (key, aws, openai, "MIIE0", "AAAAkiln")
+    databases = {}
+    for language in ("Rust", "Python"):
+        databases[language] = harness.workspace / f"{language}.sqlite3"
+        harness.payload(language, "--corpus", corpus, "--db", databases[language], "index")
+    rows = {}
+    for language, db in databases.items():
+        data = db.read_bytes().lower()
+        assert not any(secret.lower().encode() in data for secret in secrets), language
+        assert edge.lower().encode() in data, language
+        with sqlite3.connect(db) as connection:
+            rows[language] = connection.execute("SELECT line, end, heading, date, decision, text FROM chunks"
+                                                " ORDER BY line").fetchall()
+    assert rows["Rust"] == rows["Python"]
+    commands = (("find", "kiln", "-n", "50"), ("why", "kiln", "-n", "50"), ("ask", "vault"),
+                ("recent", "kiln", "--days", "100000"), ("stats",))
+    for language, db in databases.items():
+        for command in commands:
+            payload = harness.equal("--corpus", corpus, "--db", db, *command)
+            text = json.dumps(payload)
+            assert not any(secret in text for secret in secrets), (language, command)
+    # An index written before redaction: no redaction mark, unredacted text. Hits are redacted on
+    # the way out, and the next index run rebuilds every note and overwrites the old text.
+    for language, db in databases.items():
+        with sqlite3.connect(db) as connection:
+            connection.execute("DELETE FROM meta WHERE key IN ('parse_fingerprint', 'redaction')")
+            connection.execute("UPDATE chunks SET text = text || ' ' || ?", (key,))
+        payload = harness.equal("--corpus", corpus, "--db", db, "find", "kiln", "-n", "50")
+        assert key not in json.dumps(payload)
+        rebuilt = harness.payload(language, "--corpus", corpus, "--db", db, "index")
+        assert (rebuilt["added"], rebuilt["unchanged"], rebuilt["notes"]) == (2, 0, 2), rebuilt
+        assert key.lower().encode() not in db.read_bytes().lower()
+        assert harness.payload(language, "--corpus", corpus, "--db", db, "index")["unchanged"] == 2
+    print(f"redaction: {len(secrets)} key shapes kept out of both indexes; identical chunks and hits; legacy rebuild")
+
+
+def hard_links(harness):
+    """Both CLIs skip a note with more than one hard link, and drop it once it gains one."""
+    corpus = harness.workspace / "notes"
+    corpus.mkdir()
+    (corpus / "own.md").write_text("Kiln own note.\n", encoding="utf-8")
+    (corpus / "later.md").write_text("Kiln later note.\n", encoding="utf-8")
+    outside = harness.workspace / "outside.md"
+    outside.write_text("Kiln outside secret.\n", encoding="utf-8")
+    os.link(outside, corpus / "linked.md")
+    outputs = {}
+    for language in ("Rust", "Python"):
+        args = ("--json", "--corpus", corpus, "--db", harness.workspace / f"{language}.sqlite3")
+        first = harness.invoke(language, *args, "index")
+        os.link(corpus / "later.md", harness.workspace / f"{language}-later-link.md")
+        second = harness.invoke(language, *args, "index")
+        os.unlink(harness.workspace / f"{language}-later-link.md")
+        found = harness.invoke(language, *args, "find", "kiln")
+        outputs[language] = (first.stdout, first.stderr, second.stdout, second.stderr, found.stdout)
+        assert b"skipping note with more than one hard link: 'linked.md'" in first.stderr
+        assert json.loads(first.stdout)["skipped"] == 1 and json.loads(second.stdout)["removed"] == 1
+        assert [hit["file"] for hit in json.loads(found.stdout)["hits"]] == ["own.md"]
+    assert outputs["Rust"][:4] == outputs["Python"][:4], outputs
+    print("hard_links: identical skips, warnings and removals in both CLIs")
+
+
+def empty_arguments(harness):
+    """Empty --corpus and --config exit 2, and an unreadable config file gives the same message, in both CLIs."""
+    for flag in ("--corpus", "--config"):
+        for language in ("Rust", "Python"):
+            harness.invoke(language, flag, "", "config", code=2)
+    missing = harness.workspace / "missing.toml"
+    outputs = []
+    for env in ({}, {"BRAIN_CONFIG": str(missing)}):
+        for language in ("Rust", "Python"):
+            args = () if env else ("--config", missing)
+            outputs.append(harness.invoke(language, *args, "config", env=env, code=1).stderr)
+    assert len(set(outputs)) == 1, outputs
+    assert outputs[0] == f"brain: could not read config {missing}: No such file or directory (os error 2)\n".encode()
+    folder = harness.workspace / "folder.toml"
+    folder.mkdir()
+    errors = {harness.invoke(language, "--config", folder, "config", code=1).stderr for language in ("Rust", "Python")}
+    assert len(errors) == 1, errors
+    print("empty_arguments: empty --corpus and --config exit 2; unreadable config messages identical")
+
+
 REGRESSIONS = {
     "database_path": database_path_regression,
     "corpus_identity": corpus_identity_regression,
@@ -913,6 +1043,9 @@ REGRESSIONS = {
     "config_errors_exit_2": config_errors_exit_2,
     "parse_settings": parse_settings,
     "init_command": init_command,
+    "redaction": redaction,
+    "hard_links": hard_links,
+    "empty_arguments": empty_arguments,
 }
 
 

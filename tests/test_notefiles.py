@@ -83,7 +83,7 @@ def test_read_note_refuses_symlinks_hard_links_and_swapped_files(notes, tmp_path
     (corpus / "sub").rmdir()
     (corpus / "sub").symlink_to(tmp_path)
     (tmp_path / "b.markdown").write_text("outside through a folder link\n", encoding="utf-8")
-    with pytest.raises(BrainError, match="symlinks are not allowed|not a folder"):
+    with pytest.raises(BrainError, match="the folder sub is a symlink; symlinks are not allowed"):
         notefiles.read_note(notes, "sub/b.markdown")
     os.link(corpus / "keys.md", tmp_path / "keys-link.md")
     with pytest.raises(BrainError, match="hard links are not allowed"):
@@ -102,9 +102,9 @@ def test_read_note_refuses_symlinks_hard_links_and_swapped_files(notes, tmp_path
 
 def test_read_note_redacts_the_whole_note_before_cutting(notes):
     note = notefiles.read_note(notes, "keys.md")
-    assert FAKE_KEY not in note["text"] and "b3Blbn" not in note["text"] and note["redacted"] == 2
+    assert FAKE_KEY not in note["text"] and "b3Blbn" not in note["text"] and note["redacted"] == 4
     middle = notefiles.read_note(notes, "keys.md", line=3, end=3)
-    assert middle["text"] == "[redacted]" and middle["redacted"] == 0
+    assert middle["text"] == "[redacted]" and middle["redacted"] == 1
     long_line = "w" * (notefiles.MAX_RETURNED_CHARS - 6) + " " + FAKE_KEY
     (notes.corpus / "long.md").write_text(long_line + "\nnext\n", encoding="utf-8")
     store.index(notes)
@@ -168,11 +168,36 @@ def test_remember_cleans_redacts_and_validates(notes):
         notefiles.remember(no_markers, "x", decision=True)
 
 
+AWS_KEY = "AK" + "IA" + "Q" * 16
+OPENAI_KEY = "sk-" + "proj-" + "a1B2" * 6
+
+
+def test_remember_redacts_titles_and_refuses_key_shaped_tags(notes):
+    title = f"deploy {FAKE_KEY} {AWS_KEY} {OPENAI_KEY}"
+    saved = notefiles.remember(notes, f"rotate {OPENAI_KEY} today", title=title)
+    text = inbox_file(notes).read_text(encoding="utf-8")
+    for key in (FAKE_KEY, AWS_KEY, OPENAI_KEY):
+        assert key not in text
+    assert " deploy [redacted] [redacted] [redacted]\n" in text and saved["redacted"] == 4
+    before = inbox_file(notes).read_bytes()
+    for tag in (FAKE_KEY, AWS_KEY, OPENAI_KEY, f"build/{FAKE_KEY}"):
+        with pytest.raises(BrainError, match="tags must not be key-shaped"):
+            notefiles.remember(notes, "should not land", tags=["fine", tag])
+    assert inbox_file(notes).read_bytes() == before
+    assert notefiles.remember(notes, "a plain entry", tags=["risk-1026-notes", "x" + FAKE_KEY[:40]])["redacted"] == 0
+
+
+def test_remember_reports_a_day_file_that_is_a_folder(notes):
+    inbox_file(notes).mkdir(parents=True)
+    with pytest.raises(BrainError, match=r"\d{4}-\d{2}-\d{2}\.md is a folder, not a note file"):
+        notefiles.remember(notes, "should not land")
+
+
 def test_remember_refuses_linked_inbox_and_day_files(notes, tmp_path):
     outside = tmp_path / "elsewhere"
     outside.mkdir()
     (notes.corpus / "inbox").symlink_to(outside)
-    with pytest.raises(BrainError, match="symlinks are not allowed|not a folder"):
+    with pytest.raises(BrainError, match="the folder inbox is a symlink"):
         notefiles.remember(notes, "should not land")
     assert list(outside.iterdir()) == []
     (notes.corpus / "inbox").unlink()

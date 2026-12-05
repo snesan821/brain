@@ -84,6 +84,14 @@ def sync(settings, imports=True):
     return {"imports": {"configured": configured, "ran": 0}, "index": counts, "embed": embedded}
 
 
+MAX_ECHO = 200
+
+
+def clip(text, limit=MAX_ECHO):
+    """Shorten text that may echo a caller's value, so an error never repeats a huge argument."""
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
 def run_tool(settings, name, arguments):
     """Run one tool and return the same JSON object the matching CLI command prints with --json."""
     if name == "search":
@@ -126,17 +134,31 @@ class Brain:
 
     def call(self, name, arguments, validator):
         if name not in self.specs:
-            raise BrainError(f"unknown tool: {name}")
+            raise BrainError(f"unknown tool: {clip(name, 100)}")
         schema_ = self.specs[name][2]
         problem = next(iter(validator(schema_).iter_errors(arguments)), None)
         if problem is not None:
-            where = ".".join(str(part) for part in problem.absolute_path) or "arguments"
-            raise BrainError(f"invalid {where} for {name}: {problem.message}")
+            where = clip(".".join(str(part) for part in problem.absolute_path) or "arguments", 100)
+            raise BrainError(f"invalid {where} for {name}: {clip(problem.message)}")
         full = {key: spec["default"] for key, spec in schema_["properties"].items() if "default" in spec}
         full.update(arguments)
         self.ready.wait()
         command, payload = run_tool(self.settings, name, full)
         return {"schema_version": 1, "command": command, **payload}
+
+
+def answer(brain, name, arguments, validator):
+    """Run one tool call and return (text, structured payload or None, is_error). Never raises."""
+    try:
+        payload = brain.call(name, arguments, validator)
+        return json.dumps(payload, ensure_ascii=False, allow_nan=False), payload, False
+    except (BrainError, OSError, sqlite3.Error) as error:
+        return f"brain: {error}", None, True
+    except UnicodeError:
+        return "brain: text must be valid Unicode", None, True
+    except Exception as error:  # noqa: BLE001 - every failure must reach the client as a tool error
+        print(f"brain: internal error in {clip(str(name), 100)}: {type(error).__name__}", file=sys.stderr)
+        return f"brain: internal error ({type(error).__name__})", None, True
 
 
 def serve(settings):
@@ -171,12 +193,9 @@ def serve(settings):
         ])
 
     async def call_tool(ctx, params):
-        arguments = dict(params.arguments or {})
-        try:
-            payload = await anyio.to_thread.run_sync(brain.call, params.name, arguments, Draft202012Validator)
-        except (BrainError, OSError, sqlite3.Error) as error:
-            return result(f"brain: {error}", error=True)
-        return result(json.dumps(payload, ensure_ascii=False, allow_nan=False), payload)
+        text, payload, error = await anyio.to_thread.run_sync(
+            answer, brain, params.name, dict(params.arguments or {}), Draft202012Validator)
+        return result(text, payload, error)
 
     server = Server("brain", version=brain_version, title="brain",
                     description="Search local Markdown notes with file:line cites.",

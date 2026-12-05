@@ -162,6 +162,45 @@ def test_errors_come_back_as_is_error_with_the_cli_message(tmp_path, corpus):
     assert stale.content[0].text == "brain: settings changed; run brain index --rebuild"
 
 
+def test_errors_never_echo_a_huge_value(tmp_path, corpus):
+    async def main():
+        async with client(tmp_path, corpus) as session:
+            return [await session.call_tool("search", {"query": "q" * 50_000}),
+                    await session.call_tool("search", {"query": "kiln", "x" * 5_000: 1}),
+                    await session.call_tool("y" * 5_000, {})]
+
+    results = anyio.run(main)
+    for result in results:
+        assert result.is_error and result.structured_content is None and len(result.content[0].text) < 400
+    assert results[0].content[0].text.startswith("brain: invalid query for search: ")
+    assert results[0].content[0].text.endswith("\N{HORIZONTAL ELLIPSIS}")
+
+
+def test_any_failure_becomes_a_tool_error(monkeypatch, corpus, tmp_path):
+    from jsonschema import Draft202012Validator
+
+    from brain_cli import mcp_server
+    from brain_cli.settings import Settings
+
+    brain = mcp_server.Brain(Settings(corpus.resolve(), tmp_path / "x.sqlite3"))
+    brain.ready.set()
+
+    def explode(settings, name, arguments):
+        raise RuntimeError("internal detail that must not reach the client")
+
+    monkeypatch.setattr(mcp_server, "run_tool", explode)
+    assert mcp_server.answer(brain, "stats", {}, Draft202012Validator) == (
+        "brain: internal error (RuntimeError)", None, True)
+
+    def bad_text(settings, name, arguments):
+        chr(0xDC80).encode("utf-8")
+
+    monkeypatch.setattr(mcp_server, "run_tool", bad_text)
+    assert mcp_server.answer(brain, "stats", {}, Draft202012Validator) == (
+        "brain: text must be valid Unicode", None, True)
+    assert mcp_server.answer(brain, "nope", {}, Draft202012Validator) == ("brain: unknown tool: nope", None, True)
+
+
 def test_indexes_an_unindexed_folder_on_start(tmp_path, corpus):
     assert not (tmp_path / "data").exists()
 

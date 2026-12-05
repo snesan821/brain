@@ -290,6 +290,8 @@ pub enum Skip {
     Changed,
     /// The note could not be opened or read.
     Unreadable(io::Error),
+    /// The note has more than one hard link, so another name may point at it from outside.
+    HardLinked,
 }
 
 impl Skip {
@@ -302,6 +304,7 @@ impl Skip {
                 format!("skipping note that changed during indexing; run brain index again: {name}")
             }
             Self::Unreadable(error) => format!("skipping unreadable note {name}: {error}"),
+            Self::HardLinked => format!("skipping note with more than one hard link: {name}"),
         }
     }
 }
@@ -337,6 +340,9 @@ fn open_note(parent: &OwnedFd, entry: &str, initial: &Stat) -> Result<OwnedFd, S
         || Fingerprint::of(initial) != Fingerprint::of(&opened)
     {
         return Err(Skip::Changed);
+    }
+    if opened.st_nlink != 1 {
+        return Err(Skip::HardLinked);
     }
     Ok(file)
 }

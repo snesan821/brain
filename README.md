@@ -71,6 +71,8 @@ Claude Code:
 /plugin install brain --marketplace snesan821/brain
 ```
 
+That one-line install needs Claude Code 2.1.275 or later. On an older version, run `/plugin marketplace add snesan821/brain` and then `/plugin install brain@brain`.
+
 Codex:
 
 ```sh
@@ -89,7 +91,9 @@ brain setup codex --apply
 
 For the skill alone, without the server, run `npx skills add snesan821/brain`. It teaches an agent to search with `brain find --json` and cite what it finds.
 
-The server offers eight tools: `search`, `ask`, `why`, `recent`, `read_note`, `remember`, `sync`, and `stats`. Each returns the same JSON as the matching command. `read_note` opens the lines behind a cite, but only for notes in the index, and it refuses symlinks, paths outside the notes folder, and files that are not Markdown. Key-shaped strings such as API tokens come back as `[redacted]`. `remember` adds a dated entry to `inbox/YYYY-MM-DD.md` inside the notes folder and never changes text that is already there. Start the server with `brain mcp --read-only`, or set `read_only = true`, to leave out `remember` and `sync`.
+The server offers eight tools: `search`, `ask`, `why`, `recent`, `read_note`, `remember`, `sync`, and `stats`. Each returns the same JSON as the matching command. `read_note` opens the lines behind a cite, but only for notes in the index, and it refuses symlinks, paths outside the notes folder, and files that are not Markdown. `remember` adds a dated entry to `inbox/YYYY-MM-DD.md` inside the notes folder and never changes text that is already there.
+
+Key-shaped strings (API keys, access tokens, private key blocks) are replaced with `[redacted]` before a note is indexed, so search results, `read_note` and the index file show `[redacted]` instead. An index written by an earlier release is redacted as it is read, and the next `brain index` rebuilds it once. `remember` redacts keys in the text and the title and refuses a tag that looks like a key. Redaction matches common key formats only, so keep secrets out of your notes all the same. Start the server with `brain mcp --read-only`, or set `read_only = true`, to leave out `remember` and `sync`.
 
 On the 10,000-note benchmark corpus below (50,000 passages), 100 `search` calls through one running server took 2.72 ms at the median and 3.32 ms at p95, measured from the client side with the official MCP Python client. That is lower than the command line because the server stays loaded between calls. `python benchmarks/bench_mcp.py` reproduces it.
 
@@ -102,7 +106,7 @@ The `[parse]` table changes how notes are read: `exclude` skips paths such as `"
 
 Brain keeps one index per corpus in your user data folder, `${XDG_DATA_HOME:-~/.local/share}/brain/index-<hash of the corpus path>.sqlite3`. The folder is created with mode 0700 and each index file with mode 0600. Because the name comes from the corpus path, use the same corpus path each time. On macOS, both CLIs resolve the corpus to the spelling stored on disk, so `~/notes` and `~/Notes` share one index. Nothing is written inside your notes or your working directory. Set a specific index path with `--db FILE`, `BRAIN_DB`, or the `database` TOML key. Relative paths in a config file resolve beside that file. Flag and environment paths resolve from the working directory. The local database contains note text, so treat it like the original notes.
 
-`brain index` detects added, edited, and deleted Markdown files. Indexing requires a Unix platform with directory-relative, no-follow file opens. Corpus roots must resolve to valid UTF-8 paths. If an older Rust index has an ambiguous corpus path containing the replacement character U+FFFD, select a new database and reindex. Notes and folders it cannot index (non-UTF-8 names, unreadable files or folders, or changes while the run reads them) are skipped with a warning on stderr instead of stopping the run, and `--json` reports them as `skipped` and `skipped_folders`. A note that changes mid-run keeps its previous entry until the next run; a deleted note is removed. Run it when the corpus changes. `brain find` uses porter stemming and weighted BM25. `brain ask` returns evidence and highlights the newest dated match. `brain why` puts decisions first. `brain recent` lists dated passages, optionally filtered by a topic. See [AGENTS.md](AGENTS.md) for CLI flags, exit codes, and JSON fields.
+`brain index` detects added, edited, and deleted Markdown files. Indexing requires a Unix platform with directory-relative, no-follow file opens. Corpus roots must resolve to valid UTF-8 paths. If an older Rust index has an ambiguous corpus path containing the replacement character U+FFFD, select a new database and reindex. Notes and folders it cannot index (non-UTF-8 names, unreadable files or folders, notes with more than one hard link, or changes while the run reads them) are skipped with a warning on stderr instead of stopping the run, and `--json` reports them as `skipped` and `skipped_folders`. A note that changes mid-run keeps its previous entry until the next run; a deleted note is removed. Run it when the corpus changes. `brain find` uses porter stemming and weighted BM25. `brain ask` returns evidence and highlights the newest dated match. `brain why` puts decisions first. `brain recent` lists dated passages, optionally filtered by a topic. See [AGENTS.md](AGENTS.md) for CLI flags, exit codes, and JSON fields.
 
 ## Optional hybrid search
 

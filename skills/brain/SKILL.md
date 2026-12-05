@@ -41,7 +41,7 @@ A hit is a short passage. Before relying on it, open the note around the cite.
 - MCP: `read_note` with `file` set to the cite, for example `{"file": "projects/kiln.md:42", "max_lines": 40}`.
 - Command line: read the file at that line with your own file tools.
 
-`read_note` only opens notes that are in the index. It refuses paths with `..`, absolute paths, symlinks and files that are not Markdown, and it replaces key-shaped strings with `[redacted]`.
+`read_note` only opens notes that are in the index. It refuses paths with `..`, absolute paths, symlinks, hard-linked files and files that are not Markdown. Search results and `read_note` show key-shaped strings as `[redacted]`.
 
 ## 4. Answer with cites
 
@@ -55,7 +55,7 @@ Use `remember` (or `brain remember --json "text"`) when the user makes a decisio
 
 - One fact or decision per call. Set `decision: true` (or `--decision`) for decisions, so `why` finds them first.
 - Write full sentences with ISO dates (`2026-12-05`), not "today" or "next week".
-- Never store passwords, keys or tokens. Key-shaped strings are redacted anyway.
+- Never store passwords, keys or tokens. Key-shaped strings in the text and title are redacted, and a key-shaped tag is refused.
 - Entries are appended to `inbox/YYYY-MM-DD.md` inside the notes folder. Nothing earlier in the file is changed, and the new entry is searchable at once.
 - If `remember` is missing, the server runs read-only. Tell the user instead of writing files yourself.
 

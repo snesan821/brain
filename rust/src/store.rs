@@ -23,7 +23,12 @@ use crate::settings::{DEFAULT_FINGERPRINT, SETTINGS_CHANGED, Settings};
 use crate::{
     markdown,
     notes::{self, Fingerprint, Skip},
+    redact,
 };
+
+/// Stored in the index once its text is redacted; an index without it is rebuilt by the next index run.
+#[cfg(unix)]
+const REDACTION_VERSION: &str = "1";
 
 const SCHEMA: &str = "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -129,6 +134,10 @@ pub fn database<T>(
     let mut db = Connection::open_with_flags(&settings.database, flags)?;
     db.busy_timeout(Duration::from_secs(30))?;
     db.pragma_update(None, "foreign_keys", true)?;
+    if create {
+        // Deleted text is overwritten, so a removed or rebuilt note leaves nothing behind.
+        db.pragma_update(None, "secure_delete", true)?;
+    }
     let tx = db.transaction_with_behavior(if create {
         TransactionBehavior::Immediate
     } else {
@@ -224,6 +233,9 @@ fn add(
         "INSERT INTO search_text(rowid, body, heading, path) VALUES (?, ?, ?, ?)",
     )?;
     let mut link = db.prepare_cached("INSERT INTO links VALUES (?, ?, ?)")?;
+    // Keys never reach the index: every passage, heading, date and link comes from redacted text.
+    let redacted = redact::redact_text(text);
+    let text: &str = &redacted;
     let file_date = markdown::frontmatter_date(text, &settings.parse.frontmatter_date_keys)
         .or_else(|| markdown::date_in(filename));
     markdown::parse(
@@ -276,6 +288,8 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
     let root = notes::open_root(&settings.corpus)?;
     let open = if rebuild { Open::Rebuild } else { Open::Index };
     database(settings, open, |db| {
+        // An index written before redaction may hold keys: redo every note once, in this transaction.
+        let rebuild = rebuild || metadata(db, "redaction")?.as_deref() != Some(REDACTION_VERSION);
         if rebuild {
             db.execute_batch("DELETE FROM search_text; DELETE FROM notes;")?;
         }
@@ -284,6 +298,12 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
             db.execute(
                 "INSERT OR REPLACE INTO meta VALUES ('parse_fingerprint', ?)",
                 [&fingerprint],
+            )?;
+        }
+        if metadata(db, "redaction")?.as_deref() != Some(REDACTION_VERSION) {
+            db.execute(
+                "INSERT OR REPLACE INTO meta VALUES ('redaction', ?)",
+                [REDACTION_VERSION],
             )?;
         }
         let mut known = db
@@ -332,7 +352,7 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
                 counts.skipped += 1;
                 return Ok(());
             }
-            counts.skipped += usize::from(matches!(skip, Skip::Unreadable(_)));
+            counts.skipped += usize::from(matches!(skip, Skip::Unreadable(_) | Skip::HardLinked));
             if let Some(note) = old {
                 remove(db, note.id)?;
                 counts.removed += 1;

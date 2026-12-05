@@ -4,6 +4,7 @@ mod markdown;
 mod notes;
 mod printable;
 mod query_unicode;
+mod redact;
 mod search;
 mod settings;
 mod store;
