@@ -31,32 +31,58 @@ def blank(line):
     return not line.strip(" \t")
 
 
+def block_ends(lines):
+    """For each line, the index of the last line of a key block that starts there.
+
+    A complete block runs through its end line, as long as no blank line comes first, even past a
+    stray code fence. A block with no end line stops before the next blank line or code fence.
+    Built in one backward pass, so many block starts in one note never cost more than one scan.
+    """
+    size = len(lines)
+    blank_at = end_at = fence_at = size
+    ends = [0] * size
+    for index in range(size - 1, -1, -1):
+        line = lines[index]
+        if BLOCK_END.search(line):
+            ends[index] = index
+        elif end_at < blank_at:
+            ends[index] = end_at
+        else:
+            ends[index] = min(blank_at, fence_at) - 1
+        if blank(line):
+            blank_at = index
+        if BLOCK_END.search(line):
+            end_at = index
+        if FENCE.match(line):
+            fence_at = index
+    return ends
+
+
 def redact_lines(lines):
     """Return (lines, counts): each line with keys replaced, and how many replacements each line got.
 
-    A private key block is replaced line by line from its first line through its end line, or,
-    when the end line is missing, up to the next blank line or code fence, which stays as it is.
+    A private key block is replaced line by line from its first line through its end line. When
+    the end line is missing, it stops at the next blank line or code fence, which stays as it is.
     Each replaced block line counts as one replacement.
     """
+    lines = list(lines)
     output, counts = [], []
-    inside = False
-    for line in lines:
-        if inside:
-            if blank(line) or FENCE.match(line):
-                inside = False
-            else:
-                output.append(REDACTED)
-                counts.append(1)
-                inside = not BLOCK_END.search(line)
-                continue
+    ends = None
+    index = 0
+    while index < len(lines):
+        line = lines[index]
         if BLOCK_START.search(line):
-            output.append(REDACTED)
-            counts.append(1)
-            inside = not BLOCK_END.search(line)
+            if ends is None:
+                ends = block_ends(lines)
+            last = max(ends[index], index)
+            output.extend([REDACTED] * (last - index + 1))
+            counts.extend([1] * (last - index + 1))
+            index = last + 1
             continue
         replaced, count = TOKENS.subn(REDACTED, line)
         output.append(replaced)
         counts.append(count)
+        index += 1
     return output, counts
 
 

@@ -26,11 +26,16 @@ use crate::{
     redact,
 };
 
-/// Stored in the index once its text is redacted; an index without it is rebuilt by the next index run.
+/// Stored in the index once its text is redacted and the file compacted; an index without it, or
+/// with COMPACTING, is rebuilt by the next index run.
 #[cfg(unix)]
 const REDACTION_VERSION: &str = "1";
-/// Any tool that inserts a passage clears the mark. This release sets it again at the end of each
-/// index run, so only a write by an older tool, which never sets it, leaves the index unmarked.
+/// Set by a rebuild that still has to compact the file; compact() replaces it once VACUUM is done.
+#[cfg(unix)]
+const COMPACTING: &str = "pending";
+/// Any tool that inserts a passage clears the mark. This release drops the trigger for its own
+/// inserts and creates it again before it commits, so the trigger only ever fires for an older
+/// tool, which never sets the mark.
 #[cfg(unix)]
 const UNREDACTED_WRITES: &str = concat!(
     "CREATE TRIGGER IF NOT EXISTS unredacted_write AFTER INSERT ON chunks",
@@ -296,7 +301,7 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
     let root = notes::open_root(&settings.corpus)?;
     let open = if rebuild { Open::Rebuild } else { Open::Index };
     let (counts, compacting) = database(settings, open, |db| {
-        db.execute_batch(UNREDACTED_WRITES)?;
+        let mut unguarded = false;
         // An index written before redaction, or written since by an older tool, may hold keys:
         // redo every note once, in this transaction.
         let rebuild = rebuild || metadata(db, "redaction")?.as_deref() != Some(REDACTION_VERSION);
@@ -356,6 +361,11 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
                     } else {
                         counts.added += 1;
                     }
+                    if !unguarded {
+                        // The trigger costs time on every insert; it is back before commit.
+                        db.execute_batch("DROP TRIGGER IF EXISTS unredacted_write")?;
+                        unguarded = true;
+                    }
                     add(db, name, initial, &bytes, entry, settings)?;
                     return Ok(());
                 }
@@ -382,12 +392,19 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
         for note in known.into_values() {
             remove(db, note.id)?;
         }
-        if metadata(db, "redaction")?.as_deref() != Some(REDACTION_VERSION) {
+        // Until VACUUM succeeds, the index stays marked for another rebuild.
+        let mark = if compacting {
+            COMPACTING
+        } else {
+            REDACTION_VERSION
+        };
+        if metadata(db, "redaction")?.as_deref() != Some(mark) {
             db.execute(
                 "INSERT OR REPLACE INTO meta VALUES ('redaction', ?)",
-                [REDACTION_VERSION],
+                [mark],
             )?;
         }
+        db.execute_batch(UNREDACTED_WRITES)?;
         if rebuild
             || counts.added + counts.updated + counts.removed != 0
             || metadata(db, "indexed_at")?.is_none()
@@ -415,10 +432,17 @@ fn compact(settings: &Settings) -> Result<()> {
     db.busy_timeout(Duration::from_secs(30))?;
     db.pragma_update(None, "secure_delete", true)?;
     if let Err(error) = db.execute_batch("VACUUM") {
-        // Leave the index unmarked, so the next index run redoes the rebuild and tries again.
-        db.execute("DELETE FROM meta WHERE key = 'redaction'", [])?;
-        return Err(error.into());
+        // The mark still says COMPACTING, so the next index run redoes the rebuild and tries again.
+        bail!(
+            "could not compact the index ({error}); run brain index again to finish removing old text"
+        );
     }
+    // Only now is the old text gone. If an older tool wrote in the meantime, its trigger removed
+    // the mark, and this leaves the index unmarked.
+    db.execute(
+        "UPDATE meta SET value = ? WHERE key = 'redaction' AND value = ?",
+        [REDACTION_VERSION, COMPACTING],
+    )?;
     Ok(())
 }
 

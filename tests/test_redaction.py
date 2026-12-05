@@ -5,13 +5,15 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
 
 import pytest
 
 from brain_cli import commands, store
 from brain_cli.redact import key_shaped, redact_lines, redact_text
-from brain_cli.settings import Settings
+from brain_cli.settings import BrainError, Settings
 
 # Fake keys are assembled at run time so the source holds no key-shaped text.
 KEYS = ("gh" + "p_" + "Q7" * 18, "AK" + "IA" + "Q" * 16, "sk-" + "proj-" + "a1B2" * 6, "xo" + "xb-" + "1234567890ab")
@@ -148,6 +150,53 @@ def test_a_write_by_an_older_tool_after_the_upgrade_is_redone(vault):
     assert store.index(vault)["unchanged"] == 1
 
 
+HOLD_READ_LOCK = (
+    "import sqlite3, sys, time\n"
+    "connection = sqlite3.connect(sys.argv[1], isolation_level=None)\n"
+    "connection.execute('BEGIN')\n"
+    "connection.execute('SELECT count(*) FROM meta').fetchone()\n"
+    "print('held', flush=True)\n"
+    "time.sleep(120)\n"
+)
+
+
+def test_a_compaction_blocked_by_a_reader_is_redone(vault, monkeypatch):
+    keys = [old_key(number) for number in range(200)]
+    old_write(vault.database, keys, upgrade_marks=True, delete_every=1)
+    monkeypatch.setattr(store, "BUSY_SECONDS", 0.2)
+    compact, readers = store.compact, []
+
+    def blocked(settings):
+        reader = subprocess.Popen([sys.executable, "-c", HOLD_READ_LOCK, str(settings.database)],
+                                  stdout=subprocess.PIPE, text=True)
+        readers.append(reader)
+        assert reader.stdout.readline() == "held\n"
+        compact(settings)
+
+    monkeypatch.setattr(store, "compact", blocked)
+    try:
+        with pytest.raises(BrainError, match=r"could not compact the index \(database is locked\)"):
+            store.index(vault)
+    finally:
+        for reader in readers:
+            reader.kill()
+            reader.wait()
+    with closing(sqlite3.connect(vault.database)) as connection:
+        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("pending",)
+    monkeypatch.setattr(store, "compact", compact)
+    assert store.index(vault)["added"] == 1 and traces(vault.database, keys) == 0
+    with closing(sqlite3.connect(vault.database)) as connection:
+        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("1",)
+
+
+def test_index_runs_leave_the_trigger_in_place(vault):
+    (vault.corpus / "new.md").write_text("Another kiln note.\n", encoding="utf-8")
+    store.index(vault)
+    with closing(sqlite3.connect(vault.database)) as connection:
+        assert connection.execute("SELECT name FROM sqlite_schema WHERE type = 'trigger'").fetchall() == [
+            ("unredacted_write",)]
+
+
 def test_this_release_keeps_its_own_mark(vault):
     (vault.corpus / "new.md").write_text("A new kiln note.\n", encoding="utf-8")
     counts = store.index(vault)
@@ -165,4 +214,9 @@ def test_block_lines_each_count_and_blank_means_spaces_or_tabs():
     lines, counts = redact_lines(["```", BEGIN, "AAAA", "```", "after", "~~~", BEGIN, "BBBB", "   ~~~", "out"])
     assert lines == ["```", "[redacted]", "[redacted]", "```", "after", "~~~", "[redacted]", "[redacted]", "   ~~~", "out"]
     assert counts == [0, 1, 1, 0, 0, 0, 1, 1, 0, 0]
+    # A complete block stays redacted through its end line, past a stray fence line.
+    lines, counts = redact_lines(["```", BEGIN, "AAAA", "```", "BBBB", END, "```", "after"])
+    assert lines == ["```", *["[redacted]"] * 5, "```", "after"] and counts == [0, 1, 1, 1, 1, 1, 0, 0]
+    lines, _ = redact_lines([BEGIN, "AAAA", "~~~", "BBBB", END, "", BEGIN, "CCCC", "~~~", "", "x", END])
+    assert lines == [*["[redacted]"] * 5, "", "[redacted]", "[redacted]", "~~~", "", "x", END]
     assert key_shaped(KEYS[1]) and key_shaped(f"tag/{KEYS[0]}") and not key_shaped("build/roof")

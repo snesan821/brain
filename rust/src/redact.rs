@@ -70,29 +70,54 @@ fn blank(line: &str) -> bool {
     line.trim_matches([' ', '\t']).is_empty()
 }
 
-/// Each line with keys replaced, and how many replacements each line got. A private key
-/// block is replaced line by line from its first line through its end line, or, when the end
-/// line is missing, up to the next blank line or code fence, which stays as it is. Each block
-/// line counts once.
-pub fn redact_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<(Cow<'a, str>, usize)> {
-    let mut output = Vec::new();
-    let mut inside = false;
-    for line in lines {
-        if inside {
-            if blank(line) || FENCE.is_match(line) {
-                inside = false;
-            } else {
-                output.push((Cow::Borrowed(REDACTED), 1));
-                inside = !BLOCK_END.is_match(line);
-                continue;
-            }
+/// For each line, the index of the last line of a key block that starts there. A complete block
+/// runs through its end line, as long as no blank line comes first, even past a stray code fence.
+/// A block with no end line stops before the next blank line or code fence. Built in one backward
+/// pass, so many block starts in one note never cost more than one scan.
+fn block_ends(lines: &[&str]) -> Vec<usize> {
+    let size = lines.len();
+    let (mut blank_at, mut end_at, mut fence_at) = (size, size, size);
+    let mut ends = vec![0; size];
+    for (index, line) in lines.iter().enumerate().rev() {
+        let is_end = BLOCK_END.is_match(line);
+        ends[index] = if is_end {
+            index
+        } else if end_at < blank_at {
+            end_at
+        } else {
+            blank_at.min(fence_at) - 1
+        };
+        if blank(line) {
+            blank_at = index;
         }
+        if is_end {
+            end_at = index;
+        }
+        if FENCE.is_match(line) {
+            fence_at = index;
+        }
+    }
+    ends
+}
+
+/// Each line with keys replaced, and how many replacements each line got. A private key block is
+/// replaced line by line from its first line through its end line. When the end line is missing,
+/// it stops at the next blank line or code fence, which stays as it is. Each block line counts once.
+pub fn redact_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<(Cow<'a, str>, usize)> {
+    let lines: Vec<&str> = lines.into_iter().collect();
+    let mut output = Vec::with_capacity(lines.len());
+    let mut ends = None;
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index];
         if BLOCK_START.is_match(line) {
-            output.push((Cow::Borrowed(REDACTED), 1));
-            inside = !BLOCK_END.is_match(line);
+            let last = ends.get_or_insert_with(|| block_ends(&lines))[index].max(index);
+            output.extend((index..=last).map(|_| (Cow::Borrowed(REDACTED), 1)));
+            index = last + 1;
             continue;
         }
         output.push(tokens(line));
+        index += 1;
     }
     output
 }
@@ -128,13 +153,20 @@ mod tests {
         let end = concat!("-----", "END", " OPENSSH PRIVATE KEY-----");
         let lines = redact_lines([
             begin, "AAAA", end, "after", begin, "BBBB", " ", "free", "```", begin, "CCCC", "  ```",
-            "out",
+            "out", "", begin, "DDDD", "```", "EEEE", end, "tail",
         ]);
         let counts: Vec<_> = lines.iter().map(|(_, count)| *count).collect();
-        assert_eq!(counts, [1, 1, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0]);
+        assert_eq!(
+            counts,
+            [1, 1, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 0]
+        );
         assert_eq!(lines[3].0, "after");
         assert_eq!(lines[7].0, "free");
         assert_eq!(lines[11].0, "  ```");
         assert_eq!(lines[12].0, "out");
+        // A complete block stays redacted past a stray fence line.
+        assert_eq!(lines[16].0, "[redacted]");
+        assert_eq!(lines[17].0, "[redacted]");
+        assert_eq!(lines[19].0, "tail");
     }
 }

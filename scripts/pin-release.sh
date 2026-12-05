@@ -7,6 +7,7 @@
 # runs this script with the code commit's SHA. uvx starts the server from its cache only when the
 # source is a full commit SHA; a branch or tag makes it reach GitHub on every start.
 # BRAIN_PIN_SKIP_VERIFY=1 skips the check that the SHA is a commit in this repository.
+# All three files change, or none do.
 set -eu
 
 sha=${1:-}
@@ -28,7 +29,6 @@ fi
 
 repository='git\+https://github\.com/snesan821/brain'
 release='^RELEASE = "[^"]*"$'
-# Check every file before changing any, so a missing pin leaves all of them as they were.
 for name in .claude-plugin/plugin.json mcp.json src/brain_cli/agents.py; do
   case $name in
     *.json) pattern=$repository ;;
@@ -40,20 +40,25 @@ for name in .claude-plugin/plugin.json mcp.json src/brain_cli/agents.py; do
   fi
 done
 
-# Rewrite through a temporary file, then copy back so the file keeps its mode. The trap removes
-# the temporary file when sed or the copy fails.
-temporary=
-trap 'rm -f -- "$temporary"' EXIT
+# Write every new file beside its original first. The trap removes them if anything fails or a
+# signal arrives before the last one is written.
+plugin= servers= agents=
+trap 'rm -f -- "$plugin" "$servers" "$agents"' EXIT
 trap 'exit 1' HUP INT TERM
-rewrite() {
-  temporary=$(mktemp "$root/$1.XXXXXX")
-  sed -E "$2" "$root/$1" > "$temporary"
-  cat "$temporary" > "$root/$1"
-  rm -f -- "$temporary"
-  temporary=
+plugin=$(mktemp "$root/.claude-plugin/plugin.json.XXXXXX")
+servers=$(mktemp "$root/mcp.json.XXXXXX")
+agents=$(mktemp "$root/src/brain_cli/agents.py.XXXXXX")
+stage() {
+  cp -p -- "$root/$1" "$2"
+  sed -E "$3" "$root/$1" > "$2"
 }
+stage .claude-plugin/plugin.json "$plugin" 's#('"$repository"')(@[^"]*)?"#\1@'"$sha"'"#g'
+stage mcp.json "$servers" 's#('"$repository"')(@[^"]*)?"#\1@'"$sha"'"#g'
+stage src/brain_cli/agents.py "$agents" 's#^RELEASE = "[^"]*"$#RELEASE = "'"$sha"'"#'
 
-rewrite .claude-plugin/plugin.json 's#('"$repository"')(@[^"]*)?"#\1@'"$sha"'"#g'
-rewrite mcp.json 's#('"$repository"')(@[^"]*)?"#\1@'"$sha"'"#g'
-rewrite src/brain_cli/agents.py 's#^RELEASE = "[^"]*"$#RELEASE = "'"$sha"'"#'
+# All three are ready: ignore signals while the renames put them in place.
+trap '' HUP INT TERM
+mv -f -- "$plugin" "$root/.claude-plugin/plugin.json"
+mv -f -- "$servers" "$root/mcp.json"
+mv -f -- "$agents" "$root/src/brain_cli/agents.py"
 echo "pinned to $sha"

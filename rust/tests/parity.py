@@ -1109,6 +1109,99 @@ def upgrade_scrub(harness):
     print(f"upgrade_scrub: {len(keys)} live and {len(deleted)} deleted keys, 0 left after index and --rebuild in both CLIs")
 
 
+def compaction_target(harness, language, name):
+    """An old index big enough that VACUUM takes a moment, with key text in freed pages and FTS data."""
+    corpus = harness.workspace / f"notes-{name}"
+    generate_notes(corpus, 2000)
+    db = harness.workspace / f"{name}.sqlite3"
+    harness.payload(language, "--corpus", corpus, "--db", db, "index")
+    keys = [old_key(number) for number in range(3000)]
+    old_write(db, keys, upgrade_marks=True, delete_every=1)
+    old_write(db, keys[:300])
+    return corpus, db, keys
+
+
+def during_vacuum(harness, language, corpus, db, action):
+    """Index, run action once the CLI holds VACUUM's temporary file, and return the finished process."""
+    scratch = harness.workspace / f"{db.stem}-tmp"
+    scratch.mkdir(exist_ok=True)
+    process = subprocess.Popen([*harness.commands[language], "--json", "--corpus", str(corpus), "--db", str(db), "index"],
+                               env={**harness.env, "SQLITE_TMPDIR": str(scratch)}, cwd=harness.workspace,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    fds, acted = Path(f"/proc/{process.pid}/fd"), False
+    while not acted and process.poll() is None:
+        try:
+            acted = any(os.readlink(fd).startswith(str(scratch)) for fd in fds.iterdir())
+        except OSError:  # an fd closed while it was listed
+            continue
+        if acted:
+            action(process)
+    stdout, stderr = process.communicate(timeout=120)
+    return acted, process.returncode, stderr
+
+
+def interrupted_compaction(harness):
+    """A VACUUM that is killed or blocked by a reader leaves the index marked for another rebuild."""
+    if not Path("/proc/self/fd").is_dir():
+        print("interrupted_compaction: skipped (needs /proc)")
+        return
+
+    def kill(process):
+        process.kill()
+
+    def hold(db):
+        reader = sqlite3.connect(db, timeout=0, isolation_level=None)
+
+        def action(process):
+            while process.poll() is None:
+                try:
+                    reader.execute("BEGIN")
+                    reader.execute("SELECT count(*) FROM meta").fetchone()
+                    return
+                except sqlite3.OperationalError:
+                    if reader.in_transaction:
+                        reader.execute("ROLLBACK")
+        return reader, action
+
+    def attempt(language, mode):
+        for tries in range(5):
+            corpus, db, keys = compaction_target(harness, language, f"{language}-{mode}-{tries}")
+            reader = None
+            if mode == "kill":
+                acted, code, stderr = during_vacuum(harness, language, corpus, db, kill)
+            else:
+                reader, action = hold(db)
+                acted, code, stderr = during_vacuum(harness, language, corpus, db, action)
+                reader.close()
+            if acted:
+                break
+        assert acted, (language, mode, "VACUUM finished before the test could interrupt it")
+        if mode == "kill":
+            assert code == -9, (language, code)
+        else:
+            assert code == 1 and (b"could not compact the index" in stderr or b"database is locked" in stderr), stderr
+        with sqlite3.connect(db) as connection:
+            assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("pending",)
+        redone = harness.payload(language, "--corpus", corpus, "--db", db, "index")
+        assert (redone["added"], redone["notes"]) == (2000, 2000), redone
+        assert key_traces(db, keys) == 0, (language, mode)
+        with sqlite3.connect(db) as connection:
+            assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("1",)
+        return f"{language} {mode}: redone, 0 keys"
+
+    results = [attempt(language, "kill") for language in ("Rust", "Python")]
+    # A held reader makes VACUUM wait out its 30 s busy timeout, so both CLIs wait at once.
+    outcomes = {}
+    threads = [threading.Thread(target=lambda language=language: outcomes.update({language: attempt(language, "lock")}))
+               for language in ("Rust", "Python")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert set(outcomes) == {"Rust", "Python"}, outcomes
+    print("interrupted_compaction: " + "; ".join([*results, *outcomes.values()]))
+
+
 REGRESSIONS = {
     "database_path": database_path_regression,
     "corpus_identity": corpus_identity_regression,
@@ -1132,6 +1225,7 @@ REGRESSIONS = {
     "hard_links": hard_links,
     "empty_arguments": empty_arguments,
     "upgrade_scrub": upgrade_scrub,
+    "interrupted_compaction": interrupted_compaction,
 }
 
 

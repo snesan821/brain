@@ -66,7 +66,7 @@ def database(settings, *, write=False, create=False, check_parse=True):
         if settings.private:
             path.chmod(0o600)
     location = path if create else f"{path.as_uri()}?mode={'rw' if write else 'ro'}"
-    with closing(sqlite3.connect(location, uri=not create, timeout=30, isolation_level=None)) as db:
+    with closing(sqlite3.connect(location, uri=not create, timeout=BUSY_SECONDS, isolation_level=None)) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
         if write:  # zero freed pages and deleted rows; index() also clears FTS5 term data on a rebuild
@@ -290,10 +290,15 @@ class Changed(Exception):
     """A listed note changed after it was listed; nothing read from it is used."""
 
 
-# Stored in the index once its text is redacted; an index without it is rebuilt by the next index run.
+# Stored in the index once its text is redacted and the file compacted; an index without it, or
+# with COMPACTING, is rebuilt by the next index run.
 REDACTION_VERSION = "1"
-# Any tool that inserts a passage clears the mark. This release sets it again at the end of each
-# index run, so only a write by an older tool, which never sets it, leaves the index unmarked.
+# Set by a rebuild that still has to compact the file; compact() replaces it once VACUUM is done.
+COMPACTING = "pending"
+BUSY_SECONDS = 30
+# Any tool that inserts a passage clears the mark. This release drops the trigger for its own
+# inserts and creates it again before it commits, so the trigger only ever fires for an older tool,
+# which never sets the mark.
 UNREDACTED_WRITES = (
     "CREATE TRIGGER IF NOT EXISTS unredacted_write AFTER INSERT ON chunks"
     " WHEN EXISTS (SELECT 1 FROM meta WHERE key = 'redaction')"
@@ -376,7 +381,7 @@ def index(settings, rebuild=False):
     with (open_root(settings.corpus, flags) as root,
           database(settings, write=True, create=True, check_parse=not rebuild) as db,
           closing(markdown_files(root, flags, skips)) as files):
-        db.execute(UNREDACTED_WRITES)
+        unguarded = False
         # An index written before redaction, or written since by an older tool, may hold keys:
         # redo every note once, in this transaction.
         rebuild = rebuild or metadata(db, "redaction") != REDACTION_VERSION
@@ -419,6 +424,9 @@ def index(settings, rebuild=False):
             else:
                 if old is not None:
                     remove_note(db, old["id"])
+                if not unguarded:  # the trigger costs time on every insert; it is back before commit
+                    db.execute("DROP TRIGGER IF EXISTS unredacted_write")
+                    unguarded = True
                 add_note(db, name, relative, attrs, lines, parse)
                 counts["added" if old is None else "updated"] += 1
                 continue
@@ -432,8 +440,11 @@ def index(settings, rebuild=False):
                 counts["removed"] += 1
         counts["skipped"] += skips.notes
         counts["skipped_folders"] = skips.folders
-        if metadata(db, "redaction") != REDACTION_VERSION:
-            db.execute("INSERT OR REPLACE INTO meta VALUES ('redaction', ?)", (REDACTION_VERSION,))
+        # Until VACUUM succeeds, the index stays marked for another rebuild.
+        mark = COMPACTING if compacting else REDACTION_VERSION
+        if metadata(db, "redaction") != mark:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('redaction', ?)", (mark,))
+        db.execute(UNREDACTED_WRITES)
         if rebuild or counts["added"] or counts["updated"] or counts["removed"] or not metadata(db, "indexed_at"):
             db.execute("INSERT OR REPLACE INTO meta VALUES ('indexed_at', ?)",
                        (datetime.now(timezone.utc).isoformat(),))
@@ -446,14 +457,17 @@ def index(settings, rebuild=False):
 
 def compact(settings):
     """Rewrite the index file with VACUUM, so no freed page or leftover fragment keeps old text."""
-    with closing(sqlite3.connect(settings.database, timeout=30, isolation_level=None)) as db:
+    with closing(sqlite3.connect(settings.database, timeout=BUSY_SECONDS, isolation_level=None)) as db:
         db.execute("PRAGMA secure_delete = ON")
         try:
             db.execute("VACUUM")
-        except sqlite3.Error:
-            # Leave the index unmarked, so the next index run redoes the rebuild and tries again.
-            db.execute("DELETE FROM meta WHERE key = 'redaction'")
-            raise
+        except sqlite3.Error as error:
+            # The mark still says COMPACTING, so the next index run redoes the rebuild and tries again.
+            raise BrainError(f"could not compact the index ({error}); run brain index again to finish "
+                             "removing old text") from None
+        # Only now is the old text gone. If an older tool wrote in the meantime, its trigger removed
+        # the mark, and this leaves the index unmarked.
+        db.execute("UPDATE meta SET value = ? WHERE key = 'redaction' AND value = ?", (REDACTION_VERSION, COMPACTING))
 
 
 def metadata(db, key):

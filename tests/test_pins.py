@@ -84,8 +84,8 @@ def copy(tmp_path):
     return tmp_path
 
 
-def pin(copy, sha, verify=False, path="/usr/bin:/bin"):
-    env = {"PATH": path, **({} if verify else {"BRAIN_PIN_SKIP_VERIFY": "1"})}
+def pin(copy, sha, verify=False, path="/usr/bin:/bin", **extra):
+    env = {"PATH": path, **extra, **({} if verify else {"BRAIN_PIN_SKIP_VERIFY": "1"})}
     return subprocess.run(["sh", str(copy / "scripts" / "pin-release.sh"), sha], env=env,
                           capture_output=True, text=True, timeout=30)
 
@@ -149,3 +149,27 @@ def test_pin_release_changes_nothing_when_a_pin_is_missing(copy):
     result = pin(copy, "1" * 40)
     assert result.returncode == 1 and "found no pin to rewrite in src/brain_cli/agents.py" in result.stderr
     assert {name: (copy / name).read_bytes() for name in PINNED} == before and leftovers(copy) == []
+
+
+@pytest.mark.parametrize("target", ["mcp.json", "agents.py"])
+@pytest.mark.parametrize("mode", ["fail", "term"])
+def test_pin_release_is_all_or_nothing(copy, tmp_path, target, mode):
+    """sed failing on the 2nd or 3rd file, or SIGTERM while it runs, leaves every file as it was."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "sed").write_text(
+        "#!/bin/sh\nfor last; do :; done\n"
+        'case $last in *"$FAIL_ON") if [ "$MODE" = term ]; then kill -TERM $PPID; else exit 4; fi ;; esac\n'
+        f'exec {shutil.which("sed")} "$@"\n', encoding="utf-8")
+    (tools / "sed").chmod(0o755)
+    before = {name: (copy / name).read_bytes() for name in PINNED}
+    result = pin(copy, "1" * 40, path=f"{tools}:/usr/bin:/bin", FAIL_ON=target, MODE=mode)
+    assert result.returncode != 0 and "pinned to" not in result.stdout
+    assert {name: (copy / name).read_bytes() for name in PINNED} == before
+    assert leftovers(copy) == []
+
+
+def test_pin_release_keeps_each_file_mode(copy):
+    modes = {name: (copy / name).stat().st_mode for name in PINNED}
+    assert pin(copy, "1" * 40).returncode == 0
+    assert {name: (copy / name).stat().st_mode for name in PINNED} == modes and leftovers(copy) == []
