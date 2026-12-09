@@ -13,6 +13,11 @@ queries to select a candidate. Freeze the source before running the
 2. Keep the first-document and next-block checks from variant 1. Replace
    exponential bracketing inside a postings block with binary search over
    the remainder of the block, only after the four-document check fails.
+3. Start with variant 2. For an exclusive run, find the fence once per
+   postings block with binary search when it lies inside the block. Scan the
+   bounded range of scores in order and load a document ID only when its
+   score can enter the collector. Stop in the same position if an offer
+   raises the cutoff past the block bound.
 
 Both variants use the existing 128-posting blocks, bounds, cursor order,
 floating-point contributions, and collector. Prefer the lowest calibration
