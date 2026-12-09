@@ -1,0 +1,105 @@
+dataset,split,engine,version,transport,cpus,k,clients,run,queries,seconds,p50_ms,p95_ms,p99_ms,qps,build_seconds,index_bytes,ndcg10,recall100,exact_vs_brain,overlap_vs_brain,load1_before,load5_before,load15_before,cpu_c_before,load1_after,load5_after,load15_after,cpu_c_after
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",,,build-1,512,,,,,,2.3907957590417936,33941907,,,,,1.5341796875,3.4892578125,3.53955078125,93.0,1.57177734375,3.46435546875,3.53125,62.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",,,build-median,512,,,,,,2.3907957590417936,33941907,,,,,,,,,,,,
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",10,1,1,512,0.491132132,0.697445,2.431707,4.010002,1042.4893152786021,,,,,,,1.57,3.46,3.53,62.0,1.57,3.46,3.53,97.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",10,1,2,512,0.510625948,0.731533,2.4573289999999997,4.179456,1002.6909169136072,,,,,,,1.57,3.46,3.53,97.0,1.57,3.46,3.53,97.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",10,1,3,512,0.500144294,0.709226,2.3976,4.098542999999999,1023.7045711452223,,,,,,,1.57,3.46,3.53,97.0,1.57,3.46,3.53,99.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",10,1,median,512,0.500144294,0.709226,2.431707,4.098542999999999,1023.7045711452223,,,0.8207120099002774,,,,,,,,,,,
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",10,8,1,512,0.213333623,,,,2399.9967412544247,,,,,,,1.57,3.46,3.53,99.0,1.57,3.46,3.53,99.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",10,8,2,512,0.20827191,,,,2458.324792815315,,,,,,,1.57,3.46,3.53,99.0,1.57,3.46,3.53,99.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",10,8,3,512,0.207048742,,,,2472.847673713468,,,,,,,1.57,3.46,3.53,99.0,1.57,3.46,3.53,99.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",10,8,median,512,0.20827191,,,,2458.324792815315,,,0.8207120099002774,,,,,,,,,,,
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",10,16,1,512,0.215019871,,,,2381.1752728658275,,,,,,,1.57,3.46,3.53,99.0,1.57,3.46,3.53,99.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",10,16,2,512,0.21331948,,,,2400.1558601211664,,,,,,,1.57,3.46,3.53,99.0,1.57,3.46,3.53,99.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",10,16,3,512,0.214965686,,,,2381.77548020385,,,,,,,1.57,3.46,3.53,99.0,1.57,3.46,3.53,99.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",10,16,median,512,0.214965686,,,,2381.77548020385,,,0.8207120099002774,,,,,,,,,,,
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",100,1,1,512,1.050656707,1.737082,4.023936,6.045076,487.31426410624914,,,,,,,1.85,3.49,3.54,99.0,1.85,3.49,3.54,100.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",100,1,2,512,1.026065587,1.667927,3.96934,5.9312439999999995,498.993442999078,,,,,,,1.85,3.49,3.54,100.0,1.85,3.49,3.54,97.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",100,1,3,512,1.024749142,1.681362,3.988612,5.801194,499.63447541974136,,,,,,,1.85,3.49,3.54,97.0,1.85,3.49,3.54,99.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",100,1,median,512,1.026065587,1.681362,3.988612,5.9312439999999995,498.993442999078,,,0.8207120099002774,0.9758240327380953,,,,,,,,,,
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",100,8,1,512,0.444816892,,,,1151.0354242572243,,,,,,,1.85,3.49,3.54,99.0,1.85,3.49,3.54,99.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",100,8,2,512,0.430407395,,,,1189.5706392312334,,,,,,,1.85,3.49,3.54,99.0,1.85,3.49,3.54,99.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",100,8,3,512,0.445022505,,,,1150.5036132947928,,,,,,,1.85,3.49,3.54,99.0,2.34,3.57,3.56,97.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",100,8,median,512,0.444816892,,,,1151.0354242572243,,,0.8207120099002774,0.9758240327380953,,,,,,,,,,
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",100,16,1,512,0.44112518,,,,1160.6682710789712,,,,,,,2.34,3.57,3.56,97.0,2.34,3.57,3.56,97.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",100,16,2,512,0.440082491,,,,1163.418246512334,,,,,,,2.34,3.57,3.56,97.0,2.34,3.57,3.56,97.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",100,16,3,512,0.440539448,,,,1162.211471241504,,,,,,,2.34,3.57,3.56,97.0,2.34,3.57,3.56,97.0
+BEIR Quora,calibration,baseline,341c850,in-process,"3,4,11,12",100,16,median,512,0.440539448,,,,1162.211471241504,,,0.8207120099002774,0.9758240327380953,,,,,,,,,,
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",,,build-1,512,,,,,,2.5714503659983166,33941907,,,,,3.5830078125,3.22802734375,3.41162109375,95.0,3.5830078125,3.22802734375,3.41162109375,72.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",,,build-median,512,,,,,,2.5714503659983166,33941907,,,,,,,,,,,,
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",10,1,1,512,0.529594527,0.7505809999999999,2.547171,4.424412,966.7773624858477,,,,,,,3.54,3.22,3.41,72.0,3.54,3.22,3.41,100.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",10,1,2,512,0.52305841,0.744043,2.563396,4.425275999999999,978.8581737936305,,,,,,,3.54,3.22,3.41,100.0,3.54,3.22,3.41,100.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",10,1,3,512,0.564292032,0.820199,2.843212,5.094449,907.3316137130925,,,,,,,3.54,3.22,3.41,100.0,3.54,3.22,3.41,99.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",10,1,median,512,0.529594527,0.7505809999999999,2.563396,4.425275999999999,966.7773624858477,,,0.8207120099002774,,,,,,,,,,,
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",10,8,1,512,0.221546464,,,,2311.0276316574386,,,,,,,3.54,3.22,3.41,99.0,3.54,3.22,3.41,99.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",10,8,2,512,0.228275226,,,,2242.9065517604613,,,,,,,3.54,3.22,3.41,99.0,3.54,3.22,3.41,99.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",10,8,3,512,0.224542043,,,,2280.196586614294,,,,,,,3.54,3.22,3.41,99.0,3.54,3.22,3.41,99.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",10,8,median,512,0.224542043,,,,2280.196586614294,,,0.8207120099002774,,,,,,,,,,,
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",10,16,1,512,0.222393221,,,,2302.228447871619,,,,,,,3.54,3.22,3.41,99.0,3.54,3.22,3.41,99.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",10,16,2,512,0.227119691,,,,2254.3179666442925,,,,,,,3.54,3.22,3.41,99.0,3.54,3.22,3.41,95.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",10,16,3,512,0.24329772,,,,2104.417583526882,,,,,,,3.54,3.22,3.41,95.0,3.54,3.22,3.41,95.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",10,16,median,512,0.227119691,,,,2254.3179666442925,,,0.8207120099002774,,,,,,,,,,,
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",100,1,1,512,1.158383046,1.856428,4.70696,7.58917,441.9954191905533,,,,,,,3.54,3.22,3.41,100.0,3.49,3.22,3.41,99.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",100,1,2,512,1.080333752,1.768377,4.320677,6.162562,473.92761639830724,,,,,,,3.49,3.22,3.41,99.0,3.49,3.22,3.41,100.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",100,1,3,512,1.117863237,1.837278,4.396316,6.541608,458.0166723919198,,,,,,,3.49,3.22,3.41,100.0,3.49,3.22,3.41,100.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",100,1,median,512,1.117863237,1.837278,4.396316,6.541608,458.0166723919198,,,0.8207120099002774,0.9758240327380953,,,,,,,,,,
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",100,8,1,512,0.473270327,,,,1081.8341459214282,,,,,,,3.49,3.22,3.41,100.0,3.49,3.22,3.41,100.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",100,8,2,512,0.471485306,,,,1085.9299186727997,,,,,,,3.49,3.22,3.41,100.0,3.49,3.22,3.41,100.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",100,8,3,512,0.479026897,,,,1068.833510616002,,,,,,,3.49,3.22,3.41,100.0,3.49,3.22,3.41,99.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",100,8,median,512,0.473270327,,,,1081.8341459214282,,,0.8207120099002774,0.9758240327380953,,,,,,,,,,
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",100,16,1,512,0.492285255,,,,1040.0474009728364,,,,,,,3.49,3.22,3.41,99.0,3.49,3.22,3.41,99.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",100,16,2,512,0.473322328,,,,1081.7152914873689,,,,,,,3.49,3.22,3.41,99.0,4.5,3.43,3.47,99.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",100,16,3,512,0.485503118,,,,1054.5761314760496,,,,,,,4.5,3.43,3.47,99.0,4.5,3.43,3.47,99.0
+BEIR Quora,calibration,stream,calibration variant,in-process,"3,4,11,12",100,16,median,512,0.485503118,,,,1054.5761314760496,,,0.8207120099002774,0.9758240327380953,,,,,,,,,,
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",,,build-1,512,,,,,,2.773015325947199,51139880,,,,,2.43115234375,3.029296875,3.31591796875,93.0,2.396484375,3.01220703125,3.30859375,64.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",,,build-median,512,,,,,,2.773015325947199,51139880,,,,,,,,,,,,
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",10,1,1,512,0.458694583,0.639186,2.345848,3.9359909999999996,1116.2111325827452,,,,,,,2.4,3.01,3.31,64.0,2.4,3.01,3.31,64.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",10,1,2,512,0.457687954,0.638357,2.307955,3.9468180000000004,1118.6661032376658,,,,,,,2.4,3.01,3.31,64.0,2.4,3.01,3.31,100.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",10,1,3,512,0.459226969,0.640306,2.331849,3.9441930000000003,1114.9170988692522,,,,,,,2.4,3.01,3.31,100.0,2.4,3.01,3.31,100.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",10,1,median,512,0.458694583,0.639186,2.331849,3.9441930000000003,1116.2111325827452,,,0.8207120099002774,,,,,,,,,,,
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",10,8,1,512,0.189966112,,,,2695.2175554343085,,,,,,,2.4,3.01,3.31,100.0,2.4,3.01,3.31,100.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",10,8,2,512,0.189691033,,,,2699.12600454867,,,,,,,2.4,3.01,3.31,100.0,2.4,3.01,3.31,100.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",10,8,3,512,0.190552337,,,,2686.925849668273,,,,,,,2.4,3.01,3.31,100.0,2.85,3.1,3.33,99.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",10,8,median,512,0.189966112,,,,2695.2175554343085,,,0.8207120099002774,,,,,,,,,,,
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",10,16,1,512,0.189156705,,,,2706.750469141445,,,,,,,2.85,3.1,3.33,99.0,2.85,3.1,3.33,99.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",10,16,2,512,0.191519914,,,,2673.3512422107706,,,,,,,2.85,3.1,3.33,99.0,2.85,3.1,3.33,99.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",10,16,3,512,0.189469236,,,,2702.2856628819677,,,,,,,2.85,3.1,3.33,99.0,2.85,3.1,3.33,99.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",10,16,median,512,0.189469236,,,,2702.2856628819677,,,0.8207120099002774,,,,,,,,,,,
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",100,1,1,512,0.892745978,1.4235470000000001,3.788681,5.615626000000001,573.5114048309944,,,,,,,2.85,3.1,3.33,99.0,2.85,3.1,3.33,99.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",100,1,2,512,0.88894585,1.420131,3.877428,5.514894,575.9630915651386,,,,,,,2.85,3.1,3.33,99.0,2.85,3.1,3.33,99.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",100,1,3,512,0.895124443,1.425639,3.862069,5.4517489999999995,571.9875085569527,,,,,,,2.85,3.1,3.33,99.0,2.85,3.1,3.33,99.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",100,1,median,512,0.892745978,1.4235470000000001,3.862069,5.514894,573.5114048309944,,,0.8207120099002774,0.9758240327380953,,,,,,,,,,
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",100,8,1,512,0.363657944,,,,1407.9164457906081,,,,,,,2.85,3.1,3.33,99.0,2.85,3.1,3.33,100.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",100,8,2,512,0.366314165,,,,1397.7073477352424,,,,,,,2.85,3.1,3.33,100.0,2.85,3.1,3.33,100.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",100,8,3,512,0.37590365,,,,1362.0511532675994,,,,,,,2.85,3.1,3.33,100.0,3.1,3.14,3.35,100.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",100,8,median,512,0.366314165,,,,1397.7073477352424,,,0.8207120099002774,0.9758240327380953,,,,,,,,,,
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",100,16,1,512,0.371327602,,,,1378.8363623989364,,,,,,,3.1,3.14,3.35,100.0,3.1,3.14,3.35,98.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",100,16,2,512,0.377797234,,,,1355.2243212029446,,,,,,,3.1,3.14,3.35,98.0,3.1,3.14,3.35,98.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",100,16,3,512,0.380132921,,,,1346.8972870150333,,,,,,,3.1,3.14,3.35,98.0,3.1,3.14,3.35,98.0
+BEIR Quora,calibration,stored,calibration variant,in-process,"3,4,11,12",100,16,median,512,0.377797234,,,,1355.2243212029446,,,0.8207120099002774,0.9758240327380953,,,,,,,,,,
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",,,build-1,512,,,,,,3.1533201949787326,52212739,,,,,2.759765625,3.06494140625,3.310546875,97.0,2.759765625,3.06494140625,3.310546875,69.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",,,build-median,512,,,,,,3.1533201949787326,52212739,,,,,,,,,,,,
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",10,1,1,512,0.513871925,0.710164,2.916585,4.352850999999999,996.3572148838448,,,,,,,2.76,3.06,3.31,69.0,2.76,3.06,3.31,69.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",10,1,2,512,0.444507623,0.586911,2.449206,4.133042,1151.8362644592935,,,,,,,2.76,3.06,3.31,69.0,2.86,3.08,3.31,99.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",10,1,3,512,0.449999866,0.6073400000000001,2.4313529999999997,4.1879990000000005,1137.778116582817,,,,,,,2.86,3.08,3.31,99.0,2.86,3.08,3.31,99.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",10,1,median,512,0.449999866,0.6073400000000001,2.449206,4.1879990000000005,1137.778116582817,,,0.8207120099002774,,,,,,,,,,,
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",10,8,1,512,0.177232946,,,,2888.853407650291,,,,,,,2.86,3.08,3.31,99.0,2.86,3.08,3.31,99.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",10,8,2,512,0.175573962,,,,2916.1499471089,,,,,,,2.86,3.08,3.31,99.0,2.86,3.08,3.31,99.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",10,8,3,512,0.220600194,,,,2320.9408419649894,,,,,,,2.86,3.08,3.31,99.0,2.86,3.08,3.31,97.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",10,8,median,512,0.177232946,,,,2888.853407650291,,,0.8207120099002774,,,,,,,,,,,
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",10,16,1,512,0.241724928,,,,2118.1100527621215,,,,,,,2.86,3.08,3.31,97.0,2.86,3.08,3.31,97.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",10,16,2,512,0.197055515,,,,2598.2525787212808,,,,,,,2.86,3.08,3.31,97.0,2.86,3.08,3.31,97.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",10,16,3,512,0.184788365,,,,2770.737216057948,,,,,,,2.86,3.08,3.31,97.0,2.86,3.08,3.31,97.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",10,16,median,512,0.197055515,,,,2598.2525787212808,,,0.8207120099002774,,,,,,,,,,,
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",100,1,1,512,0.737628156,1.093008,3.609466,5.686487,694.1166708934576,,,,,,,2.86,3.08,3.31,99.0,2.86,3.08,3.31,99.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",100,1,2,512,0.709438466,1.046689,3.409959,5.5779879999999995,721.69754607019,,,,,,,2.86,3.08,3.31,99.0,2.86,3.08,3.31,100.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",100,1,3,512,0.716292815,1.07521,3.45932,5.40649,714.7914781191823,,,,,,,2.86,3.08,3.31,100.0,2.86,3.08,3.31,100.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",100,1,median,512,0.716292815,1.07521,3.45932,5.5779879999999995,714.7914781191823,,,0.8207120099002774,0.9758240327380953,,,,,,,,,,
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",100,8,1,512,0.278695375,,,,1837.1313122795812,,,,,,,2.86,3.08,3.31,100.0,3.43,3.2,3.35,100.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",100,8,2,512,0.274020286,,,,1868.4748033581718,,,,,,,3.43,3.2,3.35,100.0,3.43,3.2,3.35,99.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",100,8,3,512,0.286251443,,,,1788.6372716032038,,,,,,,3.43,3.2,3.35,99.0,3.43,3.2,3.35,99.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",100,8,median,512,0.278695375,,,,1837.1313122795812,,,0.8207120099002774,0.9758240327380953,,,,,,,,,,
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",100,16,1,512,0.279456083,,,,1832.130453213287,,,,,,,3.43,3.2,3.35,99.0,3.43,3.2,3.35,99.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",100,16,2,512,0.281265538,,,,1820.343877322077,,,,,,,3.43,3.2,3.35,99.0,3.43,3.2,3.35,99.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",100,16,3,512,0.280191921,,,,1827.3189254446775,,,,,,,3.43,3.2,3.35,99.0,3.43,3.2,3.35,97.0
+BEIR Quora,calibration,column,calibration variant,in-process,"3,4,11,12",100,16,median,512,0.280191921,,,,1827.3189254446775,,,0.8207120099002774,0.9758240327380953,,,,,,,,,,

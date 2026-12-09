@@ -373,6 +373,23 @@ def add_note(db, name, relative, attrs, lines, parse):
                    ((note, line, target) for line, target in note_links(lines)))
 
 
+def discard_unredacted_snapshot(db, database):
+    """Remove the snapshot from an index written before passage redaction."""
+    name = metadata(db, "fast_snapshot")
+    if name is not None:
+        from hashlib import sha256
+        from shutil import rmtree
+
+        prefix = f".brain-fast-{sha256(os.fsencode(database.name)).hexdigest()[:16]}-"
+        suffix = name.removeprefix(prefix)
+        if name.startswith(prefix) and len(suffix) == 12 and suffix.isascii() and suffix.isalnum():
+            try:
+                rmtree(database.with_name(name))
+            except FileNotFoundError:
+                pass
+    db.execute("DELETE FROM meta WHERE key IN ('fast_snapshot', 'fast_ready', 'fast_embedded')")
+
+
 def index(settings, rebuild=False):
     """Bring the index up to date; rebuild=True drops every entry first and adopts the current parse settings."""
     settings.corpus_identity()
@@ -386,7 +403,10 @@ def index(settings, rebuild=False):
         unguarded = False
         # An index written before redaction, or written since by an older tool, may hold keys:
         # redo every note once, in this transaction.
-        rebuild = rebuild or metadata(db, "redaction") != REDACTION_VERSION
+        redacted = metadata(db, "redaction") == REDACTION_VERSION
+        if not redacted:
+            discard_unredacted_snapshot(db, settings.database)
+        rebuild = rebuild or not redacted
         # Old text can also sit in pages that were freed before secure_delete was on; compact()
         # rewrites the file after this transaction when the index held anything.
         compacting = rebuild and bool(

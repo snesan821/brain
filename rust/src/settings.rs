@@ -85,7 +85,7 @@ const DEFAULT_MARKERS: [&str; 6] = [
 ];
 const DEFAULT_DATE_KEYS: [&str; 3] = ["date", "created", "modified"];
 const WEIGHT_NAMES: [&str; 3] = ["body", "heading", "path"];
-const DEFAULT_WEIGHTS: [f64; 3] = [1.0, 0.6, 0.3];
+pub const DEFAULT_WEIGHTS: [f64; 3] = [1.0, 0.6, 0.3];
 const TABLES: [&str; 4] = ["brain", "search", "parse", "mcp"];
 pub const SETTINGS_CHANGED: &str = "settings changed; run brain index --rebuild";
 

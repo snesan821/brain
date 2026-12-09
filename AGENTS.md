@@ -2,7 +2,7 @@
 
 Install with `uv tool install 'brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain'` (or the same with `pipx install`); no checkout is needed. The `[mcp]` extra adds the MCP server; leave it off for the command line alone. Run `brain init /absolute/path/to/notes` once: it saves that folder in your user config and indexes it, so every later command and every agent finds the notes from any folder. Without `init`, pass the same absolute `--corpus` on every call or set `BRAIN_CORPUS`. For questions about past work, start with `brain find --json`, open the cited notes at their starting lines, and cite the relative paths in the answer. Use `ask` to surface dated evidence, `why` for decisions, and `recent` for status-like history. Ask returns evidence for an agent to interpret and does not call a text generator.
 
-A Rust build of the same `brain` command installs with `cargo install --locked --git https://github.com/snesan821/brain brain-notes-cli` (Rust 1.88 or newer and a C compiler). It reads the same settings and the same index files as the Python CLI, so either one can update an index the other built. It supports `index`, `find`, `ask`, `why`, `recent`, `stats`, `config` and `init`. `find --hybrid`, `embed`, `mcp`, `setup` and `remember` stay Python-only. It adds `brain demo [QUERY]`, which indexes and searches the 30 bundled sample notes in a temporary folder. `brain demo --json` is a quick install check that needs no notes of your own.
+A Rust build of the same `brain` command installs with `cargo install --locked --git https://github.com/snesan821/brain brain-notes-cli` (Rust 1.88 or newer and C and C++ compilers). It reads the same settings and the same SQLite index as the Python CLI, so either one can update an index the other built. It supports `index`, `find`, `ask`, `why`, `recent`, `stats`, `config` and `init`. `find --hybrid`, `embed`, `mcp`, `setup` and `remember` stay Python-only. It adds `brain demo [QUERY]`, which indexes and searches the 30 bundled sample notes in a temporary folder. `brain demo --json` is a quick install check that needs no notes of your own.
 
 ## Connect an agent
 
@@ -17,13 +17,13 @@ A Rust build of the same `brain` command installs with `cargo install --locked -
 
 | Command | Arguments | Behavior |
 | --- | --- | --- |
-| `brain index` | `--rebuild` | Incrementally index added, edited, and deleted notes. `--rebuild` drops every entry and indexes again, which `[parse]` changes require. |
-| `brain find QUERY` | `-n/--limit` (`[search] limit`, 10), `--hybrid`, `--no-hybrid` | Rank passages by BM25 or fuse BM25 with local embeddings. `--no-hybrid` overrides `[search] hybrid = true`. |
+| `brain index` | `--rebuild`, Rust `--legacy-fts5` or `--scored-bm25` | Incrementally index added, edited, and deleted notes. `--rebuild` drops every entry and indexes again, which `[parse]` changes require. |
+| `brain find QUERY` | `-n/--limit` (`[search] limit`, 10), `--hybrid`, `--no-hybrid`, `--legacy-fts5`, Rust `--fast`, `--scored-bm25`, `--model-dir` | Rank passages by BM25 or fuse BM25 with local embeddings. `--no-hybrid` overrides `[search] hybrid = true`. |
 | `brain ask QUERY` | `-n/--limit` (8) | Return BM25 evidence and the newest dated hit in that result set. |
 | `brain why QUERY` | `-n/--limit` (10) | Return matching decisions before other matching passages, then rank by BM25. |
 | `brain recent [QUERY]` | `-n/--limit` (20), `--days` (30) | Browse dated passages newest first. The topic is optional. |
 | `brain stats` | | Show counts, index freshness, and embedding coverage. |
-| `brain embed` | | Compute missing local vectors for passages in the current index. |
+| `brain embed` | Rust `--model-dir DIR` | Compute local vectors for passages in the current index. |
 | `brain config` | | Show every setting, its value, and where it came from. |
 | `brain init DIR` | | Create the notes folder if needed, save it as `corpus` in the user config, and index it. Refuses to replace a user config that names another folder. |
 | `brain mcp` | `--read-only` | Serve the notes over MCP on stdio. `--read-only` hides `remember` and `sync`. Python only, needs the `[mcp]` extra. |
@@ -90,7 +90,7 @@ Each successful command writes a single UTF-8 JSON object followed by a newline.
 | Command | Additional fields |
 | --- | --- |
 | `index` | Integer `added`, `updated`, `removed`, `unchanged`, `skipped`, `skipped_folders`, `notes`, `chunks`. |
-| `find` | String `query`; `mode` is `"bm25"` or `"hybrid"`; array `hits`. |
+| `find` | String `query`; array `hits`; `mode` is `"bm25"` or `"hybrid"` for ordinary Python searches, `"fts5"` for explicit FTS5 on either CLI or when Rust defaults to FTS5, and `"embedded-bm25"`, `"scored-bm25"` or `"potion-hybrid"` for the other Rust engines. |
 | `ask` | String `query`; array `hits`; `latest` is a hit or null. |
 | `why` | String `query`; array `hits`. |
 | `recent` | String or null `query`; ISO dates `since` and `through`; array `hits`. |
@@ -109,4 +109,4 @@ Each hit has string `file` (corpus-relative with forward slashes), integer `line
 
 ## Development
 
-Install the extras with `python -m pip install '.[test,mcp]'`, then run `pytest -q`. The core tests and privacy gate run without model weights, and the MCP tests skip without the `[mcp]` extra. `python3 rust/tests/parity.py PATH/TO/brain` compares the Rust and Python CLIs on the demo and 10,000-note corpora with default and custom settings. `python3 benchmarks/bench_rust.py` reproduces the README benchmark table; it needs Cargo, a C compiler, ripgrep, and the SQLite CLI. A search spends most of its time starting up, so both CLIs compile their patterns on first use, and the Python CLI imports `tomllib`, `subprocess` and the Markdown parser only in the commands that use them; `tests/test_cli.py` checks that `find` skips them. With the console script installed, `python benchmarks/bench.py` times Python search alone with temporary indexes, and `python benchmarks/bench_mcp.py` times `search` calls through `brain mcp`.
+Install the extras with `python -m pip install '.[test,mcp]'`, then run `pytest -q`. The core tests and privacy gate run without model weights, and the MCP tests skip without the `[mcp]` extra. `python3 rust/tests/parity.py PATH/TO/brain` compares the Rust and Python CLIs on the demo and 10,000-note corpora with default and custom settings. `python3 benchmarks/bench_rust.py` reproduces the README benchmark table; it needs Cargo, C and C++ compilers, ripgrep, and the SQLite CLI. A search spends most of its time starting up, so both CLIs compile their patterns on first use, and the Python CLI imports `tomllib`, `subprocess` and the Markdown parser only in the commands that use them; `tests/test_cli.py` checks that `find` skips them. With the console script installed, `python benchmarks/bench.py` times Python search alone with temporary indexes, and `python benchmarks/bench_mcp.py` times `search` calls through `brain mcp`.

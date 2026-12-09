@@ -62,6 +62,9 @@ class Harness:
         return json.loads(self.invoke(language, "--json", *args, **options).stdout)
 
     def equal(self, *args, env=None):
+        if "find" in args:
+            pos = args.index("find") + 1
+            args = (*args[:pos], "--legacy-fts5", *args[pos:])
         expected = self.payload("Python", *args, env=env)
         actual = self.payload("Rust", *args, env=env)
         assert expected == actual, (args, expected, actual)
@@ -76,20 +79,29 @@ def golden(harness, name, corpus, notes, chunks):
     indexed = harness.payload("Python", *python_args, "index")
     assert (indexed["notes"], indexed["chunks"]) == (notes, chunks)
     assert harness.payload("Rust", *rust_args, "index") == indexed
+    missing = harness.invoke("Rust", *rust_args, "find", "--scored-bm25", "seedlings", code=1)
+    assert b"run brain index --scored-bm25" in missing.stderr
+    assert harness.payload("Rust", *rust_args, "index", "--scored-bm25")["unchanged"] == notes
     for query in QUERIES:
-        args = ("find", "--", query)
+        args = ("find", "--legacy-fts5", "--", query)
         expected = harness.payload("Python", *python_args, *args)
         # Full deltas include scores, metadata, citation, line range, and the original query.
         actual = harness.payload("Rust", *rust_args, *args)
         assert expected == actual, (name, query, expected, actual)
+        default = harness.payload("Rust", *rust_args, "find", "--", query)
+        explicit = harness.payload("Rust", *rust_args, "find", "--fast", "--", query)
+        assert default == explicit, (name, query, default, explicit)
+        scored = harness.payload("Rust", *rust_args, "find", "--scored-bm25", "--", query)
+        assert default["mode"] == "embedded-bm25" and actual["mode"] == "fts5"
+        assert scored == {**default, "mode": "scored-bm25"}, (name, query, scored, default)
         if name == "demo":
-            assert harness.payload("Rust", "demo", "--", query) == {**expected, "command": "demo"}
+            assert harness.payload("Rust", "demo", "--", query) == {**expected, "command": "demo", "mode": "bm25"}
     for query in ("greenhouse irrigation", "🔥"):
-        args = ("find", "--", query)
+        args = ("find", "--legacy-fts5", "--", query)
         assert (harness.invoke("Python", *python_args, *args).stdout
                 == harness.invoke("Rust", *rust_args, *args).stdout)
     assert len(QUERIES) == len(set(QUERIES)) == 40
-    print(f"{name}: {len(QUERIES)}/{len(QUERIES)} exact JSON payloads and ordered citations")
+    print(f"{name}: {len(QUERIES)}/{len(QUERIES)} default, scored, explicit fast, and Rust/Python FTS5 JSON")
 
 
 def interoperability(harness):
@@ -378,8 +390,8 @@ def deep_folders(harness):
         indexed = harness.payload("Python", *flags["Python"], "index")
         assert (indexed["notes"], indexed["skipped"], indexed["skipped_folders"]) == (3, 0, 0), indexed
         assert harness.payload("Rust", *flags["Rust"], "index") == indexed
-        expected = harness.payload("Python", *flags["Python"], "find", "marker")
-        assert harness.payload("Rust", *flags["Rust"], "find", "marker") == expected
+        expected = harness.payload("Python", *flags["Python"], "find", "--legacy-fts5", "marker")
+        assert harness.payload("Rust", *flags["Rust"], "find", "--legacy-fts5", "marker") == expected
         assert sorted(hit["file"].count("/") for hit in expected["hits"]) == [0, 3000, depth]
     finally:
         remove_chain(corpus, depth)
@@ -690,8 +702,11 @@ def golden_custom(harness, name, corpus, full_notes):
     assert 0 < indexed["notes"] < full_notes, indexed
     for query in QUERIES:
         for command in ("find", "why"):
-            expected = harness.payload("Python", *python_args, command, "--", query)
-            assert harness.payload("Rust", *rust_args, command, "--", query) == expected, (name, command, query)
+            args = (command, "--", query)
+            if command == "find":
+                args = (command, "--legacy-fts5", "--", query)
+            expected = harness.payload("Python", *python_args, *args)
+            assert harness.payload("Rust", *rust_args, *args) == expected, (name, command, query)
     stats = [harness.payload(language, *args, "stats") for language, args in (("Rust", rust_args), ("Python", python_args))]
     for item in stats:
         item.pop("indexed_at")
@@ -862,7 +877,7 @@ def parse_settings(harness):
             args = ("--config", config, "--corpus", corpus, "--db", workspace / f"{label}-{language}.sqlite3")
             results[language] = [harness.payload(language, *args, "index")] + [
                 harness.payload(language, *args, *command)
-                for command in (("find", "kiln", "-n", "50"), ("why", "kiln", "-n", "50"),
+                for command in (("find", "--legacy-fts5", "kiln", "-n", "50"), ("why", "kiln", "-n", "50"),
                                 ("recent", "kiln", "--days", "100000", "-n", "50"), ("stats",))]
             results[language][-1].pop("indexed_at")
         assert results["Python"] == results["Rust"], label
@@ -882,7 +897,7 @@ def parse_settings(harness):
             assert failed.stderr == b"brain: settings changed; run brain index --rebuild\n", (language, failed.stderr)
     rebuilt = harness.payload("Rust", *custom, "index", "--rebuild")
     assert rebuilt["added"] == rebuilt["notes"] == 4 and rebuilt["removed"] == 0, rebuilt
-    assert harness.payload("Python", *custom, "find", "kiln") == harness.payload("Rust", *custom, "find", "kiln")
+    assert harness.equal(*custom, "find", "kiln")["hits"]
     harness.invoke("Rust", *default, "find", "kiln", code=1)
     assert harness.payload("Python", *default, "index", "--rebuild")["notes"] == 7
     assert harness.payload("Rust", *default, "index")["unchanged"] == 7
@@ -890,14 +905,17 @@ def parse_settings(harness):
     weighted = workspace / "weights.toml"
     weighted.write_text("[search]\nweights = {body = 0.5, heading = 3, path = 0}\nlimit = 3\n", encoding="utf-8")
     args = ("--config", weighted, *default, "find", "kiln")
-    assert harness.payload("Python", *args) == harness.payload("Rust", *args)
-    assert len(harness.payload("Rust", *args)["hits"]) == 3
+    weighted_default = harness.payload("Rust", *args)
+    assert weighted_default["mode"] == "fts5"
+    assert weighted_default == harness.equal(*args)
+    assert len(weighted_default["hits"]) == 3
     assert len(harness.payload("Rust", *args, "-n", "5")["hits"]) == 5
     hybrid = workspace / "hybrid.toml"
     hybrid.write_text("[search]\nhybrid = true\n", encoding="utf-8")
     assert b"Python-only" in harness.invoke("Rust", "--config", hybrid, *default, "find", "kiln", code=1).stderr
-    assert (harness.payload("Rust", "--config", hybrid, *default, "find", "kiln", "--no-hybrid")
-            == harness.payload("Python", "--config", hybrid, *default, "find", "kiln", "--no-hybrid"))
+    for language, mode in (("Rust", "embedded-bm25"), ("Python", "bm25")):
+        result = harness.payload(language, "--config", hybrid, *default, "find", "kiln", "--no-hybrid")
+        assert result["mode"] == mode and result["hits"]
     print("parse_settings: 3 configs identical in both CLIs; settings-changed refusal and cross-CLI rebuild passed")
 
 
@@ -1094,7 +1112,8 @@ def upgrade_scrub(harness):
     (corpus / "vault.md").write_text("# Vault\n\nKiln note with no key.\n", encoding="utf-8")
     keys = [old_key(number) for number in range(400)]
     deleted = [old_key(number) for number in range(400, 700)]
-    queries = (("find", "kiln", "-n", "50"), ("why", "decision", "-n", "50"), ("ask", "vault"))
+    queries = (("find", "--legacy-fts5", "kiln", "-n", "50"), ("why", "decision", "-n", "50"),
+               ("ask", "vault"))
     fresh = {}
     for language in ("Rust", "Python"):
         db = harness.workspace / f"{language}-fresh.sqlite3"
@@ -1121,7 +1140,13 @@ def upgrade_scrub(harness):
             with sqlite3.connect(db) as connection:
                 assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("1",)
                 schemas[language] = connection.execute("SELECT type, name, sql FROM sqlite_schema ORDER BY name").fetchall()
-    assert fresh["Rust"] == fresh["Python"] and schemas["Rust"] == schemas["Python"]
+    assert fresh["Rust"] == fresh["Python"]
+    shared_schema = set(schemas["Python"])
+    rust_schema = set(schemas["Rust"])
+    assert shared_schema <= rust_schema
+    assert {(kind, name) for kind, name, _ in rust_schema - shared_schema} == {
+        ("trigger", f"brain_fast_{action}") for action in ("delete", "insert", "update")
+    }
     print(f"upgrade_scrub: {len(keys)} live and {len(deleted)} deleted keys, 0 left after index and --rebuild in both CLIs")
 
 
@@ -1224,7 +1249,110 @@ def interrupted_compaction(harness):
     print("interrupted_compaction: " + "; ".join([*results, *outcomes.values()]))
 
 
+def fast_snapshot_regression(harness):
+    workspace = harness.workspace
+    corpus = workspace / "notes"
+    corpus.mkdir()
+    note = corpus / "note.md"
+    note.write_text("Homegrown tomatoes and peppers.\n", encoding="utf-8")
+    database = workspace / "fast.sqlite3"
+    flags = ("--corpus", corpus, "--db", database)
+    harness.payload("Python", *flags, "index")
+    missing = harness.invoke("Rust", *flags, "find", "--fast", "tomato", code=1)
+    assert b"fast index missing or stale" in missing.stderr
+    assert_fast_fallback(harness, flags, "tomato")
+
+    assert harness.payload("Rust", *flags, "index")["unchanged"] == 1
+    result = harness.payload("Rust", *flags, "find", "--fast", "tomato")
+    assert result["mode"] == "embedded-bm25" and result["hits"][0]["cite"] == "note.md:1"
+    assert harness.payload("Rust", *flags, "find", "tomato") == result
+    assert harness.equal(*flags, "find", "tomato") != result
+    assert b"--legacy-fts5" in harness.invoke("Rust", "find", "--help").stdout
+    with sqlite3.connect(database) as db:
+        previous = workspace / db.execute(
+            "SELECT value FROM meta WHERE key = 'fast_snapshot'"
+        ).fetchone()[0]
+    assert previous.stat().st_mode & 0o777 == 0o700
+
+    removed = workspace / "removed-snapshot"
+    previous.rename(removed)
+    try:
+        assert_fast_fallback(harness, flags, "tomato")
+    finally:
+        removed.rename(previous)
+
+    renamed = (*flags[:-1], workspace / "moved.sqlite3")
+    database.rename(renamed[-1])
+    try:
+        assert_fast_fallback(harness, renamed, "tomato")
+    finally:
+        renamed[-1].rename(database)
+
+    bad_model = workspace / "invalid-model"
+    bad_model.mkdir()
+    (bad_model / "tokenizer.json").write_text("{}", encoding="utf-8")
+    failed = harness.invoke("Rust", *flags, "embed", "--model-dir", bad_model, code=1)
+    assert b"differs from the pinned Potion model" in failed.stderr
+    assert harness.payload("Rust", *flags, "find", "--fast", "tomato") == result
+    assert [path for path in workspace.glob(".brain-fast-*")] == [previous]
+
+    mapped = list(previous.glob("*.words-v1"))
+    assert len(mapped) == 1
+    mapped[0].unlink()
+    assert harness.payload("Rust", *flags, "find", "tomato") == result
+    assert harness.payload("Rust", *flags, "index")["unchanged"] == 1
+    assert not previous.exists()
+    with sqlite3.connect(database) as db:
+        previous = workspace / db.execute(
+            "SELECT value FROM meta WHERE key = 'fast_snapshot'"
+        ).fetchone()[0]
+    assert len(list(previous.glob("*.words-v1"))) == 1
+
+    metadata = previous / "meta.json"
+    legacy = json.loads(metadata.read_text(encoding="utf-8"))
+    legacy["schema"] = [field for field in legacy["schema"] if field["name"] != "rerank_words"]
+    metadata.write_text(json.dumps(legacy), encoding="utf-8")
+    # The migration copies the graph as an opaque file. No model files are needed for this check.
+    existing_graph = b"existing vector snapshot"
+    (previous / "passages.usearch").write_bytes(existing_graph)
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE meta SET value = 'hybrid' WHERE key = 'fast_ready'")
+        db.execute("UPDATE meta SET value = '1' WHERE key = 'fast_embedded'")
+    assert harness.payload("Rust", *flags, "index", "--fast")["unchanged"] == 1
+    assert not previous.exists()
+    with sqlite3.connect(database) as db:
+        state = dict(db.execute("SELECT key, value FROM meta WHERE key LIKE 'fast_%'"))
+    previous = workspace / state["fast_snapshot"]
+    assert state["fast_ready"] == "hybrid" and state["fast_embedded"] == "1"
+    assert (previous / "passages.usearch").read_bytes() == existing_graph
+    assert harness.payload("Rust", *flags, "find", "--fast", "tomato") == result
+
+    note.write_text("Pears and cherries.\n", encoding="utf-8")
+    assert harness.payload("Python", *flags, "index")["updated"] == 1
+    assert b"stale" in harness.invoke("Rust", *flags, "find", "--fast", "tomato", code=1).stderr
+    assert harness.equal(*flags, "find", "pear")["hits"]
+    assert_fast_fallback(harness, flags, "pear")
+    assert harness.payload("Rust", *flags, "index", "--fast")["unchanged"] == 1
+    assert not previous.exists()
+    assert harness.payload("Rust", *flags, "find", "--fast", "tomato")["hits"] == []
+    assert harness.payload("Rust", *flags, "find", "--fast", "pears")["hits"][0]["file"] == "note.md"
+
+    note.unlink()
+    assert harness.payload("Rust", *flags, "index", "--fast")["removed"] == 1
+    assert harness.payload("Rust", *flags, "find", "--fast", "pears")["hits"] == []
+
+
+
+def assert_fast_fallback(harness, flags, query):
+    result = harness.invoke("Rust", "--json", *flags, "find", query)
+    assert result.stderr == b"brain: run brain index to rebuild the fast index\n"
+    payload = json.loads(result.stdout)
+    assert payload["mode"] == "fts5" and payload["hits"]
+    assert payload == harness.equal(*flags, "find", query)
+
+
 REGRESSIONS = {
+    "fast_snapshot": fast_snapshot_regression,
     "database_path": database_path_regression,
     "corpus_identity": corpus_identity_regression,
     "legacy_corpus_identity": legacy_corpus_identity,

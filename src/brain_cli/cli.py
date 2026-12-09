@@ -101,7 +101,9 @@ def parser():
     index = command("index", "Update the index from added, edited, and deleted notes.")
     index.add_argument("--rebuild", action="store_true", help="drop every entry and index again with current settings")
     find = command("find", "Find passages ranked by BM25.", query="words to search for", limit=10)
-    find.add_argument("--hybrid", action="store_true", default=None, help="combine BM25 and local embeddings")
+    retrieval = find.add_mutually_exclusive_group()
+    retrieval.add_argument("--hybrid", action="store_true", default=None, help="combine BM25 and local embeddings")
+    retrieval.add_argument("--legacy-fts5", action="store_true", help="use SQLite FTS5")
     find.add_argument("--no-hybrid", dest="hybrid", action="store_false", help="BM25 only, even if [search] hybrid is on")
     command("ask", "Find evidence and identify the newest dated hit.", query="question or topic", limit=8)
     command("why", "Find evidence with decisions first.", query="decision or topic", limit=10)
@@ -131,6 +133,8 @@ def flags_of(args):
     if args.command == "find":
         flags["search.limit"] = (args.limit, "--limit")
         flags["search.hybrid"] = (args.hybrid, "--no-hybrid" if args.hybrid is False else "--hybrid")
+        if args.legacy_fts5:
+            flags["search.hybrid"] = (False, "--legacy-fts5")
     if args.command == "mcp" and args.read_only:
         flags["brain.read_only"] = (True, "--read-only")
     return flags
@@ -165,7 +169,10 @@ def run(args):
     if command == "recent":
         return commands.recent(settings, query, args.days, args.limit)
     if command == "find":
-        return commands.find(settings, query)
+        payload = commands.find(settings, query)
+        if args.legacy_fts5:
+            payload["mode"] = "fts5"
+        return payload
     if command == "ask":
         return commands.ask(settings, query, args.limit)
     return commands.why(settings, query, args.limit)

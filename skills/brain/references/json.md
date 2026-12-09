@@ -17,7 +17,7 @@ Every command run with `--json`, and every MCP tool result, is one JSON object w
 | `score` | Higher ranks higher. `null` for `recent`. |
 | `text` | The passage text. |
 
-`find` adds `query` and `mode` (`bm25` or `hybrid`). `ask` adds `latest`, the newest dated hit or `null`. `recent` adds `since` and `through`.
+`find` adds `query` and `mode` (`bm25` or `hybrid` for ordinary Python searches, `fts5` for explicit SQLite search or Rust fallback, and `embedded-bm25`, `scored-bm25`, or `potion-hybrid` for the Rust engines). `ask` adds `latest`, the newest dated hit or `null`. `recent` adds `since` and `through`.
 
 ## read_note (MCP only)
 

@@ -64,6 +64,33 @@ def test_index_rolls_back_if_writing_a_note_fails(tmp_path, monkeypatch):
         assert search.lexical(db, "preserve", 10)
         assert not search.lexical(db, "edit", 10)
 
+def test_index_keeps_other_edits_if_a_note_disappears(tmp_path, monkeypatch, capsys):
+    corpus = tmp_path / "notes"
+    corpus.mkdir()
+    edited = corpus / "one.md"
+    edited.write_text("Original paragraph.\n", encoding="utf-8")
+    other = corpus / "two.md"
+    other.write_text("Text from the note being removed.\n", encoding="utf-8")
+    settings = Settings(corpus, tmp_path / "index.sqlite3")
+    store.index(settings)
+    edited.write_text("Revised paragraph.\n", encoding="utf-8")
+    other.write_text("An edit before removal.\n", encoding="utf-8")
+    original = store.read_note
+
+    def remove_during_read(folder, name, attrs):
+        if name == other.name:
+            other.unlink()
+        return original(folder, name, attrs)
+
+    monkeypatch.setattr(store, "read_note", remove_during_read)
+    counts = store.index(settings)
+    assert (counts["updated"], counts["removed"], counts["notes"]) == (1, 1, 1)
+    assert "note vanished during indexing" in capsys.readouterr().err
+    with store.database(settings) as db:
+        assert search.lexical(db, "revised", 10)
+        assert not search.lexical(db, "original removal", 10)
+
+
 def test_model_cache_is_per_user(monkeypatch, tmp_path):
     from brain_cli.settings import model_cache_dir
 
