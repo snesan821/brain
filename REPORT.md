@@ -32,6 +32,13 @@ These excerpts describe the source's workload. Hardware, ranking, caching, trans
 | lucivy | BM25 with substring indexing | “114 ms for 1.6 ms of fast field” | Sep 5, 2026 comparison linked from source. This describes fetching a stored document per hit versus reading its ID via a fast field, a substring benchmark. [Benchmark and constraints](https://github.com/L-Defraiteur/lucivy) |
 | InfiniSearch | Suffix arrays and BM25-based ranking | “InfiniSearch … 1.22 … 326 … 32.7 … 68.2” | Nov 2026. Build hours, index GB, median and p90 seconds on 50 expanded MS MARCO v2.1 topics. [Paper](https://borowiecki.dev/pdf/2611.36106#page=7) |
 
+| IResearch / SereneDB | BM25, hybrid | “144 best … 240 best … 733 best” | Mar 18, 2026. IResearch's Wikipedia OR category in µs for COUNT, top 100, and top 100 with count. [SereneDB benchmark](https://serenedb.com/blog/search-benchmark-game-overview) |
+| Summa | Tantivy-derived BM25 | “Tantivy 0.26 on the same run took 532, 875, 428 and 927 µs” | Oct 15, 2026. Summa's comparison on 5M Wikipedia articles uses differing analyzers and reports multiple cutoffs. [Summa benchmark](https://spacefrontiers.github.io/summa/blog/summa-vs-lucene/) |
+| Manticore Search | Full-text, hybrid | “5.03x faster than tuned Elasticsearch 9.4.3 for selected typical DevOps queries on 10M Nginx logs” | 2026 repository claim. The workload mixes query types. The separate Nov 2 report includes judged retrieval and one timing pass. [Manticore source](https://github.com/manticoresoftware/manticoresearch) · [Nov 2 benchmark](https://github.com/manticoresoftware/search-quality-benchmark) |
+| JASS | Impact-ordered BM25 | “JASS to be substantially faster than Lucene, with both approaches yielding the same effectiveness” | SIGIR 2022. Exact comparison on the paper's workload. [Original study](https://jmmackenzie.io/pdf/tmpl22-sigir.pdf#page=5) |
+| PyTerrier | Terrier BM25, sparse pipeline | “PyTerrier … 20.25 … 26.32 … 26.81 … 0.266” | 2026 proceedings. Lexical p50/p90/p99 in ms and nDCG@10. [Fröbe et al.](https://downloads.webis.de/publications/papers/froebe_2026a.pdf#page=10) |
+| Apache Pinot prototype | Lucene BM25, hybrid SQL | “one 16-vCPU node answers brand-scoped vector, BM25 and client-fused hybrid searches in 6.5–9 ms (p50)” | Nov 8, 2026. 277M-product brand-scoped query benchmark. [Paper](https://borowiecki.dev/pdf/2611.11031#page=1) |
+
 Searches covered primary project repositories, author benchmark tables, 2025–2026 proceedings, and newer BM25/lexical engines linked by those sources. No source supplied a common Quora benchmark spanning this field. Published values cannot establish an overall speed rank.
 
 ## XPS protocol
@@ -41,3 +48,42 @@ The benchmark uses an Intel Core i7-11800H with eight physical cores and 16 logi
 The BEIR Quora corpus contains 522,931 passages. The pinned 1,000-query seed-42 test cohort and BEIR judgments are verified by the [split guard](SPLITS.md). Optimization runs use only the separate 512-query calibration cohort. All engines request an extra hit for Quora and remove the query's own passage ID before scoring. The scorer calculates graded NDCG@10 and Recall@100, exact ordered-list equality and unordered overlap against Brain. Each cutoff gets an untimed warm-up pass and three timed passes per client count. Every pass submits each query once. Latency includes retrieval through passage IDs. Loopback HTTP includes parsing and transport.
 
 Brain sees the original text and runs its pinned analyzer in process. Configurable rivals take the same terms after the analyzer and a lossless word-ID mapping, so their measured query times exclude that analysis and their measured build times exclude the common preprocessing. Native BM25 formulas, tie breaks, and ranking heuristics can differ. Meilisearch and Typesense use their lexical ranking algorithms.
+
+## Keyword profiling and optimization
+
+The 512-query calibration split selected the column layout. All four variants produced identical ordered IDs for all 512 queries at both cutoffs. The ranker retains the frozen query analyzer, BM25 score, candidate pool, bigram weight, and tie ordering. The hybrid ranker continues to use plain BM25 during fusion.
+
+Linux denied `perf` even for its software task-clock event (`perf_event_paranoid=4`). The field driver instead timestamps analysis, Tantivy retrieval, ID resolution, passage lookup, coverage, and sorting. It uses a separate profiled pass from the uninstrumented latency runs. The baseline top-100 profile spent 582.909 ms in Tantivy BM25, 277.569 ms reading stored passages, and 185.319 ms re-analyzing passages and counting bigrams, summed across 512 queries. [Stage totals and host telemetry](bench/field-profile.csv)
+
+| Cumulative variant | k=10 p50 ms | k=10 p95 ms | k=10 QPS@16 | k=100 p50 ms | k=100 p95 ms | k=100 QPS@16 | Index MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 0.709226 | 2.431707 | 2,381.78 | 1.681362 | 3.988612 | 1,162.21 | 32.37 |
+| 1. Stream bigram coverage | 0.750581 | 2.563396 | 2,254.32 | 1.837278 | 4.396316 | 1,054.58 | 32.37 |
+| 2. Store analyzed passage tokens | 0.639186 | 2.331849 | 2,702.29 | 1.423547 | 3.862069 | 1,355.22 | 48.77 |
+| 3. Read tokens from a fast field | 0.607340 | 2.449206 | 2,598.25 | 1.075210 | 3.459320 | 1,827.32 | 49.79 |
+
+- Streaming replaced each passage's temporary hash set with a bitset of matched query bigrams and reused the text analyzer across candidates. The isolated version regressed on every latency and QPS measure shown. Analysis and stemming still ran for every candidate.
+- Stored tokens moved stemming and stop-word analysis to build time. Candidate scoring still fetched full stored documents and shared their cache. This improved the measured top-10 p95 and QPS@16 relative to streaming.
+- The bytes fast field reads the same analyzed sequence directly by segment and document ID and reuses a decode buffer. Compared with stored tokens, it improved top-100 p50 by 24.5% and QPS@16 by 34.8%. Its top-10 p95 and QPS@16 gave back part of the previous improvement. It adds 17.42 MiB to the baseline index. Existing indexes retain an exact fallback to stored passage text. [Calibration runs](bench/field-calibration.csv)
+
+PISA uses block-max MaxScore with precomputed bounds. Brain uses Tantivy's block-max WAND and spends most of its remaining query time in BM25 traversal. The reranking changes leave that traversal intact. PISA's held-out lead shows the limits of removing reranking overhead alone. Different pruning, posting layout, and length norms are plausible contributors. The profiling data isolates Brain's cost, and it does not establish those contributions individually.
+
+## Reproduce
+
+The benchmark runs on Linux with Python 3.11 or later, Cargo, and the Python packages in [field-requirements.txt](bench/field-requirements.txt). The timing command expects an exclusive CPU lane, a Linux package temperature sensor, and the selected Docker images already installed. Lucene uses JDK 21 and the Anserini 2.4.0 fat JAR from the Pyserini 2.5.0 distribution. Set `JAVA_HOME` to the JDK and `BENCH_ANSERINI_JAR` to the JAR path. The Docker adapter pins CPU affinity, binds a loopback port, disables retained container logs and uses an automatically removed data volume.
+
+Extract the original [BEIR Quora archive](https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/quora.zip) so that `BENCH_DATA/quora/corpus.jsonl` exists. The runner regenerates the exact seed-42 ledger input if `q1000.json` is absent. It validates the committed split and corpus checksums. For MS MARCO use the original [BEIR passage archive](https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/msmarco.zip). The measured archive SHA-256 is `f46aed8343564261c27228b7cf22dde5c9a70143fe34dc3c589bd5322308712a`.
+
+Set `BENCH_MODEL` and `BENCH_GRAPH` for the optional Brain hybrid row. The graph must map the pinned Potion vector snapshot to BEIR passage IDs. Use `bench/quora.py prepare` with the original snapshot, including its SQLite chunk mapping. Supplying a graph reuses it during the benchmark, so reported hybrid build time covers the text index and graph attachment. The index size includes the graph. [Pinned Potion checkpoint, March 27, 2026](https://huggingface.co/minishlab/potion-base-8M/commit/bf8b056651a2c21b8d2565580b8569da283cab23)
+
+```sh
+export BENCH_DATA=/path/to/beir
+export BENCH_MSMARCO=/path/to/msmarco.zip
+export BENCH_WORK=/path/to/scratch
+export BENCH_OUTPUT=/path/to/benchmark-results
+export BENCH_LANE=3,4,11,12
+export BENCH_TEMPERATURE=/sys/class/hwmon/hwmonN/temp1_input
+scripts/bench-all.sh
+```
+
+`BENCH_ENGINES` and `BENCH_SCALE_ENGINES` select space-separated adapters. With `BENCH_MSMARCO_PASSAGES=2000000`, the scale corpus is the original JSONL's first 2,000,000 passages in file order. Use a fresh output directory for an independent rerun. Rankings and per-query latency samples are written outside Git by the runner. The committed CSVs contain the per-pass and median results and pairwise top-k agreement without passage text or query strings.

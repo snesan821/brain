@@ -20,6 +20,7 @@ NAMES = {
     "meilisearch": "Meilisearch",
     "opensearch": "OpenSearch",
     "pisa": "PISA",
+    "qdrant": "Qdrant",
     "seekstorm": "SeekStorm",
     "sqlite": "SQLite FTS5",
     "tantivy": "Tantivy",

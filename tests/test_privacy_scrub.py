@@ -85,7 +85,8 @@ def test_public_files_have_no_private_identifiers():
         if path.is_symlink():
             failures.append(f"{name}: symbolic link cannot be inspected as public content")
         elif path.is_file():
-            check = chart_violations if name == "bench/speed-1-1080x1350.png" else violations
+            charts = {"bench/speed-1-1080x1350.png", "bench/quora-1080x1350.png"}
+            check = chart_violations if name in charts else violations
             failures.extend(check(name, path.read_bytes()))
     assert not failures, "\n".join(failures)
 

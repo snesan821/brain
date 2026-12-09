@@ -22,7 +22,7 @@ evaluate="$CARGO_TARGET_DIR/release/examples/evaluate"
 version="$(git rev-parse --short HEAD)"
 "$python" -c 'import duckdb,os; c=duckdb.connect(); c.execute("SET extension_directory = ?", [os.environ["BENCH_DUCKDB_EXTENSIONS"]]); c.execute("INSTALL fts")'
 
-read -r -a engines <<< "${BENCH_ENGINES:-brain brain-bm25 bm25s tantivy pisa lucene infino lance sqlite duckdb meilisearch elastic opensearch}"
+read -r -a engines <<< "${BENCH_ENGINES:-brain brain-bm25 bm25s tantivy pisa lucene infino lance sqlite duckdb meilisearch typesense seekstorm qdrant elastic opensearch}"
 quora_engines=("${engines[@]}")
 model=()
 if [[ -n ${BENCH_MODEL:-} && -n ${BENCH_GRAPH:-} ]]; then

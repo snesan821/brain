@@ -149,6 +149,10 @@ Index timings show the median and min–max across four fresh databases per CLI.
 
 Run `python3 benchmarks/bench_rust.py` from a checkout with Cargo, C and C++ compilers, Python, ripgrep, and the SQLite CLI. The runner builds Rust, installs the Python console script in a temporary environment, and prints result counts, formats, and individual index trials. See the [earlier Rust port measurements](benchmarks/RESULTS-rust.md) for the original build profile.
 
-The [held-out Quora results](bench/RESULTS-speed-1.md) cover warm in-process retrieval for the embedded Rust search paths.
+The [retrieval benchmark](REPORT.md) compares the embedded Rust paths with other
+engines on the same machine. It includes held-out Quora quality, warm latency,
+throughput, and index costs. The keyword rerank index stores analyzed tokens in
+a column. Run `brain index --fast` to upgrade an existing keyword snapshot.
+An existing hybrid graph is reused during a keyword-only upgrade.
 
 part of Drumlin Commons · installs and custom builds: [drumlinlabs.si](https://drumlinlabs.si/?ref=github-brain)

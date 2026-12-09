@@ -157,6 +157,15 @@ impl Default for Lexical {
     }
 }
 
+pub fn has_rerank_column(directory: &Path) -> bool {
+    Index::open_in_dir(directory).is_ok_and(|index| {
+        let schema = index.schema();
+        schema
+            .get_field(RERANK_WORDS)
+            .is_ok_and(|field| schema.get_field_entry(field).is_fast())
+    })
+}
+
 pub struct Keyword {
     searcher: Searcher,
     ids: Vec<Column<u64>>,
@@ -245,22 +254,27 @@ impl Keyword {
                     .context("missing passage ID")?;
                 checkpoint("ids");
                 let score = if let Some((query, analyzer)) = query.as_ref().zip(analyzer.as_mut()) {
-                    let coverage = if let Some(column) =
-                        &self.rerank_words[address.segment_ord as usize]
-                    {
-                        let ord = column.ords().first(address.doc_id).context("missing rerank tokens")?;
-                        anyhow::ensure!(column.ord_to_bytes(ord, &mut encoded)?, "invalid rerank token ordinal");
-                        checkpoint("passage_fetch");
-                        encoded_coverage(query, &encoded)
-                    } else {
-                        let document: tantivy::TantivyDocument = self.searcher.doc(address)?;
-                        let body = document
-                            .get_first(self.body)
-                            .and_then(|value| value.as_str())
-                            .context("missing passage body")?;
-                        checkpoint("passage_fetch");
-                        bigram_coverage(query, body, analyzer, &mut previous)
-                    };
+                    let coverage =
+                        if let Some(column) = &self.rerank_words[address.segment_ord as usize] {
+                            let ord = column
+                                .ords()
+                                .first(address.doc_id)
+                                .context("missing rerank tokens")?;
+                            anyhow::ensure!(
+                                column.ord_to_bytes(ord, &mut encoded)?,
+                                "invalid rerank token ordinal"
+                            );
+                            checkpoint("passage_fetch");
+                            encoded_coverage(query, &encoded)
+                        } else {
+                            let document: tantivy::TantivyDocument = self.searcher.doc(address)?;
+                            let body = document
+                                .get_first(self.body)
+                                .and_then(|value| value.as_str())
+                                .context("missing passage body")?;
+                            checkpoint("passage_fetch");
+                            bigram_coverage(query, body, analyzer, &mut previous)
+                        };
                     checkpoint("bigram_coverage");
                     (1.0 - config.phrase_weight) * score / max + config.phrase_weight * coverage
                 } else {
@@ -404,6 +418,8 @@ mod tests {
         writer.commit()?;
         writer.wait_merging_threads()?;
         builder.commit()?;
+        assert!(!has_rerank_column(old.path()));
+        assert!(has_rerank_column(new.path()));
         let old = Keyword::open(old.path())?;
         let new = Keyword::open(new.path())?;
         for query in ["cunning fox", "fox hunting", "cunning", "the", ""] {

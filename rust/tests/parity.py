@@ -339,6 +339,25 @@ def fast_snapshot_regression(harness):
     assert harness.payload("Rust", *flags, "find", "--fast", "tomato") == result
     assert [path for path in workspace.glob(".brain-fast-*")] == [previous]
 
+    metadata = previous / "meta.json"
+    legacy = json.loads(metadata.read_text(encoding="utf-8"))
+    legacy["schema"] = [field for field in legacy["schema"] if field["name"] != "rerank_words"]
+    metadata.write_text(json.dumps(legacy), encoding="utf-8")
+    # The migration copies the graph as an opaque file. No model files are needed for this check.
+    existing_graph = b"existing vector snapshot"
+    (previous / "passages.usearch").write_bytes(existing_graph)
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE meta SET value = 'hybrid' WHERE key = 'fast_ready'")
+        db.execute("UPDATE meta SET value = '1' WHERE key = 'fast_embedded'")
+    assert harness.payload("Rust", *flags, "index", "--fast")["unchanged"] == 1
+    assert not previous.exists()
+    with sqlite3.connect(database) as db:
+        state = dict(db.execute("SELECT key, value FROM meta WHERE key LIKE 'fast_%'"))
+    previous = workspace / state["fast_snapshot"]
+    assert state["fast_ready"] == "hybrid" and state["fast_embedded"] == "1"
+    assert (previous / "passages.usearch").read_bytes() == existing_graph
+    assert harness.payload("Rust", *flags, "find", "--fast", "tomato") == result
+
     note.write_text("Pears and cherries.\n", encoding="utf-8")
     assert harness.payload("Python", *flags, "index")["updated"] == 1
     assert b"stale" in harness.invoke("Rust", *flags, "find", "--fast", "tomato", code=1).stderr

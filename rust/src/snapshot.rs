@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use brain_notes_cli::{
-    fast::{Builder, Keyword, Ranked},
+    fast::{Builder, Keyword, Ranked, has_rerank_column},
     vector::{Encoder, Fusion, Hybrid, Neighbors, SEARCH_EXPANSION, VECTOR_FILE},
 };
 use rusqlite::Connection;
@@ -80,15 +80,21 @@ pub fn build(settings: &Settings, model: Option<&Path>) -> Result<Embedded> {
         let ready = store::metadata(db, "fast_ready")?;
         let count: i64 = db.query_row("SELECT count(*) FROM chunks", [], |row| row.get(0))?;
         let count = usize::try_from(count)?;
-        let has_hybrid = ready.as_deref() == Some("hybrid");
-        if let Some(previous) = &previous
-            && let Ok(path) = directory(&settings.database, previous)
-            && path.join("meta.json").is_file()
-            && (model.is_none() && ready.is_some()
-                || has_hybrid && path.join(VECTOR_FILE).is_file())
+        let existing = previous
+            .as_deref()
+            .and_then(|name| directory(&settings.database, name).ok())
+            .filter(|path| path.join("meta.json").is_file());
+        let graph = existing
+            .as_ref()
+            .filter(|_| ready.as_deref() == Some("hybrid"))
+            .map(|path| path.join(VECTOR_FILE))
+            .filter(|path| path.is_file());
+        let existing_embedded =
+            store::metadata(db, "fast_embedded")?.map_or(Ok(0), |value| value.parse())?;
+        if existing.as_deref().is_some_and(has_rerank_column)
+            && (model.is_none() && ready.is_some() || graph.is_some())
         {
-            let embedded =
-                store::metadata(db, "fast_embedded")?.map_or(Ok(0), |value| value.parse())?;
+            let embedded = existing_embedded;
             return Ok((
                 Embedded {
                     model: brain_notes_cli::vector::MODEL,
@@ -111,7 +117,8 @@ pub fn build(settings: &Settings, model: Option<&Path>) -> Result<Embedded> {
             .transpose()?;
         let mut statement = db.prepare("SELECT id, text FROM chunks ORDER BY id")?;
         let mut rows = statement.query([])?;
-        let mut embedded = 0;
+        let preserve_graph = model.is_none() && graph.is_some();
+        let mut embedded = if preserve_graph { existing_embedded } else { 0 };
         while let Some(row) = rows.next()? {
             let id = u64::try_from(row.get::<_, i64>(0)?)?;
             let text = row.get_ref(1)?.as_str()?;
@@ -123,6 +130,11 @@ pub fn build(settings: &Settings, model: Option<&Path>) -> Result<Embedded> {
         keyword.commit()?;
         if let Some((_, neighbors)) = semantic {
             neighbors.save(&staging.path().join(VECTOR_FILE))?;
+        } else if let Some(graph) = &graph {
+            let destination = staging.path().join(VECTOR_FILE);
+            if fs::hard_link(graph, &destination).is_err() {
+                fs::copy(graph, &destination)?;
+            }
         }
 
         let name = staging
@@ -130,7 +142,11 @@ pub fn build(settings: &Settings, model: Option<&Path>) -> Result<Embedded> {
             .file_name()
             .and_then(|name| name.to_str())
             .context("search snapshot has no UTF-8 file name")?;
-        let ready = if model.is_some() { "hybrid" } else { "keyword" };
+        let ready = if model.is_some() || preserve_graph {
+            "hybrid"
+        } else {
+            "keyword"
+        };
         db.execute(
             "INSERT OR REPLACE INTO meta VALUES
                 ('fast_snapshot', ?), ('fast_ready', ?), ('fast_embedded', ?)",
@@ -141,7 +157,7 @@ pub fn build(settings: &Settings, model: Option<&Path>) -> Result<Embedded> {
                 model: brain_notes_cli::vector::MODEL,
                 embedded,
                 pending: count - embedded,
-                added: embedded,
+                added: if preserve_graph { 0 } else { embedded },
             },
             Some((staging, previous)),
         ))

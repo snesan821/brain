@@ -3,8 +3,14 @@
 from contextlib import contextmanager
 from itertools import islice
 import json
+import base64
+import gzip
+import hashlib
+import ipaddress
 import os
+import secrets
 from pathlib import Path
+import socket
 import sqlite3
 import subprocess
 import threading
@@ -18,7 +24,8 @@ def batched(iterable, size):
 
 
 def rows(path):
-    with path.open(encoding="utf-8") as stream:
+    open_source = gzip.open if path.suffix == ".gz" else open
+    with open_source(path, "rt", encoding="utf-8") as stream:
         yield from map(json.loads, stream)
 
 
@@ -247,7 +254,7 @@ def java_classes():
     import jpype.imports
 
     if not jpype.isJVMStarted():
-        jpype.startJVM("-Xmx2g", "--add-modules=jdk.incubator.vector", classpath=[os.environ["BENCH_ANSERINI_JAR"]])
+        jpype.startJVM("-Xmx2g", "--add-modules=jdk.incubator.vector", classpath=[os.environ["BENCH_ANSERINI_JAR"]], convertStrings=True)
     return jpype.JClass
 
 
@@ -309,8 +316,14 @@ EMBEDDED = {
 
 
 SERVERS = {
-    "meilisearch": ("getmeili/meilisearch:v1.36.0", 7700, "/meili_data", "/health",
+    "meilisearch": ("getmeili/meilisearch:v1.60.0", 7700, "/meili_data", "/health",
                    ["-e", "MEILI_NO_ANALYTICS=true"]),
+    "typesense": ("typesense/typesense:30.2", 8108, "/data", "/health",
+                 ["-e", "TYPESENSE_API_KEY", "-e", "TYPESENSE_DATA_DIR=/data"]),
+    "seekstorm": ("wolfgarbe/seekstorm_server:v5.2.1", 80, "/seekstorm_index", "/",
+                 ["-e", "MASTER_KEY_SECRET"]),
+    "qdrant": ("qdrant/qdrant:v1.20.3", 6333, "/qdrant/storage", "/readyz",
+               ["-e", "QDRANT__TELEMETRY_DISABLED=true"]),
     "elastic": ("docker.elastic.co/elasticsearch/elasticsearch:9.5.7", 9200,
                 "/usr/share/elasticsearch/data", "/",
                 ["-e", "discovery.type=single-node", "-e", "xpack.security.enabled=false",
@@ -326,47 +339,60 @@ class Http:
     def __init__(self, base):
         self.base = base
         self.local = threading.local()
+        self.headers = {}
 
-    def request(self, method, url, *, data=None, body=None, content_type=None):
+    def request(self, method, url, *, data=None, body=None, content_type=None, plain=False):
         import requests
 
         if not hasattr(self.local, "session"):
             self.local.session = requests.Session()
             self.local.session.trust_env = False
-        headers = {"Content-Type": content_type} if content_type else None
+        headers = self.headers.copy()
+        if content_type:
+            headers["Content-Type"] = content_type
         reply = self.local.session.request(method, self.base + url, json=body, data=data,
                                            headers=headers, timeout=120)
         try:
             reply.raise_for_status()
         except requests.HTTPError as exc:
-            raise RuntimeError(f"{method} {url}: {reply.status_code} {reply.text[:500]}") from exc
-        return reply.json() if reply.content else None
+            detail = "" if url == "/api/v1/apikey" else reply.text[:500]
+            raise RuntimeError(f"{method} {url}: {reply.status_code} {detail}") from exc
+        return reply.text if plain else reply.json() if reply.content else None
 
 
 @contextmanager
-def docker_engine(engine, directory, cpus):
+def docker_engine(engine, cpus):
     import requests
 
     image, port, data, health, env = SERVERS[engine]
-    name = f"field-bench-{engine}-{os.getpid()}"
-    directory.chmod(0o777)  # Server images use their own non-root UID.
+    name = f"field-bench-{engine}-{secrets.token_hex(6)}"
+    loopback = str(ipaddress.IPv4Address(socket.INADDR_LOOPBACK))
+    child_env = os.environ.copy()
+    auth = {}
+    if engine == "typesense":
+        auth["X-TYPESENSE-API-KEY"] = child_env["TYPESENSE_API_KEY"] = secrets.token_urlsafe(32)
+    elif engine == "seekstorm":
+        child_env["MASTER_KEY_SECRET"] = secrets.token_urlsafe(32)
+        digest = hashlib.sha256(child_env["MASTER_KEY_SECRET"].encode()).digest()
+        auth["apikey"] = base64.b64encode(digest).decode()
     subprocess.run(["docker", "run", "--pull", "never", "--detach", "--rm", "--name", name,
-                    "--cpuset-cpus", cpus, "--publish", f"127.0.0.1::{port}",
-                    "--mount", f"type=bind,src={directory},dst={data}", *env, image],
-                   check=True, stdout=subprocess.DEVNULL)
+                    "--cpuset-cpus", cpus, "--log-driver", "none", "--publish", f"{loopback}::{port}",
+                    "--mount", f"type=volume,dst={data}", *env, image],
+                   check=True, stdout=subprocess.DEVNULL, env=child_env)
     try:
         host = subprocess.check_output(["docker", "port", name, str(port)], text=True).strip()
         client = Http(f"http://{host}")
         deadline = time.monotonic() + 120
         while True:
             try:
-                client.request("GET", health)
+                client.request("GET", health, plain=True)
                 break
             except (requests.ConnectionError, RuntimeError):
                 if time.monotonic() >= deadline:
                     raise RuntimeError(f"{engine} did not become healthy")
                 time.sleep(0.5)
-        yield client
+        client.headers.update(auth)
+        yield client, (name, data)
     finally:
         subprocess.run(["docker", "stop", name], check=True, stdout=subprocess.DEVNULL)
 
@@ -398,6 +424,8 @@ def meili_build(source, client):
 
 
 def meili_search(client, terms, k):
+    if not terms:
+        return []
     reply = client.request("POST", "/indexes/corpus/search", body={
         "q": terms, "limit": k, "attributesToRetrieve": ["id"], "matchingStrategy": "frequency"
     })
@@ -422,14 +450,100 @@ def elastic_build(source, client):
 
 
 def elastic_search(client, terms, k):
+    if not terms:
+        return []
     reply = client.request("POST", "/corpus/_search?request_cache=false", body={
         "size": k, "query": {"match": {"body": terms}}, "_source": False, "track_total_hits": False
     })
     return [int(hit["_id"]) for hit in reply["hits"]["hits"]]
 
 
+def typesense_build(source, client):
+    client.request("POST", "/collections", body={
+        "name": "corpus", "fields": [{"name": "body", "type": "string"}],
+    })
+    for batch in batched(rows(source), 16_384):
+        body = "\n".join(json.dumps({"id": str(doc_id), "body": text}) for doc_id, text in batch)
+        response = client.request("POST", "/collections/corpus/documents/import?action=create",
+                                  data=body, content_type="text/plain", plain=True)
+        error = next((row for row in map(json.loads, response.splitlines()) if not row["success"]), None)
+        if error is not None:
+            raise RuntimeError(f"Typesense indexing failed: {error.get('error')}")
+
+
+def typesense_search(client, terms, k):
+    if not terms:
+        return []
+    reply = client.request("POST", "/multi_search", body={"searches": [{
+        "collection": "corpus", "q": terms, "query_by": "body", "num_typos": 0,
+        "prefix": False, "per_page": k, "include_fields": "id", "highlight_fields": "none",
+        "use_cache": False, "exhaustive_search": True,
+    }]})["results"][0]
+    if "error" in reply:
+        raise RuntimeError(f"Typesense search failed: {reply['error']}")
+    return [int(hit["document"]["id"]) for hit in reply["hits"]]
+
+
+def seekstorm_build(source, client):
+    response = client.request("POST", "/api/v1/apikey", plain=True, body={
+        "indices_max": 1, "indices_size_max": 100_000, "documents_max": 10_000_000,
+        "operations_max": 10_000_000, "rate_limit": 100_000,
+    })
+    response = response.strip()
+    if response.startswith(('"', "{")):
+        response = json.loads(response)
+    client.headers["apikey"] = response if isinstance(response, str) else response["apikey"]
+    client.request("POST", "/api/v1/index", body={
+        "index_config": {"name": "corpus", "lexical_similarity": "Bm25f",
+                         "tokenizer": "UnicodeAlphanumeric", "stemmer": "None",
+                         "stop_words": "None"},
+        "schema": [{"field": "body", "field_type": "Text", "index_lexical": True, "longest": True},
+                   {"field": "id", "field_type": "String32", "store": True, "index_lexical": False}],
+        "synonyms": [],
+    })
+    for batch in batched(rows(source), 16_384):
+        client.request("POST", "/api/v1/index/0/doc",
+                       body=[{"id": str(doc_id), "body": body} for doc_id, body in batch])
+    client.request("PATCH", "/api/v1/index/0")
+
+
+def seekstorm_search(client, terms, k):
+    if not terms:
+        return []
+    response = client.request("POST", "/api/v1/index/0/query", body={
+        "query_string": terms, "length": k, "result_type": "Topk",
+        "return_documents": {"fields": ["id"]},
+    })
+    return [int(doc["id"]) for doc in response["documents"]]
+
+
+def qdrant_build(source, client):
+    client.request("PUT", "/collections/corpus", body={"shard_number": 1})
+    for batch in batched(rows(source), 8192):
+        client.request("PUT", "/collections/corpus/points?wait=true", body={"points": [
+            {"id": doc, "vector": {}, "payload": {"body": text}} for doc, text in batch
+        ]})
+    client.request("PUT", "/collections/corpus/index?wait=true", body={
+        "field_name": "body",
+        "field_schema": {"type": "text", "tokenizer": "whitespace", "scoring": True},
+    })
+
+
+def qdrant_search(client, terms, k):
+    if not terms:
+        return []
+    reply = client.request("POST", "/collections/corpus/points/query", body={
+        "query": {"text": {"query": terms, "scoring": {"bm25": {"k": 1.2, "b": 0.75}}}},
+        "using": "body", "limit": k, "with_payload": False, "with_vector": False,
+    })
+    return [point["id"] for point in reply["result"]["points"]]
+
+
 HTTP = {
     "meilisearch": (meili_build, meili_search),
+    "typesense": (typesense_build, typesense_search),
+    "seekstorm": (seekstorm_build, seekstorm_search),
+    "qdrant": (qdrant_build, qdrant_search),
     "elastic": (elastic_build, elastic_search),
     "opensearch": (elastic_build, elastic_search),
 }
