@@ -64,7 +64,7 @@ enum Command {
         /// Require a current embedded BM25 index
         #[arg(long, conflicts_with_all = ["hybrid", "legacy_fts5"])]
         fast: bool,
-        /// Use SQLite FTS5 instead of embedded BM25
+        /// Search the SQLite FTS5 index
         #[arg(long, conflicts_with = "hybrid")]
         legacy_fts5: bool,
         /// Combine embedded BM25 and local Potion vectors

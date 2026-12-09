@@ -12,8 +12,10 @@ def test_benchmark_reports_workloads_and_variance():
     count = header.index("result count")
     output = header.index("output format")
     timing_rows = rows[2:]
-    assert len(timing_rows) == 6
+    assert len(timing_rows) == 7
     assert all(row[count].strip() and row[output].strip() for row in timing_rows)
+    assert any("brain find` (embedded)" in row[0] for row in timing_rows)
+    assert any("brain find --legacy-fts5" in row[0] for row in timing_rows)
     baselines = [row[0] for row in timing_rows if "rg" in row[0] or "LIKE" in row[0]]
     assert len(baselines) == 2
     assert all("substring baseline" in name.lower() for name in baselines)

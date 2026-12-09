@@ -119,7 +119,9 @@ def measure(notes, workspace, rust, python, rg, sqlite):
     rust_default_hits = json.loads(warm["rust_default"])["hits"]
     if rust_hits != json.loads(warm["python"]) or not rust_hits["hits"]:
         raise RuntimeError("Rust and Python must return the same nonempty search result")
-    if not rust_default_hits or not warm["rg"] or not warm["sqlite_like"]:
+    if not rust_default_hits:
+        raise RuntimeError("Rust embedded search must return a result")
+    if not warm["rg"] or not warm["sqlite_like"]:
         raise RuntimeError("baseline searches must return matches")
 
     samples = {name: [] for name in queries}

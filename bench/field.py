@@ -405,7 +405,7 @@ def main():
     args.work.mkdir(parents=True, exist_ok=True)
     if args.msmarco and ("brain-hybrid" in args.engines or args.split != "test"):
         parser.error("MS MARCO supports lexical test runs")
-    lockpath = Path(tempfile.gettempdir()) / "brain-speed-evaluation.lock"
+    lockpath = Path(tempfile.gettempdir()) / "brain-retrieval-benchmark.lock"
     with lockpath.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         dataset, corpus, queries, remove_self = msmarco(args) if args.msmarco else quora(args)
@@ -458,12 +458,12 @@ def main():
         measured = {path.stem: json.loads(path.read_text(encoding="utf-8"))
                     for path in sorted(output.glob("*.json"))}
         with (output / "results.csv").open("w", newline="", encoding="utf-8") as out:
-            writer = csv.DictWriter(out, fieldnames=FIELDS)
+            writer = csv.DictWriter(out, fieldnames=FIELDS, lineterminator="\n")
             writer.writeheader()
             writer.writerows(summarize(dataset, args.split, measured, queries, remove_self))
         ranked = normalize_results(measured, queries, remove_self)
         with (output / "agreement.csv").open("w", newline="", encoding="utf-8") as out:
-            writer = csv.writer(out)
+            writer = csv.writer(out, lineterminator="\n")
             writer.writerow(("dataset", "k", "engine_a", "engine_b", "queries", "exact", "overlap"))
             for k in args.cutoffs:
                 for a, b in combinations(sorted(measured), 2):

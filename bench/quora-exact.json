@@ -1,0 +1,20 @@
+{
+  "brain": {
+    "identical": 1000,
+    "ndcg_at_10": "0.801589",
+    "queries": 1000,
+    "rankings_sha256": "99b58844ac3c74844cc6a1fbc387dd9f3fb80296e11aa78c5d6049dfd1a59a8c"
+  },
+  "brain-bm25": {
+    "identical": 1000,
+    "ndcg_at_10": "0.803577",
+    "queries": 1000,
+    "rankings_sha256": "47a129733218f646782d6b0d98278120188d6a7df9c3f11b19ae6f76f2325e42"
+  },
+  "brain-hybrid": {
+    "identical": 1000,
+    "ndcg_at_10": "0.832125",
+    "queries": 1000,
+    "rankings_sha256": "3ba254f00b7d808dd36e502fd79d9984f597c2db91fdb74b7b9f613cd8a04ecb"
+  }
+}

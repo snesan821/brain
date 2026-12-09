@@ -101,7 +101,7 @@ def evaluate(args):
     with tempfile.TemporaryDirectory() as tmp:
         query_file = Path(tmp) / "queries.json"
         query_file.write_text(json.dumps([query["text"] for query in queries]), encoding="utf-8")
-        with open(Path(tempfile.gettempdir()) / "brain-speed-evaluation.lock", "a") as lock:
+        with open(Path(tempfile.gettempdir()) / "brain-retrieval-benchmark.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if args.split == "test" and os.getloadavg()[1] >= 8:
                 raise ValueError("Five-minute load is at least 8")

@@ -137,18 +137,19 @@ rebuild any embedded snapshot you use.
 
 ## Benchmarks
 
-Measured December 8, 2026 on Linux with an Intel Core i7-11800H, the Cargo release build, and Python 3.12.3. The generated corpora contain 10,000 notes with 50,000 passages and 100,000 notes with 500,000 passages. Both CLIs searched for `greenhouse irrigation` through SQLite FTS5 and returned identical ranked JSON. To reproduce the Rust FTS5 timings, pass `--legacy-fts5` to `index` and `find`.
+Measured December 8, 2026 on Linux with an Intel Core i7-11800H, the Cargo release build, and Python 3.12.3. The generated corpora contain 10,000 notes with 50,000 passages and 100,000 notes with 500,000 passages. Both CLIs returned identical ranked JSON for `greenhouse irrigation` through SQLite FTS5. The embedded search was measured on the same generated notes.
 
 | Command | Result count | Output format | 10,000 notes | 100,000 notes |
 | --- | ---: | --- | ---: | ---: |
-| Rust `brain index` | 1 / 1 | JSON summary | 0.390 s (0.387–0.395) | 4.294 s (4.171–4.381) |
-| Python `brain index` | 1 / 1 | JSON summary | 1.462 s (1.396–1.608) | 15.178 s (14.424–15.697) |
-| Rust `brain find` | 10 / 10 | ranked JSON hits | 4.79 / 5.19 ms | 20.67 / 22.92 ms |
-| Python `brain find` | 10 / 10 | ranked JSON hits | 49.27 / 54.04 ms | 67.77 / 75.68 ms |
-| `rg -i -n` (substring baseline) | 2,000 / 20,000 | matching source lines | 13.68 / 14.48 ms | 88.80 / 99.39 ms |
-| SQLite `LIKE` (substring baseline) | 2,000 / 20,000 | pipe-delimited file and passage line | 22.41 / 23.85 ms | 214.45 / 249.17 ms |
+| Rust `brain index --legacy-fts5` | 1 / 1 | JSON summary | 0.340 s (0.323–0.358) | 3.731 s (3.512–3.895) |
+| Python `brain index` | 1 / 1 | JSON summary | 1.239 s (1.215–1.244) | 12.087 s (11.968–12.321) |
+| Rust `brain find` (embedded) | 10 / 10 | ranked JSON hits | 2.14 / 2.26 ms | 2.35 / 2.42 ms |
+| Rust `brain find --legacy-fts5` | 10 / 10 | ranked JSON hits | 3.62 / 3.83 ms | 17.25 / 17.74 ms |
+| Python `brain find` | 10 / 10 | ranked JSON hits | 41.33 / 42.52 ms | 55.70 / 56.07 ms |
+| `rg -i -n` (substring baseline) | 2,000 / 20,000 | matching source lines | 21.24 / 22.10 ms | 181.71 / 183.63 ms |
+| SQLite `LIKE` (substring baseline) | 2,000 / 20,000 | pipe-delimited file and passage line | 18.79 / 19.56 ms | 180.64 / 181.89 ms |
 
-Result counts are shown in corpus-size order. Search timings show the median and p90 of 20 fresh processes after one warm-up per command, including startup and output. For this warm Rust and Python comparison, Rust's median search time was 10.3× faster at 10,000 notes and 3.3× faster at 100,000 notes. The substring baselines emit all matches and illustrate different retrieval workloads.
+Result counts are shown in corpus-size order. Search timings show the median and p90 of 20 fresh processes after one warm-up per command, including startup and output. In the warm Rust and Python FTS5 comparison, Rust's median search time was 11.4× faster at 10,000 notes and 3.2× faster at 100,000 notes. In the warm Rust measurements, embedded search took 2.35 ms p50 versus 17.25 ms p50 for FTS5 at 100,000 notes. The substring baselines emit all matches and illustrate different retrieval workloads.
 
 Index timings show the median and min–max across four fresh databases per CLI. The runner reads the note files before each pair of builds and alternates implementation order. The spread shows index-run variance with the note cache warmed.
 
@@ -156,8 +157,8 @@ Run `python3 benchmarks/bench_rust.py` from a checkout with Cargo, C and C++ com
 
 The [retrieval benchmark](REPORT.md) compares the embedded Rust paths with other
 engines on the same machine. It includes held-out Quora quality, warm latency,
-throughput, and index costs. The keyword rerank index stores analyzed tokens in
-a column. Run `brain index` to upgrade an existing keyword snapshot.
+throughput, and index costs. Keyword reranking reads analyzed tokens from
+memory-mapped segment files. Run `brain index` to upgrade an existing keyword snapshot.
 An existing hybrid graph is reused during a keyword-only upgrade.
 
 part of Drumlin Commons · installs and custom builds: [drumlinlabs.si](https://drumlinlabs.si/?ref=github-brain)
