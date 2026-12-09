@@ -11,5 +11,6 @@ Run `brain index --corpus /absolute/dir`. Use `brain find --json --corpus /absol
 
 Rust `brain index` prepares embedded BM25 for the default `brain find`.
 Use `brain find --legacy-fts5` for the shared SQLite ranking.
+Use `brain index --scored-bm25` followed by `brain find --scored-bm25` to select the scored Rust index.
 For Rust hybrid, run `brain embed --model-dir DIR` and `brain find --hybrid --model-dir DIR`
 with the pinned Potion files. See [Rust setup](README.md#embedded-rust-search).

@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use brain_notes_cli::{
-    fast::{Builder, Keyword, Ranked, has_mapped_rerank},
+    fast::{Builder, Keyword, Ranked, build_scored_bm25, has_mapped_rerank, has_scored_bm25},
     vector::{Encoder, Fusion, Hybrid, Neighbors, SEARCH_EXPANSION, VECTOR_FILE},
 };
 use rusqlite::Connection;
@@ -60,7 +60,7 @@ pub struct Embedded {
     added: usize,
 }
 
-pub fn build(settings: &Settings, model: Option<&Path>) -> Result<Embedded> {
+pub fn build(settings: &Settings, model: Option<&Path>, scored_bm25: bool) -> Result<Embedded> {
     ensure!(
         settings.database.is_file(),
         "index missing; run brain index for this corpus"
@@ -92,6 +92,7 @@ pub fn build(settings: &Settings, model: Option<&Path>) -> Result<Embedded> {
         let existing_embedded =
             store::metadata(db, "fast_embedded")?.map_or(Ok(0), |value| value.parse())?;
         if existing.as_deref().is_some_and(has_mapped_rerank)
+            && (!scored_bm25 || existing.as_deref().is_some_and(has_scored_bm25))
             && (model.is_none() && ready.is_some() || graph.is_some())
         {
             let embedded = existing_embedded;
@@ -128,6 +129,9 @@ pub fn build(settings: &Settings, model: Option<&Path>) -> Result<Embedded> {
             }
         }
         keyword.commit()?;
+        if scored_bm25 {
+            build_scored_bm25(staging.path())?;
+        }
         if let Some((_, neighbors)) = semantic {
             neighbors.save(&staging.path().join(VECTOR_FILE))?;
         } else if let Some(graph) = &graph {
@@ -189,10 +193,13 @@ pub fn search(
     query: &str,
     limit: usize,
     model: Option<&Path>,
+    scored_bm25: bool,
 ) -> Result<Vec<Hit>> {
     let ready = store::metadata(db, "fast_ready")?;
     let instruction = if model.is_some() {
         "hybrid index missing or stale; run brain embed --model-dir DIR"
+    } else if scored_bm25 {
+        "scored BM25 index missing or stale; run brain index --scored-bm25"
     } else {
         "fast index missing or stale; run brain index"
     };
@@ -202,7 +209,12 @@ pub fn search(
     );
     let name = store::metadata(db, "fast_snapshot")?.context(instruction)?;
     let directory = directory(&settings.database, &name)?;
-    let keyword = Keyword::open(&directory).context(instruction)?;
+    let keyword = if scored_bm25 {
+        Keyword::open_scored_bm25(&directory)
+            .context("could not open scored BM25 index; run brain index --scored-bm25")?
+    } else {
+        Keyword::open(&directory).context(instruction)?
+    };
     let ranked: Vec<Ranked> = if let Some(model) = model {
         let encoder = Encoder::open(model)?;
         let neighbors =

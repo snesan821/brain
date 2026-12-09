@@ -49,6 +49,9 @@ enum Command {
         /// Refresh only the SQLite FTS5 index
         #[arg(long)]
         legacy_fts5: bool,
+        /// Build the scored BM25 query index
+        #[arg(long, conflicts_with = "legacy_fts5")]
+        scored_bm25: bool,
         #[arg(long, hide = true, conflicts_with = "legacy_fts5")]
         fast: bool,
     },
@@ -67,6 +70,9 @@ enum Command {
         /// Search the SQLite FTS5 index
         #[arg(long, conflicts_with = "hybrid")]
         legacy_fts5: bool,
+        /// Use the scored BM25 query index
+        #[arg(long, conflicts_with = "legacy_fts5")]
+        scored_bm25: bool,
         /// Combine embedded BM25 and local Potion vectors
         #[arg(long)]
         hybrid: bool,
@@ -327,10 +333,15 @@ fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
         _ => {}
     }
     let settings = Settings::load(cli.paths)?;
-    if let Command::Index { legacy_fts5, .. } = cli.command {
+    if let Command::Index {
+        legacy_fts5,
+        scored_bm25,
+        ..
+    } = cli.command
+    {
         let counts = store::index(&settings)?;
         if !legacy_fts5 {
-            snapshot::build(&settings, None)?;
+            snapshot::build(&settings, None, scored_bm25)?;
         }
         if cli.json {
             return json(out, "index", counts);
@@ -352,7 +363,7 @@ fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
         model_dir: Some(model),
     } = cli.command
     {
-        let result = snapshot::build(&settings, Some(&model))?;
+        let result = snapshot::build(&settings, Some(&model), false)?;
         if cli.json {
             return json(out, "embed", result);
         }
@@ -366,16 +377,19 @@ fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
             limit,
             fast,
             legacy_fts5,
+            scored_bm25,
             hybrid,
             model_dir,
         } => {
-            let hits = if !legacy_fts5 && (fast || hybrid || snapshot::is_ready(db)?) {
+            let hits = if !legacy_fts5 && (fast || hybrid || scored_bm25 || snapshot::is_ready(db)?)
+            {
                 snapshot::search(
                     db,
                     &settings,
                     &query,
                     usize::from(limit),
                     model_dir.as_deref(),
+                    scored_bm25,
                 )?
             } else {
                 search::lexical(db, &query, limit, false)?

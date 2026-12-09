@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use brain_notes_cli::{
-    fast::{Keyword, Lexical, Ranked, analyze, build_block_bm25},
+    fast::{Keyword, Lexical, Ranked, analyze, build_scored_bm25},
     vector::{Encoder, Fusion, Hybrid, Neighbors, SEARCH_EXPANSION, VECTOR_FILE},
 };
 use clap::{Parser, Subcommand, ValueEnum};
@@ -31,7 +31,7 @@ enum Mode {
 
 #[derive(Subcommand)]
 enum Task {
-    BuildBlocks {
+    BuildScored {
         index: PathBuf,
     },
     Analyze {
@@ -47,7 +47,7 @@ enum Task {
         #[arg(long, default_value_t = 11)]
         limit: usize,
         #[arg(long)]
-        block_bm25: bool,
+        scored_bm25: bool,
     },
     Search {
         mode: Mode,
@@ -61,7 +61,7 @@ enum Task {
         #[arg(long, num_args = 1.., default_values_t = [10, 100])]
         cutoffs: Vec<usize>,
         #[arg(long)]
-        block_bm25: bool,
+        scored_bm25: bool,
     },
 }
 
@@ -204,7 +204,7 @@ fn measure(
 
 fn main() -> Result<()> {
     match Args::parse().task {
-        Task::BuildBlocks { index } => build_block_bm25(&index),
+        Task::BuildScored { index } => build_scored_bm25(&index),
         Task::Analyze {
             input,
             output,
@@ -215,18 +215,17 @@ fn main() -> Result<()> {
             queries,
             temperature,
             limit,
-            block_bm25,
+            scored_bm25,
         } => {
             let queries: Vec<String> =
                 serde_json::from_reader(BufReader::new(File::open(queries)?))?;
-            let keyword = open_keyword(&index, block_bm25)?;
+            let keyword = open_keyword(&index, scored_bm25)?;
             observe(&temperature)?;
             for query in &queries {
                 std::hint::black_box(keyword.search(query, limit)?);
             }
             let before = observe(&temperature)?;
             let mut totals = BTreeMap::new();
-            let mut block_replays = 0;
             for query in &queries {
                 let mut last = Instant::now();
                 std::hint::black_box(keyword.search_profiled(
@@ -234,7 +233,6 @@ fn main() -> Result<()> {
                     limit,
                     Lexical::default(),
                     |stage| {
-                        block_replays += usize::from(stage == "block_pass");
                         let now = Instant::now();
                         *totals.entry(stage).or_insert(0) += now.duration_since(last).as_nanos();
                         last = Instant::now();
@@ -249,7 +247,6 @@ fn main() -> Result<()> {
                     "queries": queries.len(),
                     "limit": limit,
                     "nanoseconds": totals,
-                    "block_replays": block_replays,
                 }),
             )?;
             Ok(())
@@ -262,11 +259,11 @@ fn main() -> Result<()> {
             model,
             remove_self,
             cutoffs,
-            block_bm25,
+            scored_bm25,
         } => {
             let queries: Vec<String> =
                 serde_json::from_reader(BufReader::new(File::open(queries)?))?;
-            let keyword = open_keyword(&index, block_bm25)?;
+            let keyword = open_keyword(&index, scored_bm25)?;
             let method = |query: &str, limit: usize| match mode {
                 Mode::Bm25 => keyword.search_with(query, limit, Lexical::BM25),
                 _ => keyword.search(query, limit),
@@ -293,9 +290,9 @@ fn main() -> Result<()> {
     }
 }
 
-fn open_keyword(index: &Path, block_bm25: bool) -> Result<Keyword> {
-    if block_bm25 {
-        Keyword::open_block_bm25(index)
+fn open_keyword(index: &Path, scored_bm25: bool) -> Result<Keyword> {
+    if scored_bm25 {
+        Keyword::open_scored_bm25(index)
     } else {
         Keyword::open(index)
     }

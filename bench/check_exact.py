@@ -30,12 +30,16 @@ def main():
     parser.add_argument("before", type=Path, help="raw output directory from the reference build")
     parser.add_argument("after", type=Path, help="raw output directory from the candidate build")
     parser.add_argument("--engines", nargs="+", default=["brain-bm25", "brain"])
+    parser.add_argument("--candidate-suffix", default="",
+                        help="suffix on candidate engine files, such as -scored")
     args = parser.parse_args()
     queries = load_split(args.data, "test", verify_corpus=True)
     evidence = {}
     for engine in args.engines:
-        before, after = (json.loads((path / f"{engine}.json").read_text(encoding="utf-8"))
-                         for path in (args.before, args.after))
+        before = json.loads((args.before / f"{engine}.json").read_text(encoding="utf-8"))
+        after = json.loads(
+            (args.after / f"{engine}{args.candidate_suffix}.json").read_text(encoding="utf-8")
+        )
         evidence[engine] = compare(before, after, queries, engine)
     print(json.dumps(evidence, indent=2, sort_keys=True))
 

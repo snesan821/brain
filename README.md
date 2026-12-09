@@ -115,6 +115,11 @@ Python-created database or after a Python `index` invalidates the snapshot.
 Use `find --fast` to require a current embedded snapshot or `find --legacy-fts5`
 to select FTS5. Use `index --legacy-fts5` to refresh only SQLite.
 
+To try the Rust scored BM25 index, run `brain index --scored-bm25` and
+`brain find --scored-bm25 "query"` against the same corpus. Use the indexing
+flag again after the corpus changes. This stores precomputed BM25 scores in
+the snapshot and preserves the existing ranking and citations. [Benchmark](REPORT.md)
+
 For Rust hybrid search, put the tokenizer and weights from the March 27, 2026 MIT-licensed
 Potion checkpoint in one directory. [Pinned Potion base 8M files](https://huggingface.co/minishlab/potion-base-8M/tree/bf8b056651a2c21b8d2565580b8569da283cab23)
 

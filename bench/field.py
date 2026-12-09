@@ -26,8 +26,8 @@ from field_engines import EMBEDDED, HTTP, docker_engine, rows
 from quora_splits import load_split, qrels as read_qrels
 
 NATIVE = {"brain": "keyword", "brain-bm25": "bm25", "brain-hybrid": "hybrid"}
-BLOCK_BRAIN = {engine.replace("brain", "brain-block"): mode for engine, mode in NATIVE.items()}
-NATIVE.update(BLOCK_BRAIN)
+SCORED_BRAIN = {f"{engine}-scored": mode for engine, mode in NATIVE.items()}
+NATIVE.update(SCORED_BRAIN)
 HYBRID = {engine for engine, mode in NATIVE.items() if mode == "hybrid"}
 DISK_FLOOR = 15 * 1024**3
 MSMARCO_FULL = 8_841_823
@@ -237,8 +237,8 @@ def open_and_build(engine, directory, source, corpus, args):
     if engine in NATIVE:
         with corpus_input(args, corpus) as (input_path, stdin):
             subprocess.run([args.evaluate, "keyword", input_path, directory], stdin=stdin, check=True)
-        if engine in BLOCK_BRAIN:
-            subprocess.run([args.field, "build-blocks", directory], check=True)
+        if engine in SCORED_BRAIN:
+            subprocess.run([args.field, "build-scored", directory], check=True)
         if engine in HYBRID:
             if args.model is None or args.graph is None:
                 raise ValueError("Brain hybrid needs --model and --graph")
@@ -278,8 +278,8 @@ def measure_engine(engine, source, raw, encoded, corpus, args, remove_self, meas
                 return dict(size=size, build_seconds=seconds, before=before, after=after)
             if engine in NATIVE:
                 flags = ["--model", args.model] if engine in HYBRID else []
-                if engine in BLOCK_BRAIN:
-                    flags.append("--block-bm25")
+                if engine in SCORED_BRAIN:
+                    flags.append("--scored-bm25")
                 result = json.loads(command(args.field, "search", NATIVE[engine], directory, raw,
                                             args.temperature, "--remove-self",
                                             str(remove_self).lower(), *flags,

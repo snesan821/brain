@@ -72,6 +72,9 @@ def golden(harness, name, corpus, notes, chunks):
     indexed = harness.payload("Python", *python_args, "index")
     assert (indexed["notes"], indexed["chunks"]) == (notes, chunks)
     assert harness.payload("Rust", *rust_args, "index") == indexed
+    missing = harness.invoke("Rust", *rust_args, "find", "--scored-bm25", "seedlings", code=1)
+    assert b"run brain index --scored-bm25" in missing.stderr
+    assert harness.payload("Rust", *rust_args, "index", "--scored-bm25")["unchanged"] == notes
     for query in QUERIES:
         args = ("find", "--legacy-fts5", "--", query)
         expected = harness.payload("Python", *python_args, *args)
@@ -81,6 +84,8 @@ def golden(harness, name, corpus, notes, chunks):
         default = harness.payload("Rust", *rust_args, "find", "--", query)
         explicit = harness.payload("Rust", *rust_args, "find", "--fast", "--", query)
         assert default == explicit, (name, query, default, explicit)
+        scored = harness.payload("Rust", *rust_args, "find", "--scored-bm25", "--", query)
+        assert scored == default, (name, query, scored, default)
         if name == "demo":
             assert harness.payload("Rust", "demo", "--", query) == {**expected, "command": "demo"}
     for query in ("greenhouse irrigation", "🔥"):
@@ -88,7 +93,7 @@ def golden(harness, name, corpus, notes, chunks):
         assert (harness.invoke("Python", *python_args, *args).stdout
                 == harness.invoke("Rust", *rust_args, *args).stdout)
     assert len(QUERIES) == len(set(QUERIES)) == 40
-    print(f"{name}: {len(QUERIES)}/{len(QUERIES)} default/explicit fast and Rust/Python FTS5 JSON payloads")
+    print(f"{name}: {len(QUERIES)}/{len(QUERIES)} default, scored, explicit fast, and Rust/Python FTS5 JSON")
 
 
 def interoperability(harness):
