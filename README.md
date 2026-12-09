@@ -158,13 +158,7 @@ Result counts are shown in corpus-size order. Search timings show the median and
 
 Index timings show the median and min–max across four fresh databases per CLI. The runner reads the note files before each pair of builds and alternates implementation order. The spread shows index-run variance with the note cache warmed.
 
-The December 8 scored-index rerun used the same 500,000-passage workload, with ten ranked JSON hits per command and 20 warm process launches per route. [Timing samples](bench/scored-verification.json)
-
-| Rust route | Returned hits | Format | p50 / p90 |
-| --- | ---: | --- | ---: |
-| Default embedded | 10 | ranked JSON hits | 1.856 / 1.915 ms |
-| `--scored-bm25` | 10 | ranked JSON hits | 1.798 / 1.883 ms |
-| `--legacy-fts5` | 10 | ranked JSON hits | 16.715 / 17.374 ms |
+The December 8 scored-index rerun used the same 500,000-passage workload, with ten ranked JSON hits per command and 20 warm process launches per route. The p50 and p90 were 1.856 and 1.915 ms for the default, 1.798 and 1.883 ms for `--scored-bm25`, and 16.715 and 17.374 ms for `--legacy-fts5`. [Timing samples](bench/scored-verification.json)
 
 Run `python3 benchmarks/bench_rust.py` from a checkout with Cargo, C and C++ compilers, Python, ripgrep, and the SQLite CLI. The runner builds Rust, installs the Python console script in a temporary environment, and prints result counts, formats, and individual index trials. See the [earlier Rust port measurements](benchmarks/RESULTS-rust.md) for the original build profile.
 
