@@ -20,7 +20,7 @@ cargo build --manifest-path rust/Cargo.toml --locked --release --example field -
 field="$CARGO_TARGET_DIR/release/examples/field"
 evaluate="$CARGO_TARGET_DIR/release/examples/evaluate"
 version="$(git rev-parse --short HEAD)"
-read -r -a engines <<< "${BENCH_ENGINES:-brain brain-bm25 bm25s tantivy pisa lucene infino lance sqlite duckdb meilisearch seekstorm qdrant elastic opensearch}"
+read -r -a engines <<< "${BENCH_ENGINES:-brain brain-bm25 bm25s tantivy pisa lucene infino lance meilisearch seekstorm qdrant elastic opensearch}"
 read -r -a scale_engines <<< "${BENCH_SCALE_ENGINES:-brain tantivy}"
 for engine in "${engines[@]}" "${scale_engines[@]}"; do
     if [[ $engine == duckdb ]]; then

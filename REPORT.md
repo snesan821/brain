@@ -97,7 +97,7 @@ The measured hybrid top-10 NDCG is 0.832125. Its rebuilt graph SHA-256 is `05b3e
 
 ## MS MARCO, 8,841,823 passages
 
-The scale workload used all 43 positive-judgment queries in the archive's official graded test split. The larger dev split was reserved. Each cutoff has three warm timing passes per concurrency level. At 43 queries, p99 is close to the largest single observation. Brain's build includes streaming and decoding the original ZIP. Tantivy's build reads pre-analyzed tokens from a compressed temporary file and stores passage IDs without passage bodies. [Raw runs](bench/field-msmarco-results.csv) · [Top-k agreement](bench/field-msmarco-agreement.csv)
+The scale workload used all 43 positive-judgment queries in the archive's official graded test split. Each cutoff has three warm timing passes per concurrency level. At 43 queries, p99 is close to the largest single observation. Brain's build includes streaming and decoding the original ZIP. Tantivy's build reads pre-analyzed tokens from a compressed temporary file and stores passage IDs without passage bodies. [Raw runs](bench/field-msmarco-results.csv) · [Top-k agreement](bench/field-msmarco-agreement.csv)
 
 ### Top 10
 
@@ -161,12 +161,16 @@ PISA uses block-max MaxScore with precomputed bounds. Brain uses Tantivy's block
 ## Coverage and disk
 
 - **Typesense 30.2.** Its local server installed and answered health checks. The benchmark process received SIGTERM before it returned both cutoffs, so the report has no complete row.
+- **SQLite FTS5.** The adapter built the complete Quora index. The retrieval job was stopped after roughly eleven and a half minutes, before both cutoffs had returned complete measurements.
+- **DuckDB FTS.** The 2.0.1 codec and extension passed an adapter smoke test. The Quora retrieval trial hit a four-minute execution cap and returned `Query interrupted` before a complete row.
 - **Vespa.** The field review includes its published benchmark. This run did not provision a local application package and feed adapter for the shared Quora tokens.
 - **SeekStorm.** Docker Hub did not have a v5.3.0 manifest. The loopback result uses the available v5.2.1 image. The separate in-process interface was outside the measured configuration.
 - **Qdrant and hybrid rivals.** The Qdrant row uses the payload text index with BM25 scoring. A matched dense-vector and fusion benchmark was not run for Qdrant, Elasticsearch, OpenSearch, LanceDB, Infino, or the other hybrid-capable rivals. Brain's hybrid score uses its pinned local query encoder and graph.
 - **Full MS MARCO.** PISA's merge was stopped with 66,553,053,184 bytes free. The incomplete stage was removed and PISA ran on the named prefix. Infino's full-corpus process received SIGTERM before a complete result. The reason for that signal is unchecked. Brain and Tantivy completed the full corpus comparison.
 - **Research-only engines.** Kosha, Seismic, Vajra, XERJ, ParadeDB, ZBSearch, lucivy, InfiniSearch, IResearch/SereneDB, Summa, Manticore, JASS, standalone PyTerrier, and the Apache Pinot prototype have no complete XPS adapter run. The Seismic wheel build attempted to write to a read-only Rust bootstrap cache. The other names are documented from their published tests.
 - **Scale coverage.** Every other Quora engine lacks a full MS MARCO result. The staged full-corpus work used the same compressed corpus and yielded comparable results for Brain and Tantivy. The PISA comparison uses the separate prefix cohort.
+
+The lowest recorded free space was 66,553,053,184 bytes during the stopped PISA build. After cleanup, free space was 76,282,986,496 bytes. Temporary indexes, model-derived artifacts, install files, and benchmark Docker images were removed.
 
 The displayed footprint uses each engine's reported store size or on-disk files. That includes the vector graph for Brain hybrid. Qdrant and SeekStorm report their data volumes, Elasticsearch and OpenSearch report the primary shard store, and Meilisearch reports used database bytes. Indexes retain different document fields. The shared lane lock serializes these runs. The process namespace limits the host process inventory available from inside the benchmark.
 
@@ -197,3 +201,9 @@ scripts/bench-all.sh
 ```
 
 `BENCH_ENGINES` and `BENCH_SCALE_ENGINES` select space-separated adapters. Set `BENCH_SUBSET_ENGINES` to run the prefix comparison in the same invocation. With `BENCH_MSMARCO_PASSAGES=2000000`, the scale corpus is the original JSONL's first 2,000,000 passages in file order. Use a fresh output directory for an independent rerun. Rankings and per-query latency samples are written outside Git by the runner. The committed CSVs contain the per-pass and median results and pairwise top-k agreement without passage text or query strings.
+
+## Verification
+
+Rust tests, all-target Clippy with warnings denied, all 32 Python tests, public scrub, and Gitleaks passed. The exact-JSON parity suite reported **40/40** on the demo corpus and **40/40** on the generated 10,000-note corpus, including ordered citations. The existing database-path, corpus-identity, legacy identity, Unicode, note-handle, and release-contract checks passed. The older-base failing-test evidence is recorded in the ancestor branch. The new snapshot tests also passed, including a legacy index with a retained graph. The split ledger, `SPLITS.md`, and the split leak-guard tests are byte-for-byte identical to `341c850`.
+
+The benchmark worktree was based on `341c850`. The generated-note CLI timing table in the README comes from that build. The original `rust-1` branch still points to `c3a77d8`, and the preceding benchmark branch still points to `341c850`.
