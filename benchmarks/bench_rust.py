@@ -99,22 +99,27 @@ def measure(notes, workspace, rust, python, rg, sqlite):
         for name in order:
             databases[name].unlink(missing_ok=True)
             before = time.perf_counter()
-            indexed = json.loads(run(*commands[name], "index", "--json"))
+            legacy = ("--legacy-fts5",) if name == "rust" else ()
+            indexed = json.loads(run(*commands[name], "index", *legacy, "--json"))
             timings[name].append(time.perf_counter() - before)
             if (indexed["notes"], indexed["chunks"]) != (notes, notes * 5):
                 raise RuntimeError(f"{name} indexed an unexpected number of notes or passages")
 
+    run(*commands["rust"], "index", "--json")
     queries = {
-        **{name: (*command, "find", QUERY, "--json") for name, command in commands.items()},
+        **{name: (*command, "find", "--legacy-fts5", QUERY, "--json")
+           for name, command in commands.items()},
+        "rust_default": (*commands["rust"], "find", QUERY, "--json"),
         "rg": (rg, "-i", "-n", "--color", "never", "--", QUERY, str(corpus)),
         "sqlite_like": (sqlite, "-batch", "-noheader", "-readonly", "-init", os.devnull,
                         str(databases["python"]), LIKE),
     }
     warm = {name: run(*command) for name, command in queries.items()}
     rust_hits = json.loads(warm["rust"])
+    rust_default_hits = json.loads(warm["rust_default"])["hits"]
     if rust_hits != json.loads(warm["python"]) or not rust_hits["hits"]:
         raise RuntimeError("Rust and Python must return the same nonempty search result")
-    if not warm["rg"] or not warm["sqlite_like"]:
+    if not rust_default_hits or not warm["rg"] or not warm["sqlite_like"]:
         raise RuntimeError("baseline searches must return matches")
 
     samples = {name: [] for name in queries}
@@ -136,6 +141,7 @@ def measure(notes, workspace, rust, python, rg, sqlite):
         },
         "query_output": {
             "rust": {"result_count": len(rust_hits["hits"]), "format": "ranked JSON hits"},
+            "rust_default": {"result_count": len(rust_default_hits), "format": "ranked JSON hits"},
             "python": {"result_count": len(rust_hits["hits"]), "format": "ranked JSON hits"},
             "rg": {"result_count": len(warm["rg"].splitlines()), "format": "matching source lines"},
             "sqlite_like": {"result_count": len(warm["sqlite_like"].splitlines()),

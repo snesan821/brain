@@ -32,7 +32,8 @@ unicode-segmentation = "1.12"
 usearch = "=2.26.6"
 
 [profile.release]
-lto = "thin"
+lto = "fat"
+codegen-units = 1
 strip = "symbols"
 
 [target.'cfg(unix)'.dependencies]

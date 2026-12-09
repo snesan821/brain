@@ -1,10 +1,16 @@
-use std::{path::Path, sync::LazyLock};
+mod rerank;
+
+use std::{
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
 
 use anyhow::{Context, Result};
 use tantivy::{
     Index, IndexReader, ReloadPolicy, Searcher, Term,
     collector::TopDocs,
     columnar::BytesColumn,
+    directory::MmapDirectory,
     doc,
     fastfield::Column,
     query::{BooleanQuery, Occur, TermQuery},
@@ -88,6 +94,8 @@ pub struct Ranked {
 
 pub struct Builder {
     writer: tantivy::IndexWriter,
+    directory: PathBuf,
+    index: Index,
     body: Field,
     passage_id: Field,
     rerank_words: Field,
@@ -112,6 +120,8 @@ impl Builder {
         let writer = index.writer_with_num_threads(1, 96_000_000)?;
         Ok(Self {
             writer,
+            directory: directory.to_owned(),
+            index,
             body,
             passage_id,
             rerank_words,
@@ -131,6 +141,14 @@ impl Builder {
     pub fn commit(mut self) -> Result<()> {
         self.writer.commit()?;
         self.writer.wait_merging_threads()?;
+        let reader: IndexReader = self
+            .index
+            .reader_builder()
+            .reload_policy(ReloadPolicy::Manual)
+            .try_into()?;
+        for segment in reader.searcher().segment_readers() {
+            rerank::build(&self.directory, segment, RERANK_WORDS)?;
+        }
         Ok(())
     }
 }
@@ -157,20 +175,31 @@ impl Default for Lexical {
     }
 }
 
-pub fn has_rerank_column(directory: &Path) -> bool {
+pub fn has_mapped_rerank(directory: &Path) -> bool {
     Index::open_in_dir(directory).is_ok_and(|index| {
         let schema = index.schema();
         schema
             .get_field(RERANK_WORDS)
             .is_ok_and(|field| schema.get_field_entry(field).is_fast())
+            && index.searchable_segment_ids().is_ok_and(|segments| {
+                segments
+                    .into_iter()
+                    .all(|segment| directory.join(rerank::name(segment)).is_file())
+            })
     })
+}
+
+enum RerankTokens {
+    Mapped(rerank::Passages),
+    Column(BytesColumn),
+    StoredPassage,
 }
 
 pub struct Keyword {
     searcher: Searcher,
     ids: Vec<Column<u64>>,
     body: Field,
-    rerank_words: Vec<Option<BytesColumn>>,
+    rerank_tokens: Vec<RerankTokens>,
 }
 
 impl Keyword {
@@ -187,16 +216,25 @@ impl Keyword {
             .iter()
             .map(|segment| segment.fast_fields().u64(ID))
             .collect::<tantivy::Result<_>>()?;
-        let rerank_words = searcher
+        let directory = MmapDirectory::open(directory)?;
+        let rerank_tokens = searcher
             .segment_readers()
             .iter()
-            .map(|segment| segment.fast_fields().bytes(RERANK_WORDS))
-            .collect::<tantivy::Result<_>>()?;
+            .map(|reader| {
+                if let Some(mapped) = rerank::Passages::open(&directory, reader)? {
+                    return Ok(RerankTokens::Mapped(mapped));
+                }
+                Ok(reader
+                    .fast_fields()
+                    .bytes(RERANK_WORDS)?
+                    .map_or(RerankTokens::StoredPassage, RerankTokens::Column))
+            })
+            .collect::<Result<_>>()?;
         Ok(Self {
             searcher,
             ids,
             body,
-            rerank_words,
+            rerank_tokens,
         })
     }
 
@@ -254,8 +292,14 @@ impl Keyword {
                     .context("missing passage ID")?;
                 checkpoint("ids");
                 let score = if let Some((query, analyzer)) = query.as_ref().zip(analyzer.as_mut()) {
-                    let coverage =
-                        if let Some(column) = &self.rerank_words[address.segment_ord as usize] {
+                    let ordinal = address.segment_ord as usize;
+                    let coverage = match &self.rerank_tokens[ordinal] {
+                        RerankTokens::Mapped(passages) => {
+                            let words = passages.get(address.doc_id)?;
+                            checkpoint("passage_fetch");
+                            encoded_coverage(query, words)
+                        }
+                        RerankTokens::Column(column) => {
                             let ord = column
                                 .ords()
                                 .first(address.doc_id)
@@ -266,7 +310,8 @@ impl Keyword {
                             );
                             checkpoint("passage_fetch");
                             encoded_coverage(query, &encoded)
-                        } else {
+                        }
+                        RerankTokens::StoredPassage => {
                             let document: tantivy::TantivyDocument = self.searcher.doc(address)?;
                             let body = document
                                 .get_first(self.body)
@@ -274,7 +319,8 @@ impl Keyword {
                                 .context("missing passage body")?;
                             checkpoint("passage_fetch");
                             bigram_coverage(query, body, analyzer, &mut previous)
-                        };
+                        }
+                    };
                     checkpoint("bigram_coverage");
                     (1.0 - config.phrase_weight) * score / max + config.phrase_weight * coverage
                 } else {
@@ -292,33 +338,54 @@ impl Keyword {
     }
 }
 
-fn query_bigrams(words: &[String]) -> Vec<(&str, &str)> {
+struct QueryBigrams<'a> {
+    pairs: Vec<(&'a str, &'a str)>,
+    first_bytes: u64,
+}
+
+fn first_byte_bit(word: &[u8]) -> u64 {
+    word.first().map_or(0, |byte| 1 << (byte & 63))
+}
+
+fn query_bigrams(words: &[String]) -> QueryBigrams<'_> {
     let mut bigrams: Vec<_> = words
         .windows(2)
         .map(|pair| (pair[0].as_str(), pair[1].as_str()))
         .collect();
     bigrams.sort_unstable();
     bigrams.dedup();
-    bigrams
+    let first_bytes = bigrams.iter().fold(0, |bits, (first, _)| {
+        bits | first_byte_bit(str::as_bytes(first))
+    });
+    QueryBigrams {
+        pairs: bigrams,
+        first_bytes,
+    }
 }
 
-fn encoded_coverage(query: &[(&str, &str)], encoded: &[u8]) -> f32 {
+fn encoded_coverage(query: &QueryBigrams<'_>, encoded: &[u8]) -> f32 {
     let mut words = encoded.split(|byte| *byte == 0);
     let mut previous = words.next().unwrap_or_default();
     let mut matched = 0u64;
+    let complete = (1 << query.pairs.len()) - 1;
     for current in words {
-        if let Ok(index) = query.binary_search_by(|(first, second)| {
-            (str::as_bytes(first), str::as_bytes(second)).cmp(&(previous, current))
-        }) {
+        if first_byte_bit(previous) & query.first_bytes != 0
+            && let Ok(index) = query.pairs.binary_search_by(|(first, second)| {
+                (str::as_bytes(first), str::as_bytes(second)).cmp(&(previous, current))
+            })
+        {
             matched |= 1 << index;
+            if matched == complete {
+                return 1.0;
+            }
         }
         previous = current;
     }
-    matched.count_ones() as f32 / query.len() as f32
+    matched.count_ones() as f32 / query.pairs.len() as f32
 }
 
 fn bigram_coverage(
-    query: &[(&str, &str)],
+    query: &QueryBigrams<'_>,
     text: &str,
     analyzer: &mut TextAnalyzer,
     previous: &mut String,
@@ -326,18 +393,22 @@ fn bigram_coverage(
     previous.clear();
     let mut stream = analyzer.token_stream(text);
     let mut matched = 0u64;
+    let complete = (1 << query.pairs.len()) - 1;
     for _ in 0..MAX_QUERY_TOKENS {
         if !stream.advance() {
             break;
         }
         let current = stream.token().text.as_str();
-        if let Ok(index) = query.binary_search(&(previous.as_str(), current)) {
+        if let Ok(index) = query.pairs.binary_search(&(previous.as_str(), current)) {
             matched |= 1 << index;
+            if matched == complete {
+                return 1.0;
+            }
         }
         previous.clear();
         previous.push_str(current);
     }
-    matched.count_ones() as f32 / query.len() as f32
+    matched.count_ones() as f32 / query.pairs.len() as f32
 }
 
 pub fn analyze(text: &str, limit: usize) -> Vec<String> {
@@ -389,7 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn old_keyword_snapshot_ranks_like_the_new_column() -> Result<()> {
+    fn keyword_ranking_matches_across_rerank_formats() -> Result<()> {
         let old = tempfile::tempdir()?;
         let new = tempfile::tempdir()?;
         let mut schema = Schema::builder();
@@ -418,12 +489,30 @@ mod tests {
         writer.commit()?;
         writer.wait_merging_threads()?;
         builder.commit()?;
-        assert!(!has_rerank_column(old.path()));
-        assert!(has_rerank_column(new.path()));
+        assert!(!has_mapped_rerank(old.path()));
+        assert!(has_mapped_rerank(new.path()));
+        let queries = ["cunning fox", "fox hunting", "cunning", "the", ""];
         let old = Keyword::open(old.path())?;
-        let new = Keyword::open(new.path())?;
-        for query in ["cunning fox", "fox hunting", "cunning", "the", ""] {
-            assert_eq!(old.search(query, 3)?, new.search(query, 3)?);
+        let mapped = Keyword::open(new.path())?;
+        let expected = queries
+            .iter()
+            .map(|query| mapped.search(query, 3))
+            .collect::<Result<Vec<_>>>()?;
+        let segments = mapped
+            .searcher
+            .segment_readers()
+            .iter()
+            .map(|segment| segment.segment_id())
+            .collect::<Vec<_>>();
+        drop(mapped);
+        for segment in segments {
+            std::fs::remove_file(new.path().join(rerank::name(segment)))?;
+        }
+        assert!(!has_mapped_rerank(new.path()));
+        let column = Keyword::open(new.path())?;
+        for (query, expected) in queries.into_iter().zip(expected) {
+            assert_eq!(old.search(query, 3)?, expected);
+            assert_eq!(column.search(query, 3)?, expected);
         }
         Ok(())
     }

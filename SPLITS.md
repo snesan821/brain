@@ -1,6 +1,6 @@
 # BEIR Quora evaluation splits
 
-The corpus has 522,931 passages. Use the original `db-speed-1` data directory,
+The corpus has 522,931 passages. Use the original BEIR data directory,
 including `q1000.json` and `quora/`. Input SHA-256 checksums are in
 [`bench/quora_splits.py`](bench/quora_splits.py). Keep datasets and query text
 outside git.

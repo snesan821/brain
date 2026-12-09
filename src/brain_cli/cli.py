@@ -51,7 +51,9 @@ def parser():
 
     command("index", "Update the index from added, edited, and deleted notes.")
     find = command("find", "Find passages ranked by BM25.", query="words to search for", limit=10)
-    find.add_argument("--hybrid", action="store_true", help="combine BM25 and local embeddings")
+    retrieval = find.add_mutually_exclusive_group()
+    retrieval.add_argument("--hybrid", action="store_true", help="combine BM25 and local embeddings")
+    retrieval.add_argument("--legacy-fts5", action="store_true", help="use SQLite FTS5 (the Python default)")
     command("ask", "Find evidence and identify the newest dated hit.", query="question or topic", limit=8)
     command("why", "Find evidence with decisions first.", query="decision or topic", limit=10)
     recent = command("recent", "List dated passages, newest first.", query="optional topic", limit=20)

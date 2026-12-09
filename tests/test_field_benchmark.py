@@ -36,6 +36,20 @@ def test_non_quora_query_id_is_not_a_passage_self_match(field):
     )
 
 
+def test_exact_check_rejects_rank_changes_even_at_the_same_ndcg(field):
+    from check_exact import compare
+
+    queries = [{"id": "1", "rel": {"2": 1}}]
+
+    def run(rankings):
+        return {"dataset": "BEIR Quora", "split": "test",
+                "result": [{"k": 10, "rankings": [rankings]}]}
+
+    assert compare(run([1, 2, 3, 4]), run([2, 3, 4]), queries, "brain")["identical"] == 1
+    with pytest.raises(ValueError, match="1 ranking changes, NDCG@10 1.000000 -> 1.000000"):
+        compare(run([1, 2, 3, 4]), run([2, 4, 3]), queries, "brain")
+
+
 def test_full_msmarco_corpus_streams_from_the_archive(tmp_path, field):
     if shutil.which("unzip") is None:
         pytest.skip("unzip is required for full MS MARCO runs")

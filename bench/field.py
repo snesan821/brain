@@ -26,7 +26,7 @@ from field_engines import EMBEDDED, HTTP, docker_engine, rows
 from quora_splits import load_split, qrels as read_qrels
 
 NATIVE = {"brain": "keyword", "brain-bm25": "bm25", "brain-hybrid": "hybrid"}
-DISK_FLOOR = 66_000_000_000
+DISK_FLOOR = 15 * 1024**3
 MSMARCO_FULL = 8_841_823
 FIELDS = ("dataset", "split", "engine", "version", "transport", "cpus", "k", "clients", "run",
           "queries", "seconds", "p50_ms", "p95_ms", "p99_ms", "qps", "build_seconds",
@@ -37,7 +37,7 @@ FIELDS = ("dataset", "split", "engine", "version", "transport", "cpus", "k", "cl
 
 def disk(path, needed=0):
     if shutil.disk_usage(path).free - needed < DISK_FLOOR:
-        raise RuntimeError(f"available disk minus {needed} bytes would fall below 66 GB")
+        raise RuntimeError(f"available disk minus {needed} bytes would fall below 15 GiB")
 
 
 def wait_for_load():

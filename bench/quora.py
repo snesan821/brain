@@ -1,4 +1,4 @@
-"""Prepare db-speed-1 inputs and evaluate the embedded Rust search engine."""
+"""Prepare Quora inputs and evaluate the embedded Rust search engine."""
 
 import argparse
 from contextlib import closing
@@ -143,7 +143,7 @@ def main():
     parser.add_argument("--binary", required=True, type=Path)
     subs = parser.add_subparsers(dest="command", required=True)
     build = subs.add_parser("prepare")
-    build.add_argument("--home", type=Path, help="Original db-speed-1 Brain home for vector import")
+    build.add_argument("--home", type=Path, help="Source Brain index directory for vector import")
     build.add_argument("--threads", type=int, default=4)
     search = subs.add_parser("evaluate")
     search.add_argument("--split", choices=["calibration", "test"], required=True)

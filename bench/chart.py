@@ -25,7 +25,7 @@ OFFSETS = (
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("historical", type=Path, help="Original db-speed-1 chart.csv")
+    parser.add_argument("historical", type=Path, help="Original comparison CSV")
     parser.add_argument("keyword", type=Path, help="Embedded Brain keyword summary JSON")
     parser.add_argument("hybrid", type=Path, help="Embedded Brain hybrid summary JSON")
     parser.add_argument("output", type=Path)
@@ -34,7 +34,7 @@ def main():
     with args.historical.open() as stream:
         previous = list(csv.DictReader(stream))
     if len(previous) != len(LABELS):
-        raise ValueError("Expected all twelve original db-speed-1 chart rows")
+        raise ValueError("Expected all twelve original comparison rows")
     keyword, hybrid = [json.loads(path.read_text()) for path in (args.keyword, args.hybrid)]
     figure = plt.figure(figsize=(10.8, 13.5), dpi=100, facecolor=BG)
     figure.text(0.095, 0.951, "BEIR QUORA  /  LOCAL SEARCH", color=MUTED, fontsize=12, weight="bold")

@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use brain_notes_cli::{
-    fast::{Builder, Keyword, Ranked, has_rerank_column},
+    fast::{Builder, Keyword, Ranked, has_mapped_rerank},
     vector::{Encoder, Fusion, Hybrid, Neighbors, SEARCH_EXPANSION, VECTOR_FILE},
 };
 use rusqlite::Connection;
@@ -91,7 +91,7 @@ pub fn build(settings: &Settings, model: Option<&Path>) -> Result<Embedded> {
             .filter(|path| path.is_file());
         let existing_embedded =
             store::metadata(db, "fast_embedded")?.map_or(Ok(0), |value| value.parse())?;
-        if existing.as_deref().is_some_and(has_rerank_column)
+        if existing.as_deref().is_some_and(has_mapped_rerank)
             && (model.is_none() && ready.is_some() || graph.is_some())
         {
             let embedded = existing_embedded;
@@ -179,6 +179,10 @@ pub fn build(settings: &Settings, model: Option<&Path>) -> Result<Embedded> {
     Ok(counts)
 }
 
+pub fn is_ready(db: &Connection) -> Result<bool> {
+    Ok(store::metadata(db, "fast_ready")?.is_some())
+}
+
 pub fn search(
     db: &Connection,
     settings: &Settings,
@@ -190,7 +194,7 @@ pub fn search(
     let instruction = if model.is_some() {
         "hybrid index missing or stale; run brain embed --model-dir DIR"
     } else {
-        "fast index missing or stale; run brain index --fast"
+        "fast index missing or stale; run brain index"
     };
     ensure!(
         ready.is_some() && (model.is_none() || ready.as_deref() == Some("hybrid")),

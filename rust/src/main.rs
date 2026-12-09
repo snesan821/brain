@@ -46,8 +46,10 @@ enum Command {
     /// Update the index from added, edited, and deleted notes.
     #[command(args_override_self = true, infer_long_args = true)]
     Index {
-        /// Prepare the embedded BM25 index for find --fast
+        /// Refresh only the SQLite FTS5 index
         #[arg(long)]
+        legacy_fts5: bool,
+        #[arg(long, hide = true, conflicts_with = "legacy_fts5")]
         fast: bool,
     },
     /// Find passages ranked by BM25.
@@ -59,9 +61,12 @@ enum Command {
         /// Maximum hits
         #[arg(short = 'n', long, default_value_t = 10, value_parser = parse_limit, allow_negative_numbers = true)]
         limit: u16,
-        /// Use the embedded BM25 index
-        #[arg(long, conflicts_with = "hybrid")]
+        /// Require a current embedded BM25 index
+        #[arg(long, conflicts_with_all = ["hybrid", "legacy_fts5"])]
         fast: bool,
+        /// Use SQLite FTS5 instead of embedded BM25
+        #[arg(long, conflicts_with = "hybrid")]
+        legacy_fts5: bool,
         /// Combine embedded BM25 and local Potion vectors
         #[arg(long)]
         hybrid: bool,
@@ -322,9 +327,9 @@ fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
         _ => {}
     }
     let settings = Settings::load(cli.paths)?;
-    if let Command::Index { fast } = cli.command {
+    if let Command::Index { legacy_fts5, .. } = cli.command {
         let counts = store::index(&settings)?;
-        if fast {
+        if !legacy_fts5 {
             snapshot::build(&settings, None)?;
         }
         if cli.json {
@@ -360,10 +365,11 @@ fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
             query,
             limit,
             fast,
+            legacy_fts5,
             hybrid,
             model_dir,
         } => {
-            let hits = if fast || hybrid {
+            let hits = if !legacy_fts5 && (fast || hybrid || snapshot::is_ready(db)?) {
                 snapshot::search(
                     db,
                     &settings,

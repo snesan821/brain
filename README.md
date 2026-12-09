@@ -1,10 +1,12 @@
 # brain
 
-Search local Markdown notes with a CLI that cites the exact file and line. SQLite FTS5 powers the default search, with optional local embeddings for semantic matches.
+Search local Markdown notes with a CLI that cites the exact file and line. The Rust CLI uses an embedded BM25 index by default. The Python CLI uses SQLite FTS5. Both support optional local embeddings.
 
-Install with [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/). Python 3.11 or newer with SQLite FTS5 is required, and no checkout is needed:
+Install the Rust CLI with Cargo and a C and C++ toolchain, or install the Python CLI with [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/). The Python installation requires Python 3.11 or newer with SQLite FTS5. No checkout is needed.
 
 ```sh
+cargo install --locked --git https://github.com/snesan821/brain brain-notes-cli
+# or
 uv tool install git+https://github.com/snesan821/brain
 # or
 pipx install git+https://github.com/snesan821/brain
@@ -92,23 +94,26 @@ cargo install --locked --git https://github.com/snesan821/brain brain-notes-cli
 brain demo --json
 ```
 
-Rust and Python share the `brain` executable name, CLI settings, and SQLite index format. Either implementation can read or update an existing index. Both keep the same default FTS5 ranking and versioned JSON. The Rust build also supports embedded BM25 and Potion search.
+Rust and Python share the `brain` executable name, CLI settings, SQLite index format, and versioned JSON. Either implementation can read or update an existing SQLite index. Pass `brain find --legacy-fts5` to select the matching FTS5 ranking explicitly.
 
 The Rust `brain demo [QUERY]` command indexes and searches the 30 bundled sample notes in a temporary directory. Its default query is `greenhouse irrigation`, and it accepts `--limit` and `--json`.
 
-The default FTS5 path in both implementations normalizes queries to NFC and splits them into runs of Unicode 14.0 letters and numbers. Characters first assigned after Unicode 14.0 act as separators. A shared Unicode 14.0 lowercase mapping deduplicates query terms before SQLite FTS5 ranks the matches. For equal BM25 scores, both implementations sort by ascending passage row ID, including at the result limit.
+The FTS5 path in both implementations normalizes queries to NFC and splits them into runs of Unicode 14.0 letters and numbers. Characters first assigned after Unicode 14.0 act as separators. A shared Unicode 14.0 lowercase mapping deduplicates query terms before SQLite FTS5 ranks the matches. For equal FTS5 scores, both implementations sort by ascending passage row ID, including at the result limit.
 
 ### Embedded Rust search
 
 ```sh
-brain index --fast --corpus ./examples/notes
-brain find --fast --corpus ./examples/notes --json "greenhouse irrigation"
+brain index --corpus ./examples/notes
+brain find --corpus ./examples/notes --json "greenhouse irrigation"
 ```
 
 The fast path uses a memory-mapped inverted index, English stemming and stop
 words, BM25, and a small boost for matching adjacent query terms. It returns
-the same citation fields as ordinary `find`. After notes change, run
-`brain index --fast` to refresh the adjacent snapshot.
+file and line citations from the SQLite database. Run `brain index` to create or
+refresh the adjacent snapshot. Rust `find` falls back to SQLite FTS5 for a
+Python-created database or after a Python `index` invalidates the snapshot.
+Use `find --fast` to require a current embedded snapshot or `find --legacy-fts5`
+to select FTS5. Use `index --legacy-fts5` to refresh only SQLite.
 
 For Rust hybrid search, put the tokenizer and weights from the March 27, 2026 MIT-licensed
 Potion checkpoint in one directory. [Pinned Potion base 8M files](https://huggingface.co/minishlab/potion-base-8M/tree/bf8b056651a2c21b8d2565580b8569da283cab23)
@@ -132,7 +137,7 @@ rebuild any embedded snapshot you use.
 
 ## Benchmarks
 
-Measured December 8, 2026 on Linux with an Intel Core i7-11800H, the Cargo release build, and Python 3.12.3. The generated corpora contain 10,000 notes with 50,000 passages and 100,000 notes with 500,000 passages. Both CLIs searched for `greenhouse irrigation` through the default FTS5 path and returned identical ranked JSON.
+Measured December 8, 2026 on Linux with an Intel Core i7-11800H, the Cargo release build, and Python 3.12.3. The generated corpora contain 10,000 notes with 50,000 passages and 100,000 notes with 500,000 passages. Both CLIs searched for `greenhouse irrigation` through SQLite FTS5 and returned identical ranked JSON. To reproduce the Rust FTS5 timings, pass `--legacy-fts5` to `index` and `find`.
 
 | Command | Result count | Output format | 10,000 notes | 100,000 notes |
 | --- | ---: | --- | ---: | ---: |
@@ -152,7 +157,7 @@ Run `python3 benchmarks/bench_rust.py` from a checkout with Cargo, C and C++ com
 The [retrieval benchmark](REPORT.md) compares the embedded Rust paths with other
 engines on the same machine. It includes held-out Quora quality, warm latency,
 throughput, and index costs. The keyword rerank index stores analyzed tokens in
-a column. Run `brain index --fast` to upgrade an existing keyword snapshot.
+a column. Run `brain index` to upgrade an existing keyword snapshot.
 An existing hybrid graph is reused during a keyword-only upgrade.
 
 part of Drumlin Commons · installs and custom builds: [drumlinlabs.si](https://drumlinlabs.si/?ref=github-brain)

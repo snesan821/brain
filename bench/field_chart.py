@@ -1,4 +1,4 @@
-"""Render measured Quora p50 latencies as a 1080 × 1350 PNG."""
+"""Render measured Quora p50 and p95 latencies as a 1080 × 1350 PNG."""
 
 import argparse
 import csv
@@ -51,7 +51,7 @@ def main():
     draw.text((64, 61), "Quora search latency", font=font(58, bold=True), fill=TEXT)
     draw.text((66, 148), "522,931 passages · 1,000 held-out queries · Intel Core i7-11800H",
               font=font(24), fill=MUTED)
-    draw.text((66, 201), "Warm top-10 median (p50) · lower is faster",
+    draw.text((66, 201), "Warm top-10 latency · one client · lower is faster",
               font=font(28, bold=True), fill=BRAIN)
 
     groups = [(transport, sorted((r for r in rows if r["transport"] == transport),
@@ -60,14 +60,16 @@ def main():
     groups = [(title, group) for title, group in groups if group]
     values = [float(row["p50_ms"]) for row in rows]
     low = 10 ** math.floor(math.log10(min(values) / 1.3))
-    high = max(10 ** math.ceil(math.log10(max(values))), low * 10)
-    start, end = 382, 928
+    high = max(10 ** math.ceil(math.log10(max(float(row["p95_ms"]) for row in rows))), low * 10)
+    start, end = 368, 788
+    draw.text((915, 256), "p50 ms", font=font(21, bold=True), fill=MUTED, anchor="ra")
+    draw.text((1015, 256), "p95 ms", font=font(21, bold=True), fill=MUTED, anchor="ra")
 
     def x(value):
         return start + (end - start) * math.log(value / low) / math.log(high / low)
 
-    spacing = min(62, 855 // (len(rows) + len(groups)))
-    y = 274
+    spacing = min(92, 806 // (len(rows) + len(groups)))
+    y = 298
     area_bottom = y + spacing * (len(rows) + len(groups)) + len(groups) * 6
     steps = range(math.ceil(math.log10(low)), math.floor(math.log10(high)) + 1)
     for power in steps:
@@ -83,13 +85,16 @@ def main():
         for row in group:
             engine = row["engine"]
             value = float(row["p50_ms"])
+            tail = float(row["p95_ms"])
             color = BRAIN if engine.startswith("brain") else HTTP if title == "loopback HTTP" else EMBEDDED
             draw.text((65, y), NAMES.get(engine, engine), font=font(25, bold=engine.startswith("brain")),
                       fill=TEXT, anchor="lm")
-            right = x(value)
-            draw.rounded_rectangle((start, y - 13, right, y + 13), radius=7, fill=color)
-            draw.text((right + 12, y), f"{value:.6f}", font=font(20, bold=True),
-                      fill=TEXT, anchor="lm")
+            left, right = x(value), x(tail)
+            draw.line((left, y, right, y), fill=color, width=3)
+            draw.ellipse((left - 7, y - 7, left + 7, y + 7), fill=color)
+            draw.ellipse((right - 7, y - 7, right + 7, y + 7), fill=BACKGROUND, outline=color, width=3)
+            for x_position, measure in ((915, value), (1015, tail)):
+                draw.text((x_position, y), f"{measure:.3f}", font=font(21), fill=TEXT, anchor="rm")
             y += spacing
         y += 6
 
@@ -98,7 +103,7 @@ def main():
     draw.line((65, 1217, 1015, 1217), fill=GRID, width=2)
     draw.text((65, 1248), "Median of three passes per engine. Search through returned IDs.",
               font=font(21), fill=MUTED)
-    draw.text((65, 1282), "Compare p95, QPS and ranking quality in the linked benchmark report.",
+    draw.text((65, 1282), "Filled dot shows p50. Hollow dot shows p95.",
               font=font(21), fill=MUTED)
     image.save(args.output)
 

@@ -4,7 +4,7 @@ December 8, 2026, Intel Core i7-11800H, 522,931 passages. Brain ran the original
 1,000 seed-42 BEIR test queries in the same order with the original qrels.
 [Split and timing protocol](../SPLITS.md)
 
-The first twelve rows come from the December 6–7 db-speed-1 report. Its load
+The first twelve rows come from the December 6–7 retrieval benchmark. Its load
 column records one-minute load at collection time. Historical p50 and p95
 ranges are copied as reported. New rows give the median of three serial passes
 at each percentile, with the observed p50 range and the five-minute load at

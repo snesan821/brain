@@ -1,0 +1,44 @@
+"""Verify the ordered Quora top 10 against an earlier field benchmark run."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+from field import normalize_results, quality
+from quora_splits import load_split
+
+
+def compare(before, after, queries, engine):
+    for run in (before, after):
+        if (run["dataset"], run["split"]) != ("BEIR Quora", "test"):
+            raise ValueError("Expected raw field results for the Quora test split")
+    old = normalize_results({engine: before}, queries, True)[engine, 10]
+    new = normalize_results({engine: after}, queries, True)[engine, 10]
+    mismatches = [query["id"] for a, b, query in zip(old, new, queries, strict=True) if a != b]
+    old_ndcg, new_ndcg = (f"{quality(ranks, queries)[0]:.6f}" for ranks in (old, new))
+    if mismatches or old_ndcg != new_ndcg:
+        raise ValueError(f"{engine}: {len(mismatches)} ranking changes, NDCG@10 {old_ndcg} -> {new_ndcg}")
+    fingerprint = hashlib.sha256(json.dumps(new, separators=(",", ":")).encode()).hexdigest()
+    return {"queries": len(queries), "identical": len(new), "ndcg_at_10": new_ndcg,
+            "rankings_sha256": fingerprint}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("data", type=Path, help="directory with the original corpus and query input")
+    parser.add_argument("before", type=Path, help="raw output directory from the reference build")
+    parser.add_argument("after", type=Path, help="raw output directory from the candidate build")
+    parser.add_argument("--engines", nargs="+", default=["brain-bm25", "brain"])
+    args = parser.parse_args()
+    queries = load_split(args.data, "test", verify_corpus=True)
+    evidence = {}
+    for engine in args.engines:
+        before, after = (json.loads((path / f"{engine}.json").read_text(encoding="utf-8"))
+                         for path in (args.before, args.after))
+        evidence[engine] = compare(before, after, queries, engine)
+    print(json.dumps(evidence, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

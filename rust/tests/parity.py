@@ -55,6 +55,9 @@ class Harness:
         return json.loads(self.invoke(language, "--json", *args, **options).stdout)
 
     def equal(self, *args, env=None):
+        if "find" in args:
+            position = args.index("find") + 1
+            args = (*args[:position], "--legacy-fts5", *args[position:])
         expected = self.payload("Python", *args, env=env)
         actual = self.payload("Rust", *args, env=env)
         assert expected == actual, (args, expected, actual)
@@ -70,19 +73,22 @@ def golden(harness, name, corpus, notes, chunks):
     assert (indexed["notes"], indexed["chunks"]) == (notes, chunks)
     assert harness.payload("Rust", *rust_args, "index") == indexed
     for query in QUERIES:
-        args = ("find", "--", query)
+        args = ("find", "--legacy-fts5", "--", query)
         expected = harness.payload("Python", *python_args, *args)
         # Full deltas include scores, metadata, citation, line range, and the original query.
         actual = harness.payload("Rust", *rust_args, *args)
         assert expected == actual, (name, query, expected, actual)
+        default = harness.payload("Rust", *rust_args, "find", "--", query)
+        explicit = harness.payload("Rust", *rust_args, "find", "--fast", "--", query)
+        assert default == explicit, (name, query, default, explicit)
         if name == "demo":
             assert harness.payload("Rust", "demo", "--", query) == {**expected, "command": "demo"}
     for query in ("greenhouse irrigation", "🔥"):
-        args = ("find", "--", query)
+        args = ("find", "--legacy-fts5", "--", query)
         assert (harness.invoke("Python", *python_args, *args).stdout
                 == harness.invoke("Rust", *rust_args, *args).stdout)
     assert len(QUERIES) == len(set(QUERIES)) == 40
-    print(f"{name}: {len(QUERIES)}/{len(QUERIES)} exact JSON payloads and ordered citations")
+    print(f"{name}: {len(QUERIES)}/{len(QUERIES)} default/explicit fast and Rust/Python FTS5 JSON payloads")
 
 
 def interoperability(harness):
@@ -320,11 +326,14 @@ def fast_snapshot_regression(harness):
     harness.payload("Python", *flags, "index")
     missing = harness.invoke("Rust", *flags, "find", "--fast", "tomato", code=1)
     assert b"fast index missing or stale" in missing.stderr
+    assert harness.payload("Rust", *flags, "find", "tomato") == harness.equal(*flags, "find", "tomato")
 
-    assert harness.payload("Rust", *flags, "index", "--fast")["unchanged"] == 1
+    assert harness.payload("Rust", *flags, "index")["unchanged"] == 1
     result = harness.payload("Rust", *flags, "find", "--fast", "tomato")
     assert result["mode"] == "bm25" and result["hits"][0]["cite"] == "note.md:1"
-    assert harness.equal(*flags, "find", "tomato")["hits"]
+    assert harness.payload("Rust", *flags, "find", "tomato") == result
+    assert harness.equal(*flags, "find", "tomato") != result
+    assert b"--legacy-fts5" in harness.invoke("Rust", "find", "--help").stdout
     with sqlite3.connect(database) as db:
         previous = workspace / db.execute(
             "SELECT value FROM meta WHERE key = 'fast_snapshot'"
@@ -338,6 +347,18 @@ def fast_snapshot_regression(harness):
     assert b"differs from the pinned Potion model" in failed.stderr
     assert harness.payload("Rust", *flags, "find", "--fast", "tomato") == result
     assert [path for path in workspace.glob(".brain-fast-*")] == [previous]
+
+    mapped = list(previous.glob("*.words-v1"))
+    assert len(mapped) == 1
+    mapped[0].unlink()
+    assert harness.payload("Rust", *flags, "find", "tomato") == result
+    assert harness.payload("Rust", *flags, "index")["unchanged"] == 1
+    assert not previous.exists()
+    with sqlite3.connect(database) as db:
+        previous = workspace / db.execute(
+            "SELECT value FROM meta WHERE key = 'fast_snapshot'"
+        ).fetchone()[0]
+    assert len(list(previous.glob("*.words-v1"))) == 1
 
     metadata = previous / "meta.json"
     legacy = json.loads(metadata.read_text(encoding="utf-8"))
@@ -362,6 +383,7 @@ def fast_snapshot_regression(harness):
     assert harness.payload("Python", *flags, "index")["updated"] == 1
     assert b"stale" in harness.invoke("Rust", *flags, "find", "--fast", "tomato", code=1).stderr
     assert harness.equal(*flags, "find", "pear")["hits"]
+    assert harness.payload("Rust", *flags, "find", "pear") == harness.equal(*flags, "find", "pear")
     assert harness.payload("Rust", *flags, "index", "--fast")["unchanged"] == 1
     assert not previous.exists()
     assert harness.payload("Rust", *flags, "find", "--fast", "tomato")["hits"] == []

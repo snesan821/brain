@@ -176,7 +176,7 @@ The displayed footprint uses each engine's reported store size or on-disk files.
 
 | Retained input | Path | Bytes |
 | --- | --- | ---: |
-| BEIR MS MARCO archive | `/tmp/brain-speed-2-datasets/msmarco.zip` | 1,082,258,632 |
+| BEIR MS MARCO archive | `BENCH_MSMARCO` | 1,082,258,632 |
 | Existing Quora inputs | `BENCH_DATA/quora/` | 65,177,166 |
 | Existing Quora sampled-query file | `BENCH_DATA/q1000.json` | 110,733 |
 
