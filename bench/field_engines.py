@@ -525,7 +525,7 @@ def qdrant_build(source, client):
         ]})
     client.request("PUT", "/collections/corpus/index?wait=true", body={
         "field_name": "body",
-        "field_schema": {"type": "text", "tokenizer": "whitespace", "scoring": True},
+        "field_schema": {"type": "text", "tokenizer": "word", "scoring": True},
     })
 
 

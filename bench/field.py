@@ -1,7 +1,7 @@
 """Build indexes and measure public retrieval engines on a fixed split."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from itertools import combinations
 import csv
 import fcntl
@@ -27,6 +27,7 @@ from quora_splits import load_split, qrels as read_qrels
 
 NATIVE = {"brain": "keyword", "brain-bm25": "bm25", "brain-hybrid": "hybrid"}
 DISK_FLOOR = 66_000_000_000
+MSMARCO_FULL = 8_841_823
 FIELDS = ("dataset", "split", "engine", "version", "transport", "cpus", "k", "clients", "run",
           "queries", "seconds", "p50_ms", "p95_ms", "p99_ms", "qps", "build_seconds",
           "index_bytes", "ndcg10", "recall100", "exact_vs_brain", "overlap_vs_brain",
@@ -88,9 +89,10 @@ def msmarco(args):
             texts = {row["_id"]: row["text"] for row in map(json.loads, stream)
                      if row["_id"] in sources}
         corpus = args.work / f"msmarco-{args.passages}.jsonl"
-        if not corpus.exists():
-            full = archive.getinfo("msmarco/corpus.jsonl").file_size
-            disk(args.work, full if args.passages == 8_841_823 else 900_000_000)
+        needs_raw = any(engine in NATIVE for engine in args.engines)
+        encoded = args.work / f"encoded-{corpus.stem}.jsonl.gz"
+        if args.passages != MSMARCO_FULL and not corpus.exists() and (needs_raw or not encoded.exists()):
+            disk(args.work, 900_000_000)
             temp = corpus.with_suffix(".tmp")
             try:
                 with archive.open("msmarco/corpus.jsonl") as stream, temp.open("wb") as out:
@@ -103,7 +105,27 @@ def msmarco(args):
     return dataset, corpus, [dict(id=q, text=texts[q], rel=qrels[q]) for q in ids], False
 
 
-def encode_inputs(field, corpus, queries, directory, *, native_only=False, compact=False):
+@contextmanager
+def corpus_input(args, corpus):
+    if args.msmarco and args.passages == MSMARCO_FULL:
+        with subprocess.Popen(
+            ["unzip", "-p", args.msmarco, "msmarco/corpus.jsonl"], stdout=subprocess.PIPE
+        ) as unpack:
+            try:
+                yield "/dev/stdin", unpack.stdout
+            except BaseException:
+                unpack.terminate()
+                raise
+            finally:
+                unpack.stdout.close()
+            if unpack.wait():
+                raise RuntimeError("MS MARCO corpus decompression failed")
+    else:
+        yield corpus, None
+
+
+def encode_inputs(args, corpus, queries, *, native_only=False):
+    field, directory, compact = args.field, args.work, bool(args.msmarco)
     source = directory / (f"encoded-{corpus.stem}.jsonl.gz" if compact else "encoded.jsonl")
     raw_queries = directory / "queries.json"
     raw_queries.write_text(json.dumps([q["text"] for q in queries]), encoding="utf-8")
@@ -114,7 +136,7 @@ def encode_inputs(field, corpus, queries, directory, *, native_only=False, compa
     with query_source.open("w", encoding="utf-8") as out:
         for query in queries:
             out.write(json.dumps({"_id": query["id"], "text": query["text"]}) + "\n")
-    if source.exists() and source.stat().st_mtime < corpus.stat().st_mtime:
+    if source.exists() and corpus.exists() and source.stat().st_mtime < corpus.stat().st_mtime:
         source.unlink()
     vocabulary = source.with_suffix(".vocabulary.json") if compact else directory / "vocabulary.json"
     if not source.exists():
@@ -123,24 +145,25 @@ def encode_inputs(field, corpus, queries, directory, *, native_only=False, compa
         temp = source.with_suffix(".tmp")
         open_source = gzip.open if compact else open
         write_options = {"compresslevel": 1} if compact else {}
-        with subprocess.Popen([field, "analyze", corpus, "/dev/stdout"],
-                              stdout=subprocess.PIPE, text=True, encoding="utf-8") as proc:
-            try:
-                with open_source(temp, "wt", encoding="utf-8", **write_options) as out:
-                    for count, (doc, terms) in enumerate(map(json.loads, proc.stdout)):
-                        if count % 4096 == 0:
-                            disk(directory, 16_000_000)
-                        tokens = " ".join(
-                            f"t{terms_to_ids.setdefault(term, len(terms_to_ids)):07x}" for term in terms
-                        )
-                        out.write(json.dumps([int(doc), tokens]) + "\n")
-            except Exception:
-                proc.terminate()
-                temp.unlink(missing_ok=True)
-                raise
-            if proc.wait():
-                temp.unlink(missing_ok=True)
-                raise RuntimeError("corpus analysis failed")
+        with corpus_input(args, corpus) as (input_path, stdin):
+            with subprocess.Popen([field, "analyze", input_path, "/dev/stdout"], stdin=stdin,
+                                  stdout=subprocess.PIPE, text=True, encoding="utf-8") as proc:
+                try:
+                    with open_source(temp, "wt", encoding="utf-8", **write_options) as out:
+                        for count, (doc, terms) in enumerate(map(json.loads, proc.stdout)):
+                            if count % 4096 == 0:
+                                disk(directory, 16_000_000)
+                            tokens = " ".join(
+                                f"t{terms_to_ids.setdefault(term, len(terms_to_ids)):07x}" for term in terms
+                            )
+                            out.write(json.dumps([int(doc), tokens]) + "\n")
+                except Exception:
+                    proc.terminate()
+                    temp.unlink(missing_ok=True)
+                    raise
+                if proc.wait():
+                    temp.unlink(missing_ok=True)
+                    raise RuntimeError("corpus analysis failed")
         vocabulary.write_text(json.dumps(terms_to_ids), encoding="utf-8")
         temp.rename(source)
     terms_to_ids = json.loads(vocabulary.read_text(encoding="utf-8"))
@@ -201,7 +224,8 @@ def open_and_build(engine, directory, source, corpus, args):
         return sum(p.stat().st_size for p in index.rglob("*") if p.is_file())
 
     if engine in NATIVE:
-        command(args.evaluate, "keyword", corpus, directory)
+        with corpus_input(args, corpus) as (input_path, stdin):
+            subprocess.run([args.evaluate, "keyword", input_path, directory], stdin=stdin, check=True)
         if engine == "brain-hybrid":
             if args.model is None or args.graph is None:
                 raise ValueError("Brain hybrid needs --model and --graph")
@@ -360,7 +384,7 @@ def main():
     parser.add_argument("--model", type=Path)
     parser.add_argument("--graph", type=Path)
     parser.add_argument("--msmarco", type=Path)
-    parser.add_argument("--passages", type=int, choices=[8_841_823, 2_000_000], default=8_841_823)
+    parser.add_argument("--passages", type=int, choices=[MSMARCO_FULL, 2_000_000], default=MSMARCO_FULL)
     parser.add_argument("--brain-version", default="working tree")
     parser.add_argument("--split", choices=["test", "calibration"], default="test")
     parser.add_argument("--cutoffs", type=int, nargs="+", default=[10, 100])
@@ -378,9 +402,10 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         dataset, corpus, queries, remove_self = msmarco(args) if args.msmarco else quora(args)
         source, raw, encoded = encode_inputs(
-            args.field, corpus, queries, args.work, compact=bool(args.msmarco),
-            native_only=all(engine in NATIVE for engine in args.engines),
+            args, corpus, queries, native_only=all(engine in NATIVE for engine in args.engines),
         )
+        if args.msmarco and not any(engine in NATIVE for engine in args.engines):
+            corpus.unlink(missing_ok=True)
         output = args.output
         output.mkdir(parents=True, exist_ok=True)
         for engine in args.engines:

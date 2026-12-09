@@ -20,9 +20,14 @@ cargo build --manifest-path rust/Cargo.toml --locked --release --example field -
 field="$CARGO_TARGET_DIR/release/examples/field"
 evaluate="$CARGO_TARGET_DIR/release/examples/evaluate"
 version="$(git rev-parse --short HEAD)"
-"$python" -c 'import duckdb,os; c=duckdb.connect(); c.execute("SET extension_directory = ?", [os.environ["BENCH_DUCKDB_EXTENSIONS"]]); c.execute("INSTALL fts")'
-
 read -r -a engines <<< "${BENCH_ENGINES:-brain brain-bm25 bm25s tantivy pisa lucene infino lance sqlite duckdb meilisearch typesense seekstorm qdrant elastic opensearch}"
+read -r -a scale_engines <<< "${BENCH_SCALE_ENGINES:-${engines[*]}}"
+for engine in "${engines[@]}" "${scale_engines[@]}"; do
+    if [[ $engine == duckdb ]]; then
+        "$python" -c 'import duckdb,os; c=duckdb.connect(); c.execute("SET extension_directory = ?", [os.environ["BENCH_DUCKDB_EXTENSIONS"]]); c.execute("INSTALL fts")'
+        break
+    fi
+done
 quora_engines=("${engines[@]}")
 model=()
 if [[ -n ${BENCH_MODEL:-} && -n ${BENCH_GRAPH:-} ]]; then
@@ -37,7 +42,6 @@ run=(taskset -c "$BENCH_LANE" "$python" bench/field.py)
     --engines "${quora_engines[@]}" "${model[@]}"
 
 if [[ -n ${BENCH_MSMARCO:-} ]]; then
-    read -r -a scale_engines <<< "${BENCH_SCALE_ENGINES:-${engines[*]}}"
     "${run[@]}" "${common[@]}" --work "$BENCH_WORK/msmarco" --output "$BENCH_OUTPUT/msmarco" \
         --msmarco "$BENCH_MSMARCO" --passages "${BENCH_MSMARCO_PASSAGES:-8841823}" \
         --engines "${scale_engines[@]}"

@@ -1,6 +1,6 @@
 # Brain retrieval benchmark
 
-The held-out field results, calibration profiles, and ranking checks are presented separately below. Results from the previous benchmark are available with the [frozen configuration and prior measurements](bench/RESULTS-speed-1.md).
+On the 522,931-passage BEIR Quora corpus and one Intel Core i7-11800H, PISA answered warm in-process top-10 queries in 0.239093 ms p50 at 0.804363 NDCG@10, versus Brain keyword at 0.573245 ms p50 and 0.801589 NDCG@10. Results from the previous benchmark are available with the [frozen configuration and prior measurements](bench/RESULTS-speed-1.md).
 
 ## Published field
 
@@ -49,6 +49,44 @@ The BEIR Quora corpus contains 522,931 passages. The pinned 1,000-query seed-42 
 
 Brain sees the original text and runs its pinned analyzer in process. Configurable rivals take the same terms after the analyzer and a lossless word-ID mapping, so their measured query times exclude that analysis and their measured build times exclude the common preprocessing. Native BM25 formulas, tie breaks, and ranking heuristics can differ. Meilisearch and Typesense use their lexical ranking algorithms.
 
+## Quora results
+
+### Top 10
+
+| Engine | Transport | p50 ms | p95 ms | p99 ms | QPS @1 | QPS @8 | QPS @16 | Build s | Index MiB | NDCG@10 | Recall@100 | Exact vs Brain |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| PISA | in-process | 0.239093 | 1.017462 | 1.558733 | 2,928.93 | 2,911.40 | 3,217.77 | 2.52 | 76.34 | 0.804363 | — | 0.136000 |
+| Brain plain BM25 | in-process | 0.460626 | 2.045062 | 3.413073 | 1,456.80 | 3,634.19 | 3,535.49 | 3.41 | 49.79 | 0.803577 | — | 0.410000 |
+| Brain keyword | in-process | 0.573245 | 2.296218 | 3.833906 | 1,242.56 | 2,946.59 | 2,993.57 | 3.25 | 49.79 | 0.801589 | — | 1.000000 |
+| Infino | in-process | 0.632691 | 0.988539 | 1.227573 | 1,507.93 | 2,049.19 | 1,998.28 | 1.72 | 30.78 | 0.803864 | — | 0.355000 |
+| Lucene / Anserini | in-process | 0.659154 | 1.461399 | 2.439673 | 1,128.05 | 2,597.04 | 2,682.44 | 7.83 | 14.85 | 0.804039 | — | 0.227000 |
+| bm25s | in-process | 0.665792 | 0.935939 | 1.141722 | 1,480.60 | 3,024.61 | 2,970.10 | 8.91 | 37.80 | 0.802948 | — | 0.100000 |
+| Brain hybrid | in-process | 0.904932 | 2.854187 | 4.619873 | 858.46 | 2,215.85 | 2,213.37 | 3.19 | 379.23 | 0.832125 | — | 0.000000 |
+| LanceDB | in-process | 1.094675 | 2.397580 | 3.530829 | 775.20 | 1,724.38 | 1,802.69 | 1.52 | 28.34 | 0.804000 | — | 0.133000 |
+| Tantivy | in-process | 1.553166 | 2.313899 | 2.830216 | 710.60 | 1,435.38 | 1,423.58 | 1.67 | 9.54 | 0.805363 | — | 0.320000 |
+| Elasticsearch | loopback HTTP | 1.916749 | 2.820065 | 3.507297 | 496.36 | 1,022.48 | 1,162.33 | 12.59 | 29.47 | 0.804063 | — | 0.366000 |
+
+Brain keyword ranks p50 #3/10, p95 #6/10, p99 #9/10, QPS@1 #5/10, QPS@8 #3/10, QPS@16 #3/10, build time #6/10, index size #7/10, NDCG@10 #10/10.
+
+### Top 100
+
+| Engine | Transport | p50 ms | p95 ms | p99 ms | QPS @1 | QPS @8 | QPS @16 | Build s | Index MiB | NDCG@10 | Recall@100 | Exact vs Brain |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| PISA | in-process | 0.540788 | 1.636310 | 2.515116 | 1,484.30 | 1,658.22 | 1,516.34 | 2.52 | 76.34 | 0.804860 | 0.975509 | 0.001000 |
+| bm25s | in-process | 0.673027 | 0.887422 | 1.025319 | 1,485.06 | 3,028.47 | 2,938.46 | 8.91 | 37.80 | 0.802754 | 0.973944 | 0.001000 |
+| Infino | in-process | 0.795384 | 1.269013 | 1.562862 | 1,188.71 | 1,688.43 | 1,723.25 | 1.72 | 30.78 | 0.803864 | 0.974278 | 0.020000 |
+| Brain plain BM25 | in-process | 0.882873 | 3.127106 | 5.407573 | 837.98 | 1,963.87 | 2,046.95 | 3.41 | 49.79 | 0.803318 | 0.974278 | 0.037000 |
+| Brain keyword | in-process | 1.019601 | 3.203366 | 5.501107 | 750.91 | 1,770.33 | 1,723.74 | 3.25 | 49.79 | 0.801562 | 0.974580 | 1.000000 |
+| Brain hybrid | in-process | 1.312441 | 3.600305 | 5.765681 | 606.87 | 1,547.05 | 1,557.59 | 3.19 | 379.23 | 0.834943 | 0.979554 | 0.000000 |
+| Lucene / Anserini | in-process | 1.576739 | 2.411586 | 3.237891 | 519.56 | 1,177.45 | 1,179.13 | 7.83 | 14.85 | 0.804039 | 0.972944 | 0.001000 |
+| Tantivy | in-process | 1.599652 | 2.356050 | 2.820480 | 690.91 | 1,406.99 | 1,389.42 | 1.67 | 9.54 | 0.805363 | 0.976009 | 0.025000 |
+| LanceDB | in-process | 1.972579 | 3.988603 | 5.618382 | 449.85 | 908.48 | 952.16 | 1.52 | 28.34 | 0.802203 | 0.974278 | 0.001000 |
+| Elasticsearch | loopback HTTP | 3.051861 | 4.164123 | 4.987230 | 313.67 | 790.02 | 817.47 | 12.59 | 29.47 | 0.804063 | 0.974278 | 0.028000 |
+
+Brain keyword ranks p50 #5/10, p95 #7/10, p99 #8/10, QPS@1 #5/10, QPS@8 #3/10, QPS@16 #3/10, build time #6/10, index size #7/10, NDCG@10 #10/10, Recall@100 #4/10.
+
+The measured hybrid top-10 NDCG is 0.832125. Its rebuilt graph SHA-256 is `05b3e6dab2c95d6c475576ba98f35da25727c2c356f747879c01ddfc9e2778bf`. The keyword score matches the prior value to the reported six decimals. The loopback server uses the same corpus and scoring program as the in-process runs. Its client-side timings include HTTP and result decoding. [Per-run and median CSV](bench/field-quora-results.csv) · [Pairwise agreement](bench/field-quora-agreement.csv) · [1080 × 1350 chart](bench/quora-1080x1350.png)
+
 ## Keyword profiling and optimization
 
 The 512-query calibration split selected the column layout. All four variants produced identical ordered IDs for all 512 queries at both cutoffs. The ranker retains the frozen query analyzer, BM25 score, candidate pool, bigram weight, and tie ordering. The hybrid ranker continues to use plain BM25 during fusion.
@@ -70,7 +108,7 @@ PISA uses block-max MaxScore with precomputed bounds. Brain uses Tantivy's block
 
 ## Reproduce
 
-The benchmark runs on Linux with Python 3.11 or later, Cargo, and the Python packages in [field-requirements.txt](bench/field-requirements.txt). The timing command expects an exclusive CPU lane, a Linux package temperature sensor, and the selected Docker images already installed. Lucene uses JDK 21 and the Anserini 2.4.0 fat JAR from the Pyserini 2.5.0 distribution. Set `JAVA_HOME` to the JDK and `BENCH_ANSERINI_JAR` to the JAR path. The Docker adapter pins CPU affinity, binds a loopback port, disables retained container logs and uses an automatically removed data volume.
+The benchmark runs on Linux with Python 3.11 or later, Cargo, unzip, and the Python packages in [field-requirements.txt](bench/field-requirements.txt). The timing command expects an exclusive CPU lane, a Linux package temperature sensor, and the selected Docker images already installed. Lucene uses JDK 21 and the Anserini 2.4.0 fat JAR from the Pyserini 2.5.0 distribution. Set `JAVA_HOME` to the JDK and `BENCH_ANSERINI_JAR` to the JAR path. The Docker adapter pins CPU affinity, binds a loopback port, disables retained container logs and uses an automatically removed data volume.
 
 Extract the original [BEIR Quora archive](https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/quora.zip) so that `BENCH_DATA/quora/corpus.jsonl` exists. The runner regenerates the exact seed-42 ledger input if `q1000.json` is absent. It validates the committed split and corpus checksums. For MS MARCO use the original [BEIR passage archive](https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/msmarco.zip). The measured archive SHA-256 is `f46aed8343564261c27228b7cf22dde5c9a70143fe34dc3c589bd5322308712a`.
 

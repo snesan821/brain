@@ -1,7 +1,10 @@
 """The same ranking and scoring rules apply to every field adapter."""
 
 import math
+import shutil
 from pathlib import Path
+from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 
@@ -28,3 +31,18 @@ def test_non_quora_query_id_is_not_a_passage_self_match(field):
     ranking = field.normalize([1, 2], query, 10, False)
     assert field.quality([ranking], [query]) == (1, 1)
     assert field.quality([list(reversed(ranking))], [query])[0] < 1
+
+
+def test_full_msmarco_corpus_streams_from_the_archive(tmp_path, field):
+    if shutil.which("unzip") is None:
+        pytest.skip("unzip is required for full MS MARCO runs")
+    archive = tmp_path / "msmarco.zip"
+    document = b'{"_id":"1","text":"a passage"}\n'
+    with ZipFile(archive, "w") as output:
+        output.writestr("msmarco/corpus.jsonl", document)
+    args = SimpleNamespace(msmarco=archive, passages=field.MSMARCO_FULL)
+    extracted = tmp_path / "corpus.jsonl"
+    with field.corpus_input(args, extracted) as (filename, stream):
+        assert filename == "/dev/stdin"
+        assert stream.read() == document
+    assert not extracted.exists()
