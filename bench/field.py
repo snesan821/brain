@@ -26,6 +26,9 @@ from field_engines import EMBEDDED, HTTP, docker_engine, rows
 from quora_splits import load_split, qrels as read_qrels
 
 NATIVE = {"brain": "keyword", "brain-bm25": "bm25", "brain-hybrid": "hybrid"}
+BLOCK_BRAIN = {engine.replace("brain", "brain-block"): mode for engine, mode in NATIVE.items()}
+NATIVE.update(BLOCK_BRAIN)
+HYBRID = {engine for engine, mode in NATIVE.items() if mode == "hybrid"}
 DISK_FLOOR = 15 * 1024**3
 MSMARCO_FULL = 8_841_823
 FIELDS = ("dataset", "split", "engine", "version", "transport", "cpus", "k", "clients", "run",
@@ -234,7 +237,9 @@ def open_and_build(engine, directory, source, corpus, args):
     if engine in NATIVE:
         with corpus_input(args, corpus) as (input_path, stdin):
             subprocess.run([args.evaluate, "keyword", input_path, directory], stdin=stdin, check=True)
-        if engine == "brain-hybrid":
+        if engine in BLOCK_BRAIN:
+            subprocess.run([args.field, "build-blocks", directory], check=True)
+        if engine in HYBRID:
             if args.model is None or args.graph is None:
                 raise ValueError("Brain hybrid needs --model and --graph")
             os.link(args.graph, directory / "passages.usearch")
@@ -272,7 +277,9 @@ def measure_engine(engine, source, raw, encoded, corpus, args, remove_self, meas
             if not measure_search:
                 return dict(size=size, build_seconds=seconds, before=before, after=after)
             if engine in NATIVE:
-                flags = ["--model", args.model] if engine == "brain-hybrid" else []
+                flags = ["--model", args.model] if engine in HYBRID else []
+                if engine in BLOCK_BRAIN:
+                    flags.append("--block-bm25")
                 result = json.loads(command(args.field, "search", NATIVE[engine], directory, raw,
                                             args.temperature, "--remove-self",
                                             str(remove_self).lower(), *flags,
@@ -403,7 +410,7 @@ def main():
     args = parser.parse_args()
     args.work = args.work.resolve()
     args.work.mkdir(parents=True, exist_ok=True)
-    if args.msmarco and ("brain-hybrid" in args.engines or args.split != "test"):
+    if args.msmarco and (HYBRID.intersection(args.engines) or args.split != "test"):
         parser.error("MS MARCO supports lexical test runs")
     lockpath = Path(tempfile.gettempdir()) / "brain-retrieval-benchmark.lock"
     with lockpath.open("a") as lock:

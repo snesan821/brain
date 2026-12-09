@@ -1,5 +1,17 @@
 # Brain retrieval benchmark
 
+## Custom BM25 prototype
+
+The prototype uses memory-mapped document windows and precomputed BM25 contributions, with a bitmap and score bound for each nonempty term window. It traverses the cheapest required posting list when the score bounds prove a term must match. A reference replay handles rankings that could change when floating-point addition is reordered. The implementation uses Brain's own posting format and executor. [Ding and Suel, SIGIR 2011](https://doi.org/10.1145/2009916.2010048) · [Mallia et al., WSDM 2021](https://doi.org/10.1145/3437963.3441813) · [PISA workshop paper, July 25, 2019](https://research.engineering.nyu.edu/~suel/papers/pisa-ossirc19.pdf)
+
+An initial paired run used one snapshot on the Intel Core i7-11800H and compared warm top-10 retrieval on the pinned 1,000-query Quora test split. All three Brain modes returned 1,000 identical ordered top tens. The custom path is available in the benchmark example.
+
+| Mode | Reference p50 / p95 (ms) | Custom p50 / p95 (ms) | NDCG@10 |
+| --- | ---: | ---: | ---: |
+| Plain BM25 | 0.488 / 2.238 | 0.592 / 2.439 | 0.803577 |
+| Keyword | 0.615 / 2.608 | 0.845 / 3.248 | 0.801589 |
+| Hybrid | 1.004 / 3.099 | 1.352 / 4.025 | 0.832125 |
+
 ## Public claim
 
 On the 522,931-passage BEIR Quora corpus with 1,000 held-out queries on an Intel Core i7-11800H, Brain plain BM25 returned warm top-10 results at 0.405 ms p50 and 0.803577 NDCG@10, compared with PISA, the fastest measured rival at 0.219 ms p50 and 0.804363 NDCG@10.

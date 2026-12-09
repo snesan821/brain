@@ -1,3 +1,4 @@
+mod blocks;
 mod rerank;
 
 use std::{
@@ -200,10 +201,31 @@ pub struct Keyword {
     ids: Vec<Column<u64>>,
     body: Field,
     rerank_tokens: Vec<RerankTokens>,
+    blocks: Option<Vec<blocks::Segment>>,
+}
+
+/// Build the BM25 query index for an immutable keyword snapshot.
+#[doc(hidden)]
+pub fn build_block_bm25(directory: &Path) -> Result<()> {
+    let index = Index::open_in_dir(directory)?;
+    let reader: IndexReader = index
+        .reader_builder()
+        .reload_policy(ReloadPolicy::Manual)
+        .try_into()?;
+    blocks::build(directory, &reader.searcher(), index.schema().get_field(TEXT)?)
 }
 
 impl Keyword {
     pub fn open(directory: &Path) -> Result<Self> {
+        Self::open_with_backend(directory, false)
+    }
+
+    #[doc(hidden)]
+    pub fn open_block_bm25(directory: &Path) -> Result<Self> {
+        Self::open_with_backend(directory, true)
+    }
+
+    fn open_with_backend(directory: &Path, block_bm25: bool) -> Result<Self> {
         let index = Index::open_in_dir(directory)?;
         let body = index.schema().get_field(TEXT)?;
         let reader: IndexReader = index
@@ -217,6 +239,18 @@ impl Keyword {
             .map(|segment| segment.fast_fields().u64(ID))
             .collect::<tantivy::Result<_>>()?;
         let directory = MmapDirectory::open(directory)?;
+        let blocks = if block_bm25 {
+            Some(searcher
+                .segment_readers()
+                .iter()
+                .map(|reader| {
+                    blocks::Segment::open(&directory, reader)?
+                        .context("BM25 query index missing")
+                })
+                .collect::<Result<_>>()?)
+        } else {
+            None
+        };
         let rerank_tokens = searcher
             .segment_readers()
             .iter()
@@ -235,7 +269,42 @@ impl Keyword {
             ids,
             body,
             rerank_tokens,
+            blocks,
         })
+    }
+
+    fn bm25(
+        &self,
+        terms: &[String],
+        pool: usize,
+        checkpoint: &mut impl FnMut(&'static str),
+    ) -> Result<Vec<blocks::Hit>> {
+        if let Some(segments) = &self.blocks {
+            let mut local = [blocks::Candidate::EMPTY; 64];
+            let mut large;
+            let storage = if pool <= local.len() {
+                &mut local[..pool]
+            } else {
+                large = vec![blocks::Candidate::EMPTY; pool];
+                &mut large
+            };
+            let mut top = blocks::Top::new(storage, terms.len());
+            for (ordinal, segment) in segments.iter().enumerate() {
+                segment.retrieve(terms, ordinal as u32, &mut top)?;
+            }
+            if top.definitive() {
+                return Ok(top.hits().collect());
+            }
+            checkpoint("block_pass");
+        }
+        let clauses = terms.iter().map(|token| {
+            let term = Term::from_field_text(self.body, token);
+            (
+                Occur::Should,
+                Box::new(TermQuery::new(term, IndexRecordOption::WithFreqs)) as Box<_>,
+            )
+        }).collect();
+        Ok(self.searcher.search(&BooleanQuery::new(clauses), &TopDocs::with_limit(pool))?)
     }
 
     pub fn search(&self, text: &str, limit: usize) -> Result<Vec<Ranked>> {
@@ -260,24 +329,12 @@ impl Keyword {
         if terms.is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
-        let clauses = terms
-            .iter()
-            .map(|token| {
-                let term = Term::from_field_text(self.body, token);
-                (
-                    Occur::Should,
-                    Box::new(TermQuery::new(term, IndexRecordOption::WithFreqs)) as Box<_>,
-                )
-            })
-            .collect();
         let pool = if rerank {
             limit.max(config.candidates)
         } else {
             limit
         };
-        let hits = self
-            .searcher
-            .search(&BooleanQuery::new(clauses), &TopDocs::with_limit(pool))?;
+        let hits = self.bm25(&terms, pool, &mut checkpoint)?;
         checkpoint("bm25");
         let max = hits.first().map_or(1.0, |hit| hit.0.max(f32::MIN_POSITIVE));
         let query = rerank.then(|| query_bigrams(&terms));
@@ -514,6 +571,65 @@ mod tests {
             assert_eq!(old.search(query, 3)?, expected);
             assert_eq!(column.search(query, 3)?, expected);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn block_index_preserves_bm25_and_keyword_rankings() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let builder = Builder::create(directory.path())?;
+        let mut state = 42u64;
+        let vocabulary = ["ant", "bear", "crow", "deer", "emu", "fox", "goat", "hare"];
+        for doc in 0..6_500 {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let mut text = String::new();
+            for (index, word) in vocabulary.iter().enumerate() {
+                for _ in 0..((state >> (index * 4)) & 3) {
+                    text.push_str(word);
+                    text.push(' ');
+                }
+            }
+            // Passage IDs are deliberately unrelated to the document-order tie breaker.
+            builder.add(6_500 - doc, &text)?;
+        }
+        builder.commit()?;
+        assert!(Keyword::open_block_bm25(directory.path()).is_err());
+        build_block_bm25(directory.path())?;
+        let reference = Keyword::open(directory.path())?;
+        let custom = Keyword::open_block_bm25(directory.path())?;
+        for query in [
+            "",
+            "the",
+            "unknown",
+            "ant",
+            "bear fox",
+            "bear unknown fox",
+            "bear fox bear",
+            "hare goat ant deer emu",
+            "hare goat ant deer emu fox bear crow",
+            &"ant bear ".repeat(45),
+        ] {
+            for limit in [0, 1, 10, 24, 65, 200] {
+                for config in [Lexical::BM25, Lexical::default()] {
+                    let ids = |index: &Keyword| -> Result<Vec<u64>> {
+                        Ok(index
+                            .search_with(query, limit, config)?
+                            .into_iter()
+                            .map(|hit| hit.id)
+                            .collect())
+                    };
+                    assert_eq!(ids(&custom)?, ids(&reference)?, "{query} at {limit}");
+                }
+            }
+        }
+        let segment = &reference.searcher.segment_readers()[0];
+        let path = directory.path().join(blocks::name(segment.segment_id()));
+        drop(custom);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)?
+            .set_len(12)?;
+        assert!(Keyword::open_block_bm25(directory.path()).is_err());
         Ok(())
     }
 }
