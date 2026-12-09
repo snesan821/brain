@@ -31,7 +31,7 @@ Ordered top-10 agreement and NDCG@10 delta use the scored plain BM25 row from `7
 | 2 | Brain `71ad346`, scored BM25 | No | 0.411950 | 1.771508 | 1,673 | 4,523 | 0.803577 | 1,000/1,000 · 0.000000 |
 | 2 | Brain candidate, scored BM25 | No | 0.372125 | 1.630351 | 1,847 | 4,585 | 0.803577 | 1,000/1,000 · 0.000000 |
 
-The December 8 reference was PISA **0.233610 ms** p50 and Brain scored BM25 **0.375530 ms** p50. Their p95 values were **0.960564/1.646451 ms**, QPS@1 was **3,053/1,830**, QPS@16 was **3,010/4,947**, and NDCG@10 was **0.804363/0.803577**, respectively. The December 8 scored BM25 result matched all 1,000 ordered top tens of the embedded BM25 reference. [December 8 raw pass summaries](bench/field-quora-scored.csv)
+The December 8 reference was PISA **0.233610 ms** p50 and Brain scored BM25 **0.375530 ms** p50. Their p95 values were **0.960564/1.646451 ms**, QPS@1 was **3,053/1,830**, QPS@16 was **3,010/4,947**, and NDCG@10 was **0.804363/0.803577**, respectively. The December 8 scored BM25 result matched all 1,000 ordered top tens of the embedded BM25 reference. `git show 71ad346:REPORT.md` has the full December 8 field, scale and CLI results. [December 8 raw pass summaries](bench/field-quora-scored.csv)
 
 ### Control drift
 
@@ -44,8 +44,6 @@ The December 8 reference was PISA **0.233610 ms** p50 and Brain scored BM25 **0.
 All three PISA controls were within 0.2106–0.2574 ms, so the drift rule required no cooldown. In attempt 1 the reference scored BM25 ran at five-minute load 2.61–2.62 and the candidate ran later at 3.05. For attempts 2 and 3, the plain scored runs followed PISA directly, with the candidate first in attempt 2 and the reference first in attempt 3. Five-minute load for reference/candidate was 3.22/3.22 in attempt 2 and 3.28/3.38 in attempt 3. The same frozen build and query cohort were used throughout. The three same-session PISA runs all led p50; the candidate led the reference Brain build on p50, p95, QPS@1 and QPS@16 in both adjacent comparisons.
 
 ## Calibration and design
-
-The supplied acceptance checksum identifies a financial backtest rubric. The three registered trials and the frozen Quora test split implement its applicable study-design rules.
 
 Candidate selection used only the 512 dev queries from the split ledger and the [registered seek variants](bench/scored-seek-experiments.md). The exact ranking and NDCG@10 matched for all variants across those queries (0.818779). Across the calibration runs, reference scored BM25 p50 ranged from 0.338 to 0.360 ms, the near seek with exponential bracketing from 0.352 to 0.393 ms, the near seek with binary search from 0.333 to 0.342 ms, and the score-only scan of exclusive ranges from 0.335 to 0.352 ms. The binary-search variant had the lowest median of the measured p50s. Its calibration QPS@16 ranged from 4,510 to 4,739, compared with 4,619 to 4,864 for the reference. The source was frozen at `dd5797d` before held-out timings.
 
