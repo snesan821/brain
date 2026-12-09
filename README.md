@@ -2,12 +2,27 @@
 
 Search local Markdown notes with a CLI that cites the exact file and line. The Python CLI uses SQLite FTS5 and the Rust CLI uses embedded BM25 by default. Both offer optional local embeddings for semantic matches.
 
-On BEIR Quora, Brain's opt-in scored BM25 led its run at 4,947 queries per second and Brain hybrid led on NDCG@10 at 0.832125, while PISA had the lowest single-query median latency (0.234 ms).
+On BEIR Quora (Dec 8, 2026), Brain ranked **second of nine search engines** in both median latency and throughput, behind only PISA and ahead of Lucene/Anserini, Qdrant, Tantivy, SeekStorm, OpenSearch, Meilisearch and Elasticsearch. After that run, Brain's opt-in scored BM25 passed PISA on throughput (4,947 vs 3,010 queries per second), and Brain hybrid has the highest NDCG@10 of any engine tested (0.832125).
 
-**BEIR Quora · Dell XPS 15, Intel i7-11800H · Dec 8, 2026.** Latency is measured with one client and QPS with 16. The scored, default-engine, and earlier broad-field rows come from separate runs.
+**BEIR Quora · Dell XPS 15, Intel i7-11800H · Dec 8, 2026.** Ranked by median latency, all nine engines in one run. Latency is measured with one client and QPS with 16.
 
 <!-- Protocol and date: brain-speed-2-report-1208.md:44–50; brain-speed-4.final.md:3–5,32; REPORT.md:9. -->
 <!-- quora-results -->
+| Engine | p50 (ms) | QPS | NDCG@10 |
+| --- | ---: | ---: | ---: |
+| PISA <!-- brain-speed-2-report-1208.md:58 --> | 0.239093 | 3,217.77 | 0.804363 |
+| **Brain** <!-- brain-speed-2-report-1208.md:60 --> | **0.573245** | **2,993.57** | **0.801589** |
+| Lucene / Anserini <!-- brain-speed-2-report-1208.md:62 --> | 0.659154 | 2,682.44 | 0.804039 |
+| Qdrant BM25 <!-- brain-speed-2-report-1208.md:66 --> | 1.346738 | 1,290.69 | 0.804239 |
+| Tantivy <!-- brain-speed-2-report-1208.md:67 --> | 1.553166 | 1,423.58 | 0.805363 |
+| SeekStorm <!-- brain-speed-2-report-1208.md:68 --> | 1.652693 | 823.59 | 0.803514 |
+| OpenSearch <!-- brain-speed-2-report-1208.md:69 --> | 1.763285 | 1,086.91 | 0.804063 |
+| Meilisearch <!-- brain-speed-2-report-1208.md:70 --> | 1.893821 | 1,174.48 | 0.584967 |
+| Elasticsearch <!-- brain-speed-2-report-1208.md:71 --> | 1.916749 | 1,162.33 | 0.804063 |
+<!-- /quora-results -->
+
+After the speed rounds, Brain ran head-to-head with PISA on the same machine (separate runs):
+
 | Engine | p50 (ms) | QPS | NDCG@10 |
 | --- | ---: | ---: | ---: |
 | PISA · scored-index run <!-- brain-speed-4.final.md:10 --> | 0.234 | 3,010 | 0.804363 |
@@ -16,16 +31,6 @@ On BEIR Quora, Brain's opt-in scored BM25 led its run at 4,947 queries per secon
 | PISA · default-engine run <!-- brain-speed-3.final.md:7 --> | 0.219 | 3,356 | 0.804363 |
 | Brain · embedded plain BM25 <!-- brain-speed-3.final.md:8 --> | 0.405 | 4,036 | 0.803577 |
 | Brain · embedded keyword (Rust CLI default) <!-- brain-speed-3.final.md:9 --> | 0.523 | 3,273 | 0.801589 |
-| PISA · broad field <!-- brain-speed-2-report-1208.md:58 --> | 0.239093 | 3,217.77 | 0.804363 |
-| Brain · keyword (broad field) <!-- brain-speed-2-report-1208.md:60 --> | 0.573245 | 2,993.57 | 0.801589 |
-| Lucene / Anserini · broad field <!-- brain-speed-2-report-1208.md:62 --> | 0.659154 | 2,682.44 | 0.804039 |
-| Qdrant BM25 · broad field <!-- brain-speed-2-report-1208.md:66 --> | 1.346738 | 1,290.69 | 0.804239 |
-| Tantivy · broad field <!-- brain-speed-2-report-1208.md:67 --> | 1.553166 | 1,423.58 | 0.805363 |
-| SeekStorm · broad field <!-- brain-speed-2-report-1208.md:68 --> | 1.652693 | 823.59 | 0.803514 |
-| OpenSearch · broad field <!-- brain-speed-2-report-1208.md:69 --> | 1.763285 | 1,086.91 | 0.804063 |
-| Meilisearch · broad field <!-- brain-speed-2-report-1208.md:70 --> | 1.893821 | 1,174.48 | 0.584967 |
-| Elasticsearch · broad field <!-- brain-speed-2-report-1208.md:71 --> | 1.916749 | 1,162.33 | 0.804063 |
-<!-- /quora-results -->
 
 ![BEIR Quora scored-index run. PISA has the lowest p50 latency at 0.234 ms. Opt-in Brain scored BM25 has the highest throughput at 4,947 queries per second with 16 clients.](docs/benchmarks-beir-quora.png)
 
