@@ -19,10 +19,10 @@ queries to select a candidate. Freeze the source before running the
    score can enter the collector. Stop in the same position if an offer
    raises the cutoff past the block bound.
 
-Both variants use the existing 128-posting blocks, bounds, cursor order,
+All variants use the existing 128-posting blocks, bounds, cursor order,
 floating-point contributions, and collector. Prefer the lowest calibration
 median p50 among candidates with exact ranking agreement and compare its
-p95 and throughput. The final pass requires 1,000 identical ordered top tens,
-NDCG@10 within 0.005 of the reference, and a same-session PISA control within
-0.2106–0.2574 ms. Compare uncached retrieval at top ten after removing self
-matches. PISA uses the pinned field adapter and parameters.
+p95 and throughput. Beating PISA requires a lower uncached p50, 1,000 identical
+ordered top tens, NDCG@10 within 0.005 of the reference, and a same-session PISA
+control within 0.2106–0.2574 ms. Compare uncached retrieval at top ten after
+removing self matches. PISA uses the pinned field adapter and parameters.
