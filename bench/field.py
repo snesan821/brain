@@ -40,6 +40,14 @@ def disk(path, needed=0):
         raise RuntimeError(f"available disk minus {needed} bytes would fall below 66 GB")
 
 
+def wait_for_load():
+    deadline = time.monotonic() + 1800
+    while os.getloadavg()[1] >= 8:
+        if time.monotonic() >= deadline:
+            raise RuntimeError("five-minute load did not drop below 8 within 30 minutes")
+        time.sleep(1)
+
+
 def observe(sensor):
     load = os.getloadavg()
     if load[1] >= 8:
@@ -290,9 +298,9 @@ def quality(rankings, queries):
     ndcg, recall = [], []
     for rank, query in zip(rankings, queries, strict=True):
         relevant = query["rel"]
-        gain = sum((2 ** relevant.get(doc, 0) - 1) / math.log2(i + 2)
+        gain = sum(relevant.get(doc, 0) / math.log2(i + 2)
                    for i, doc in enumerate(rank[:10]))
-        ideal = sum((2 ** value - 1) / math.log2(i + 2)
+        ideal = sum(value / math.log2(i + 2)
                     for i, value in enumerate(sorted(relevant.values(), reverse=True)[:10]))
         ndcg.append(gain / ideal)
         recall.append(sum(doc in relevant for doc in rank[:100]) / len(relevant))
@@ -410,22 +418,38 @@ def main():
         output.mkdir(parents=True, exist_ok=True)
         for engine in args.engines:
             target = output / f"{engine}.json"
-            if target.exists():
-                continue
-            for _ in range(1_800):
-                if os.getloadavg()[1] < 8:
-                    break
-                time.sleep(1)
-            print(f"{dataset} | {args.split} | {engine}", flush=True)
+
+            def save_run(result):
+                pending = target.with_suffix(".tmp")
+                pending.write_text(json.dumps(result), encoding="utf-8")
+                pending.replace(target)
+
             try:
-                builds = [
-                    measure_engine(engine, source, raw, encoded, corpus, args, remove_self, False)
-                    for _ in range(args.build_runs - 1)
-                ]
-                result = measure_engine(engine, source, raw, encoded, corpus, args, remove_self, True)
-                builds.append({name: result[name] for name in ("size", "build_seconds", "before", "after")})
-                result.update(version=version(engine, args), cpus=cpu_string(), builds=builds)
-                target.write_text(json.dumps(result), encoding="utf-8")
+                engine_version = version(engine, args)
+                if target.exists():
+                    result = json.loads(target.read_text(encoding="utf-8"))
+                    if (result["version"], result["cpus"]) != (engine_version, cpu_string()):
+                        raise ValueError(f"Existing {engine} results use a different build or lane")
+                    if (result.get("dataset", dataset), result.get("split", args.split)) != (dataset, args.split):
+                        raise ValueError(f"Existing {engine} results use a different dataset or split")
+                    if [row["k"] for row in result["result"]] != args.cutoffs:
+                        raise ValueError(f"Existing {engine} results use different cutoffs")
+                    result.setdefault("builds", [
+                        {name: result[name] for name in ("size", "build_seconds", "before", "after")}
+                    ])
+                else:
+                    wait_for_load()
+                    print(f"{dataset} | {args.split} | {engine}", flush=True)
+                    result = measure_engine(engine, source, raw, encoded, corpus, args, remove_self, True)
+                    first = {name: result[name] for name in ("size", "build_seconds", "before", "after")}
+                    result.update(dataset=dataset, split=args.split, version=engine_version,
+                                  cpus=cpu_string(), builds=[first])
+                    save_run(result)
+                while len(result["builds"]) < args.build_runs:
+                    wait_for_load()
+                    build = measure_engine(engine, source, raw, encoded, corpus, args, remove_self, False)
+                    result["builds"].append(build)
+                    save_run(result)
             except Exception as error:
                 if not args.continue_on_error:
                     raise

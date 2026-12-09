@@ -1,0 +1,3 @@
+dataset,k,engine_a,engine_b,queries,exact,overlap
+BEIR MS MARCO,10,brain,tantivy,43,0.37209302325581395,0.9720930232558139
+BEIR MS MARCO,100,brain,tantivy,43,0,0.9990697674418605

@@ -30,7 +30,10 @@ def test_non_quora_query_id_is_not_a_passage_self_match(field):
     query = {"id": "1", "rel": {"1": 3, "2": 1}}
     ranking = field.normalize([1, 2], query, 10, False)
     assert field.quality([ranking], [query]) == (1, 1)
-    assert field.quality([list(reversed(ranking))], [query])[0] < 1
+    discount = math.log2(3)
+    assert field.quality([list(reversed(ranking))], [query])[0] == pytest.approx(
+        (1 + 3 / discount) / (3 + 1 / discount)
+    )
 
 
 def test_full_msmarco_corpus_streams_from_the_archive(tmp_path, field):

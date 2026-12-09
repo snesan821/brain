@@ -24,16 +24,16 @@ These excerpts describe the source's workload. Hardware, ranking, caching, trans
 | SQLite FTS5 | Embedded BM25 | “pure FTS5 BM25 median latency is `23.265 ms`” | Undated benchmark from its author. 5,000 synthetic records, top 20, with snippets and dense template matches. [Benchmark source](https://github.com/victormends/atomic-sqlite-fts5-engine) · [SQLite BM25 semantics, updated Nov 28, 2026](https://www.sqlite.org/fts5.html) |
 | Infino | Embedded BM25, hybrid | “Infino 0.11.26 takes 0.46× of Lucene's time on top-k queries” | Nov 2026 benchmark records linked from the project. Its 1M object-storage benchmark reports 125 µs warm p50. [Infino benchmarks](https://infino.ai/benchmarks/) · [Reproduction](https://github.com/infino-ai/infino#performance) |
 | Kosha | BM25, hybrid | “Kosha p50 with its result cache on” (2.1 ms) | Nov 28–29, 2026. The same workload gives 13.8 ms with the cache off. [Benchmark](https://getkosha.dev/benchmarks/) · [Source](https://github.com/decover-tech/kosha) |
-| Seismic | Approximate sparse retrieval | “Seismic is even faster than PISA in lexical retrieval, but this comes at effectiveness reductions.” | 2026 proceedings. Table 3 reports 0.04 ms p50 and 0.216 nDCG@10 for lexical BM25. [Fröbe et al.](https://downloads.webis.de/publications/papers/froebe_2026a.pdf#page=10) · [Source](https://github.com/TusKANNy/seismic) |
+| Seismic | Approximate sparse retrieval | “even faster than PISA in lexical retrieval” | 2026 proceedings. Table 3 reports 0.04 ms p50 and 0.216 nDCG@10 for lexical BM25. [Fröbe et al.](https://downloads.webis.de/publications/papers/froebe_2026a.pdf#page=10) · [Source](https://github.com/TusKANNy/seismic) |
 | Vajra | In-memory BM25 | “Vajra is ~1.3-1.6x faster than BM25S on single queries across corpus sizes” | Jan 2025. Author's BEIR and Wikipedia tests. [Vajra benchmark](https://github.com/aiexplorations/vajra_bm25#benchmarks) |
 | XERJ | BM25, kNN, hybrid | “NFCorpus, EmbeddingGemma … 2.3 / 3.6 … 0.7 / 4.5” | Nov 2026. Top-10 warm p50/p95 ms for XERJ BM25 and SQLite FTS5. [Benchmark source](https://github.com/xerj-org/xerj/blob/main/benchmarks/query-1-2026-11/README.md) |
 | ParadeDB | PostgreSQL BM25, hybrid | “a ~47x P99 latency gap opened” | Jun 2, 2026. Open-loop BM25 versus PostgreSQL built-in FTS. The Dec 7, 2026 follow-up measures concurrent writes and reads. [Benchmark](https://www.paradedb.com/blog/benchmarker-iteration) · [Dec 7 benchmark](https://www.paradedb.com/blog/faster-reads-under-concurrent-writes) |
-| ZBSearch | Embedded JavaScript BM25 | “ZBSearch (BM25) … Completed … 6.4 s … 25,126 … 6.37 ms … 57 ms … 83 ms” | Nov 2026. Large-index run, v4.0.3, table includes build time, indexing throughput, and latency distribution. [Large indexes](https://www.zbsearch.dev/benchmarks/large-indexes) |
+| ZBSearch | Embedded JavaScript BM25 | “ZBSearch (BM25) … Completed … 6.4 s … 25,126 … 6.37 ms … 57 ms … 83 ms” | Nov 11, 2026. 160,000 passages, v4.0.3, with build and latency measurements. [Large indexes](https://www.zbsearch.dev/benchmarks/large-indexes) |
 | lucivy | BM25 with substring indexing | “114 ms for 1.6 ms of fast field” | Sep 5, 2026 comparison linked from source. This describes fetching a stored document per hit versus reading its ID via a fast field, a substring benchmark. [Benchmark and constraints](https://github.com/L-Defraiteur/lucivy) |
 | InfiniSearch | Suffix arrays and BM25-based ranking | “InfiniSearch … 1.22 … 326 … 32.7 … 68.2” | Nov 2026. Build hours, index GB, median and p90 seconds on 50 expanded MS MARCO v2.1 topics. [Paper](https://borowiecki.dev/pdf/2611.36106#page=7) |
 
 | IResearch / SereneDB | BM25, hybrid | “144 best … 240 best … 733 best” | Mar 18, 2026. IResearch's Wikipedia OR category in µs for COUNT, top 100, and top 100 with count. [SereneDB benchmark](https://serenedb.com/blog/search-benchmark-game-overview) |
-| Summa | Tantivy-derived BM25 | “Tantivy 0.26 on the same run took 532, 875, 428 and 927 µs” | Oct 15, 2026. Summa's comparison on 5M Wikipedia articles uses differing analyzers and reports multiple cutoffs. [Summa benchmark](https://spacefrontiers.github.io/summa/blog/summa-vs-lucene/) |
+| Summa | Tantivy-derived BM25 | “Summa was faster on three of the four official commands.” | Oct 15, 2026. The Sept 16 run on 5M Wikipedia articles gives 425 µs for Summa top 10 and 394 µs for Lucene, geometric means of per-query medians. [Summa benchmark](https://spacefrontiers.github.io/summa/blog/summa-vs-lucene/) |
 | Manticore Search | Full-text, hybrid | “5.03x faster than tuned Elasticsearch 9.4.3 for selected typical DevOps queries on 10M Nginx logs” | 2026 repository claim. The workload mixes query types. The separate Nov 2 report includes judged retrieval and one timing pass. [Manticore source](https://github.com/manticoresoftware/manticoresearch) · [Nov 2 benchmark](https://github.com/manticoresoftware/search-quality-benchmark) |
 | JASS | Impact-ordered BM25 | “JASS to be substantially faster than Lucene, with both approaches yielding the same effectiveness” | SIGIR 2022. Exact comparison on the paper's workload. [Original study](https://jmmackenzie.io/pdf/tmpl22-sigir.pdf#page=5) |
 | PyTerrier | Terrier BM25, sparse pipeline | “PyTerrier … 20.25 … 26.32 … 26.81 … 0.266” | 2026 proceedings. Lexical p50/p90/p99 in ms and nDCG@10. [Fröbe et al.](https://downloads.webis.de/publications/papers/froebe_2026a.pdf#page=10) |
@@ -43,9 +43,9 @@ Searches covered primary project repositories, author benchmark tables, 2025–2
 
 ## XPS protocol
 
-The benchmark uses an Intel Core i7-11800H with eight physical cores and 16 logical CPUs. The timing process and loopback servers share CPUs 3, 4, 11, and 12, a lane with two physical cores. Eight and 16 are concurrent clients on the same lane. Each timed pass is gated at five-minute load below 8. CPU package temperature and the 1-, 5-, and 15-minute Linux load averages are recorded at both ends. The shared timing lock prevents overlap with other runs that use it.
+The benchmark uses an Intel Core i7-11800H with eight physical cores and 16 logical CPUs. The timing process and loopback servers share CPUs 3, 4, 11, and 12, a lane with two physical cores. Eight and 16 are concurrent clients on the same lane. Each timed pass is gated at five-minute load below 8. CPU package temperature and the 1-, 5-, and 15-minute Linux load averages are recorded at both ends. The shared timing lock prevents overlap with other runs that use it. Across Quora builds and timing passes, the sampled five-minute load ranged from 1.55 to 3.48 and package temperature ranged from 53 to 100 °C.
 
-The BEIR Quora corpus contains 522,931 passages. The pinned 1,000-query seed-42 test cohort and BEIR judgments are verified by the [split guard](SPLITS.md). Optimization runs use only the separate 512-query calibration cohort. All engines request an extra hit for Quora and remove the query's own passage ID before scoring. The scorer calculates graded NDCG@10 and Recall@100, exact ordered-list equality and unordered overlap against Brain. Each cutoff gets an untimed warm-up pass and three timed passes per client count. Every pass submits each query once. Latency includes retrieval through passage IDs. Loopback HTTP includes parsing and transport.
+The BEIR Quora corpus contains 522,931 passages. The pinned 1,000-query seed-42 test cohort and BEIR judgments are verified by the [split guard](SPLITS.md). Optimization runs use only the separate 512-query calibration cohort. All engines request an extra hit for Quora and remove the query's own passage ID before scoring. The scorer calculates NDCG@10 with the judgment grades as gains, as in BEIR's trec_eval integration. It also calculates Recall@100, exact ordered-list equality, and unordered overlap against Brain. [BEIR evaluator](https://github.com/beir-cellar/beir/blob/main/beir/retrieval/evaluation.py) · [trec_eval NDCG](https://github.com/usnistgov/trec_eval/blob/main/m_ndcg_cut.c) Each cutoff gets an untimed warm-up pass and three timed passes per client count. Every pass submits each query once. Latency includes retrieval through passage IDs. Loopback HTTP includes parsing and transport.
 
 Brain sees the original text and runs its pinned analyzer in process. Configurable rivals take the same terms after the analyzer and a lossless word-ID mapping, so their measured query times exclude that analysis and their measured build times exclude the common preprocessing. Native BM25 formulas, tie breaks, and ranking heuristics can differ. Meilisearch and Typesense use their lexical ranking algorithms.
 
@@ -63,10 +63,14 @@ Brain sees the original text and runs its pinned analyzer in process. Configurab
 | bm25s | in-process | 0.665792 | 0.935939 | 1.141722 | 1,480.60 | 3,024.61 | 2,970.10 | 8.91 | 37.80 | 0.802948 | — | 0.100000 |
 | Brain hybrid | in-process | 0.904932 | 2.854187 | 4.619873 | 858.46 | 2,215.85 | 2,213.37 | 3.19 | 379.23 | 0.832125 | — | 0.000000 |
 | LanceDB | in-process | 1.094675 | 2.397580 | 3.530829 | 775.20 | 1,724.38 | 1,802.69 | 1.52 | 28.34 | 0.804000 | — | 0.133000 |
+| Qdrant BM25 | loopback HTTP | 1.346738 | 3.579327 | 5.223720 | 607.96 | 1,282.86 | 1,290.69 | 5.85 | 219.12 | 0.804239 | — | 0.098000 |
 | Tantivy | in-process | 1.553166 | 2.313899 | 2.830216 | 710.60 | 1,435.38 | 1,423.58 | 1.67 | 9.54 | 0.805363 | — | 0.320000 |
+| SeekStorm | loopback HTTP | 1.652693 | 2.804300 | 3.385446 | 617.98 | 818.00 | 823.59 | 4.41 | 61.74 | 0.803514 | — | 0.062000 |
+| OpenSearch | loopback HTTP | 1.763285 | 2.805141 | 3.332058 | 535.27 | 1,025.66 | 1,086.91 | 11.49 | 28.85 | 0.804063 | — | 0.366000 |
+| Meilisearch | loopback HTTP | 1.893821 | 2.862572 | 4.008112 | 504.77 | 1,198.48 | 1,174.48 | 17.17 | 347.66 | 0.584967 | — | 0.001000 |
 | Elasticsearch | loopback HTTP | 1.916749 | 2.820065 | 3.507297 | 496.36 | 1,022.48 | 1,162.33 | 12.59 | 29.47 | 0.804063 | — | 0.366000 |
 
-Brain keyword ranks p50 #3/10, p95 #6/10, p99 #9/10, QPS@1 #5/10, QPS@8 #3/10, QPS@16 #3/10, build time #6/10, index size #7/10, NDCG@10 #10/10.
+Brain keyword ranks p50 #3/14, p95 #6/14, p99 #11/14, QPS@1 #5/14, QPS@8 #3/14, QPS@16 #3/14, build time #6/14, index size #8/14, NDCG@10 #13/14.
 
 ### Top 100
 
@@ -81,11 +85,59 @@ Brain keyword ranks p50 #3/10, p95 #6/10, p99 #9/10, QPS@1 #5/10, QPS@8 #3/10, Q
 | Lucene / Anserini | in-process | 1.576739 | 2.411586 | 3.237891 | 519.56 | 1,177.45 | 1,179.13 | 7.83 | 14.85 | 0.804039 | 0.972944 | 0.001000 |
 | Tantivy | in-process | 1.599652 | 2.356050 | 2.820480 | 690.91 | 1,406.99 | 1,389.42 | 1.67 | 9.54 | 0.805363 | 0.976009 | 0.025000 |
 | LanceDB | in-process | 1.972579 | 3.988603 | 5.618382 | 449.85 | 908.48 | 952.16 | 1.52 | 28.34 | 0.802203 | 0.974278 | 0.001000 |
+| SeekStorm | loopback HTTP | 2.338443 | 3.671923 | 4.343144 | 429.94 | 583.40 | 601.90 | 4.41 | 61.74 | 0.803945 | 0.976290 | 0.001000 |
+| Qdrant BM25 | loopback HTTP | 2.539830 | 7.744194 | 10.736250 | 308.46 | 706.95 | 713.00 | 5.85 | 219.12 | 0.804362 | 0.976009 | 0.000000 |
 | Elasticsearch | loopback HTTP | 3.051861 | 4.164123 | 4.987230 | 313.67 | 790.02 | 817.47 | 12.59 | 29.47 | 0.804063 | 0.974278 | 0.028000 |
+| OpenSearch | loopback HTTP | 3.066337 | 4.042324 | 4.791514 | 315.59 | 741.09 | 771.76 | 11.49 | 28.85 | 0.804063 | 0.974278 | 0.028000 |
+| Meilisearch | loopback HTTP | 44.059285 | 46.992928 | 50.467167 | 31.45 | 227.55 | 420.24 | 17.17 | 347.66 | 0.584967 | 0.786392 | 0.001000 |
 
-Brain keyword ranks p50 #5/10, p95 #7/10, p99 #8/10, QPS@1 #5/10, QPS@8 #3/10, QPS@16 #3/10, build time #6/10, index size #7/10, NDCG@10 #10/10, Recall@100 #4/10.
+Brain keyword ranks p50 #5/14, p95 #7/14, p99 #10/14, QPS@1 #5/14, QPS@8 #3/14, QPS@16 #3/14, build time #6/14, index size #8/14, NDCG@10 #13/14, Recall@100 #6/14.
 
-The measured hybrid top-10 NDCG is 0.832125. Its rebuilt graph SHA-256 is `05b3e6dab2c95d6c475576ba98f35da25727c2c356f747879c01ddfc9e2778bf`. The keyword score matches the prior value to the reported six decimals. The loopback server uses the same corpus and scoring program as the in-process runs. Its client-side timings include HTTP and result decoding. [Per-run and median CSV](bench/field-quora-results.csv) · [Pairwise agreement](bench/field-quora-agreement.csv) · [1080 × 1350 chart](bench/quora-1080x1350.png)
+The measured hybrid top-10 NDCG is 0.832125. Its rebuilt graph SHA-256 is `05b3e6dab2c95d6c475576ba98f35da25727c2c356f747879c01ddfc9e2778bf`. The keyword score matches the prior value to the reported six decimals. The loopback servers use the same corpus and scoring program as the in-process runs. Client-side timings include HTTP and result decoding. [Per-run and median CSV](bench/field-quora-results.csv) · [Pairwise agreement](bench/field-quora-agreement.csv) · [1080 × 1350 chart](bench/quora-1080x1350.png)
+
+## MS MARCO, 8,841,823 passages
+
+The scale workload used all 43 positive-judgment queries in the archive's official graded test split. The larger dev split was reserved. Each cutoff has three warm timing passes per concurrency level. At 43 queries, p99 is close to the largest single observation. Brain's build includes streaming and decoding the original ZIP. Tantivy's build reads pre-analyzed tokens from a compressed temporary file and stores passage IDs without passage bodies. [Raw runs](bench/field-msmarco-results.csv) · [Top-k agreement](bench/field-msmarco-agreement.csv)
+
+### Top 10
+
+| Engine | Transport | p50 ms | p95 ms | p99 ms | QPS @1 | QPS @8 | QPS @16 | Build s | Index MiB | NDCG@10 | Recall@100 | Exact vs Brain |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Brain keyword | in-process | 2.240378 | 13.170140 | 22.178612 | 225.08 | 478.57 | 481.27 | 228.07 | 4,040.86 | 0.483833 | — | 1.000000 |
+| Tantivy | in-process | 6.306543 | 16.603974 | 29.015688 | 132.59 | 263.34 | 269.38 | 53.48 | 494.23 | 0.475836 | — | 0.372093 |
+
+Brain keyword ranks p50 #1/2, p95 #1/2, p99 #1/2, QPS@1 #1/2, QPS@8 #1/2, QPS@16 #1/2, build time #2/2, index size #2/2, NDCG@10 #1/2.
+
+### Top 100
+
+| Engine | Transport | p50 ms | p95 ms | p99 ms | QPS @1 | QPS @8 | QPS @16 | Build s | Index MiB | NDCG@10 | Recall@100 | Exact vs Brain |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Brain keyword | in-process | 4.316856 | 16.235178 | 37.259485 | 145.51 | 312.77 | 316.48 | 228.07 | 4,040.86 | 0.483833 | 0.452307 | 1.000000 |
+| Tantivy | in-process | 6.412548 | 16.650388 | 29.628440 | 129.60 | 274.30 | 265.37 | 53.48 | 494.23 | 0.475836 | 0.452307 | 0.000000 |
+
+Brain keyword ranks p50 #1/2, p95 #1/2, p99 #2/2, QPS@1 #1/2, QPS@8 #1/2, QPS@16 #1/2, build time #2/2, index size #2/2, NDCG@10 #1/2, Recall@100 #1/2.
+
+## MS MARCO, first 2,000,000 passages
+
+The subset is the first 2,000,000 lines in the original corpus order. Both engines use the same 43 queries and full-corpus judgments, so passages outside the prefix still count in the Recall@100 denominator. [Raw runs](bench/field-subset-results.csv) · [Top-k agreement](bench/field-subset-agreement.csv)
+
+### Top 10
+
+| Engine | Transport | p50 ms | p95 ms | p99 ms | QPS @1 | QPS @8 | QPS @16 | Build s | Index MiB | NDCG@10 | Recall@100 | Exact vs Brain |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| PISA | in-process | 0.261875 | 1.418794 | 1.471023 | 2,193.17 | 2,366.86 | 2,347.96 | 36.33 | 981.00 | 0.317481 | — | 0.232558 |
+| Brain keyword | in-process | 0.568233 | 3.031311 | 6.274943 | 914.68 | 1,593.35 | 1,893.51 | 48.24 | 905.91 | 0.319666 | — | 1.000000 |
+
+Brain keyword ranks p50 #2/2, p95 #2/2, p99 #2/2, QPS@1 #2/2, QPS@8 #2/2, QPS@16 #2/2, build time #2/2, index size #1/2, NDCG@10 #1/2.
+
+### Top 100
+
+| Engine | Transport | p50 ms | p95 ms | p99 ms | QPS @1 | QPS @8 | QPS @16 | Build s | Index MiB | NDCG@10 | Recall@100 | Exact vs Brain |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| PISA | in-process | 0.614093 | 2.633024 | 4.523288 | 999.95 | 1,069.65 | 1,031.23 | 36.33 | 981.00 | 0.316773 | 0.129984 | 0.000000 |
+| Brain keyword | in-process | 1.229767 | 3.953652 | 9.419660 | 557.71 | 1,245.81 | 1,253.77 | 48.24 | 905.91 | 0.319666 | 0.130630 | 1.000000 |
+
+Brain keyword ranks p50 #2/2, p95 #2/2, p99 #2/2, QPS@1 #2/2, QPS@8 #1/2, QPS@16 #1/2, build time #2/2, index size #1/2, NDCG@10 #1/2, Recall@100 #1/2.
 
 ## Keyword profiling and optimization
 
@@ -106,6 +158,24 @@ Linux denied `perf` even for its software task-clock event (`perf_event_paranoid
 
 PISA uses block-max MaxScore with precomputed bounds. Brain uses Tantivy's block-max WAND and spends most of its remaining query time in BM25 traversal. The reranking changes leave that traversal intact. PISA's held-out lead shows the limits of removing reranking overhead alone. Different pruning, posting layout, and length norms are plausible contributors. The profiling data isolates Brain's cost, and it does not establish those contributions individually.
 
+## Coverage and disk
+
+- **Typesense 30.2.** Its local server installed and answered health checks. The benchmark process received SIGTERM before it returned both cutoffs, so the report has no complete row.
+- **Vespa.** The field review includes its published benchmark. This run did not provision a local application package and feed adapter for the shared Quora tokens.
+- **SeekStorm.** Docker Hub did not have a v5.3.0 manifest. The loopback result uses the available v5.2.1 image. The separate in-process interface was outside the measured configuration.
+- **Qdrant and hybrid rivals.** The Qdrant row uses the payload text index with BM25 scoring. A matched dense-vector and fusion benchmark was not run for Qdrant, Elasticsearch, OpenSearch, LanceDB, Infino, or the other hybrid-capable rivals. Brain's hybrid score uses its pinned local query encoder and graph.
+- **Full MS MARCO.** PISA's merge was stopped with 66,553,053,184 bytes free. The incomplete stage was removed and PISA ran on the named prefix. Infino's full-corpus process received SIGTERM before a complete result. The reason for that signal is unchecked. Brain and Tantivy completed the full corpus comparison.
+- **Research-only engines.** Kosha, Seismic, Vajra, XERJ, ParadeDB, ZBSearch, lucivy, InfiniSearch, IResearch/SereneDB, Summa, Manticore, JASS, standalone PyTerrier, and the Apache Pinot prototype have no complete XPS adapter run. The Seismic wheel build attempted to write to a read-only Rust bootstrap cache. The other names are documented from their published tests.
+- **Scale coverage.** Every other Quora engine lacks a full MS MARCO result. The staged full-corpus work used the same compressed corpus and yielded comparable results for Brain and Tantivy. The PISA comparison uses the separate prefix cohort.
+
+The displayed footprint uses each engine's reported store size or on-disk files. That includes the vector graph for Brain hybrid. Qdrant and SeekStorm report their data volumes, Elasticsearch and OpenSearch report the primary shard store, and Meilisearch reports used database bytes. Indexes retain different document fields. The shared lane lock serializes these runs. The process namespace limits the host process inventory available from inside the benchmark.
+
+| Retained input | Path | Bytes |
+| --- | --- | ---: |
+| BEIR MS MARCO archive | `/tmp/brain-speed-2-datasets/msmarco.zip` | 1,082,258,632 |
+| Existing Quora inputs | `BENCH_DATA/quora/` | 65,177,166 |
+| Existing Quora sampled-query file | `BENCH_DATA/q1000.json` | 110,733 |
+
 ## Reproduce
 
 The benchmark runs on Linux with Python 3.11 or later, Cargo, unzip, and the Python packages in [field-requirements.txt](bench/field-requirements.txt). The timing command expects an exclusive CPU lane, a Linux package temperature sensor, and the selected Docker images already installed. Lucene uses JDK 21 and the Anserini 2.4.0 fat JAR from the Pyserini 2.5.0 distribution. Set `JAVA_HOME` to the JDK and `BENCH_ANSERINI_JAR` to the JAR path. The Docker adapter pins CPU affinity, binds a loopback port, disables retained container logs and uses an automatically removed data volume.
@@ -121,7 +191,9 @@ export BENCH_WORK=/path/to/scratch
 export BENCH_OUTPUT=/path/to/benchmark-results
 export BENCH_LANE=3,4,11,12
 export BENCH_TEMPERATURE=/sys/class/hwmon/hwmonN/temp1_input
+export BENCH_SCALE_ENGINES="brain tantivy"
+export BENCH_SUBSET_ENGINES="brain pisa"
 scripts/bench-all.sh
 ```
 
-`BENCH_ENGINES` and `BENCH_SCALE_ENGINES` select space-separated adapters. With `BENCH_MSMARCO_PASSAGES=2000000`, the scale corpus is the original JSONL's first 2,000,000 passages in file order. Use a fresh output directory for an independent rerun. Rankings and per-query latency samples are written outside Git by the runner. The committed CSVs contain the per-pass and median results and pairwise top-k agreement without passage text or query strings.
+`BENCH_ENGINES` and `BENCH_SCALE_ENGINES` select space-separated adapters. Set `BENCH_SUBSET_ENGINES` to run the prefix comparison in the same invocation. With `BENCH_MSMARCO_PASSAGES=2000000`, the scale corpus is the original JSONL's first 2,000,000 passages in file order. Use a fresh output directory for an independent rerun. Rankings and per-query latency samples are written outside Git by the runner. The committed CSVs contain the per-pass and median results and pairwise top-k agreement without passage text or query strings.
