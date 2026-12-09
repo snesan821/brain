@@ -29,6 +29,17 @@ def test_install_explains_replacing_shadowed_binary():
     assert "command -v brain" in section
 
 
+def test_readme_links_the_measured_embedded_search_comparison():
+    section = (ROOT / "README.md").read_text(encoding="utf-8").split("## Benchmarks\n", 1)[1]
+    assert "Rust `brain find --legacy-fts5`" in section
+    assert "embedded BM25" in section
+    assert (
+        "[On the 522,931-passage BEIR Quora corpus with 1,000 held-out queries on an Intel Core i7-11800H, "
+        "Brain BM25 returned warm, single-threaded top-10 results at 0.376 ms p50 (NDCG@10 0.803577); "
+        "PISA was the fastest measured rival at 0.234 ms p50.](REPORT.md)"
+    ) in section
+
+
 def test_rust_crate_declares_its_minimum_rust_version():
     assert 'rust-version = "1.88"' in (ROOT / "rust" / "Cargo.toml").read_text(encoding="utf-8")
 

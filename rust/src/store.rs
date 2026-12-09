@@ -28,7 +28,6 @@ use crate::{
 
 /// Stored in the index once its text is redacted and the file compacted; an index without it, or
 /// with COMPACTING, is rebuilt by the next index run.
-#[cfg(unix)]
 const REDACTION_VERSION: &str = "1";
 /// Set by a rebuild that still has to compact the file; compact() replaces it once VACUUM is done.
 #[cfg(unix)]
@@ -115,6 +114,7 @@ fn prepare_file(settings: &Settings) -> io::Result<()> {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Open {
     Read,
+    Update,
     Index,
     Rebuild,
 }
@@ -124,7 +124,8 @@ pub fn database<T>(
     open: Open,
     run: impl FnOnce(&Connection) -> Result<T>,
 ) -> Result<T> {
-    let create = open != Open::Read;
+    let write = open != Open::Read;
+    let create = matches!(open, Open::Index | Open::Rebuild);
     let corpus = settings.corpus_identity()?;
     match fs::metadata(&settings.database) {
         Ok(attrs) if attrs.is_dir() => bail!("database path is a directory"),
@@ -139,7 +140,7 @@ pub fn database<T>(
     if create {
         prepare_file(settings)?;
     }
-    let flags = if create {
+    let flags = if write {
         OpenFlags::SQLITE_OPEN_READ_WRITE
     } else {
         OpenFlags::SQLITE_OPEN_READ_ONLY
@@ -147,11 +148,11 @@ pub fn database<T>(
     let mut db = Connection::open_with_flags(&settings.database, flags)?;
     db.busy_timeout(Duration::from_secs(30))?;
     db.pragma_update(None, "foreign_keys", true)?;
-    if create {
+    if write {
         // Zero freed pages and deleted rows; index() also clears FTS5 term data on a rebuild.
         db.pragma_update(None, "secure_delete", true)?;
     }
-    let tx = db.transaction_with_behavior(if create {
+    let tx = db.transaction_with_behavior(if write {
         TransactionBehavior::Immediate
     } else {
         TransactionBehavior::Deferred
@@ -195,11 +196,15 @@ pub fn database<T>(
     Ok(result)
 }
 
-fn metadata(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
+pub fn metadata(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     db.query_row("SELECT value FROM meta WHERE key = ?", [key], |row| {
         row.get(0)
     })
     .optional()
+}
+
+pub fn is_redacted(db: &Connection) -> rusqlite::Result<bool> {
+    Ok(metadata(db, "redaction")?.as_deref() == Some(REDACTION_VERSION))
 }
 
 #[cfg(unix)]
@@ -304,7 +309,11 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
         let mut unguarded = false;
         // An index written before redaction, or written since by an older tool, may hold keys:
         // redo every note once, in this transaction.
-        let rebuild = rebuild || metadata(db, "redaction")?.as_deref() != Some(REDACTION_VERSION);
+        let redacted = is_redacted(db)?;
+        if !redacted {
+            crate::snapshot::discard_unredacted(db, settings)?;
+        }
+        let rebuild = rebuild || !redacted;
         // Old text can also sit in pages that were freed before secure_delete was on; compact()
         // rewrites the file after this transaction when the index held anything.
         let compacting = rebuild

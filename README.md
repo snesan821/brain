@@ -1,6 +1,6 @@
 # brain
 
-Search local Markdown notes with a CLI that cites the exact file and line. SQLite FTS5 powers the default search, with optional local embeddings for semantic matches.
+Search local Markdown notes with a CLI that cites the exact file and line. The Python CLI uses SQLite FTS5 and the Rust CLI uses embedded BM25 by default. Both offer optional local embeddings for semantic matches.
 
 Install with [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/). Python 3.11 or newer with SQLite FTS5 is required, and no checkout is needed:
 
@@ -124,36 +124,75 @@ Hybrid uses the 384-dimensional, MIT-licensed [BAAI/bge-small-en-v1.5](https://h
 
 ## Rust CLI
 
-Cargo installs the Rust binary directly from Git and uses a C compiler to build bundled SQLite. It needs Rust 1.88 or newer.
+Cargo installs the Rust binary directly from Git and uses C and C++ compilers to build bundled SQLite and the vector index. It needs Rust 1.88 or newer.
 
 ```sh
 cargo install --locked --git https://github.com/snesan821/brain brain-notes-cli
 brain demo --json
 ```
 
-Rust and Python share the `brain` executable name, CLI settings, and SQLite index format. Either implementation can read or update an existing index. Rust supports `index`, `find`, `ask`, `why`, `recent`, `stats`, `config`, and `init`, including `--json`, and reads the same settings files. Hybrid search, embedding generation, the MCP server, `setup`, and `remember` remain Python-only.
+Rust and Python share the `brain` executable name, CLI settings, and SQLite index format. Either implementation can read or update an existing index. Rust supports `index`, `find`, `ask`, `why`, `recent`, `stats`, `config`, and `init`, including `--json`, and reads the same settings files. The MCP server, `setup`, and `remember` use the Python CLI. Python hybrid search uses BGE. Rust hybrid search uses a local Potion checkpoint.
 
 The Rust `brain demo [QUERY]` command indexes and searches the 30 bundled sample notes in a temporary directory. Its default query is `greenhouse irrigation`, and it accepts `--limit` and `--json`.
 
-Both implementations normalize queries to NFC and split them into runs of Unicode 14.0 letters and numbers. Characters first assigned after Unicode 14.0 act as separators. A shared Unicode 14.0 lowercase mapping deduplicates query terms before SQLite FTS5 ranks the matches. For equal BM25 scores, both implementations sort by ascending passage row ID, including at the result limit.
+For FTS5, both implementations normalize queries to NFC and split them into runs of Unicode 14.0 letters and numbers. Characters first assigned after Unicode 14.0 act as separators. A shared Unicode 14.0 lowercase mapping deduplicates query terms before SQLite FTS5 ranks the matches. For equal FTS5 scores, both implementations sort by ascending passage row ID, including at the result limit.
+
+### Embedded Rust search
+
+```sh
+brain index --corpus ./examples/notes
+brain find --corpus ./examples/notes --json "greenhouse irrigation"
+```
+
+Rust uses a memory-mapped inverted index with English stemming, stop words, BM25, and a small boost for adjacent query terms. It reads file and line citations from SQLite. Run `brain index` to create or refresh the snapshot alongside the database. If the snapshot is unavailable, default `find` uses FTS5 and prints `run brain index to rebuild the fast index` on stderr.
+
+Use `find --fast` to require the snapshot, `find --legacy-fts5` to select SQLite, and `index --legacy-fts5` to refresh only SQLite. Custom BM25 column weights in `[search]` select FTS5 for default `find`. The shared FTS5 route also powers `ask` and `why`.
+
+Run `brain index --scored-bm25` followed by `brain find --scored-bm25 "query"` to use precomputed postings with the same ranking. Repeat the indexing flag after changing the corpus. Rust `find --json` reports `embedded-bm25`, `scored-bm25`, `fts5` or `potion-hybrid` in `mode`. Python `find --legacy-fts5 --json` also reports `fts5` for exact cross-CLI comparisons.
+
+For Rust hybrid search, put the tokenizer and weights from the March 27, 2026 MIT-licensed
+Potion checkpoint in one directory. [Pinned Potion base 8M files](https://huggingface.co/minishlab/potion-base-8M/tree/bf8b056651a2c21b8d2565580b8569da283cab23)
+
+```sh
+model_dir=./potion-model
+model_url=https://huggingface.co/minishlab/potion-base-8M/resolve/bf8b056651a2c21b8d2565580b8569da283cab23
+mkdir -p "$model_dir"
+curl --fail --location "$model_url/tokenizer.json" -o "$model_dir/tokenizer.json"
+curl --fail --location "$model_url/model.safetensors" -o "$model_dir/model.safetensors"
+brain index --corpus ./examples/notes
+brain embed --model-dir "$model_dir" --corpus ./examples/notes
+brain find --hybrid --model-dir "$model_dir" --corpus ./examples/notes --json "keep seedlings watered"
+```
+
+Rust checks both file digests and encodes queries locally. Hybrid merges BM25
+with cosine similarity from a float16 HNSW index. After indexing changed
+notes, rerun `embed` to refresh the hybrid snapshot. The SQLite database
+remains the source for cited passages. If you move or restore the database,
+rebuild any embedded snapshot you use.
 
 ## Benchmarks
 
-Measured December 5, 2026 on Linux with an Intel Core i7-11800H, the Cargo release build, and Python 3.12.3. The generated corpora contain 10,000 notes with 50,000 passages and 100,000 notes with 500,000 passages. Both CLIs searched for `greenhouse irrigation` and returned identical ranked JSON.
+Measured December 8, 2026 on Linux with an Intel Core i7-11800H, the merged Cargo release build, and Python 3.12.3. The generated corpora contain 10,000 notes with 50,000 passages and 100,000 notes with 500,000 passages. Both CLIs searched for `greenhouse irrigation` through FTS5 and returned identical ranked JSON.
 
 | Command | Result count | Output format | 10,000 notes | 100,000 notes |
 | --- | ---: | --- | ---: | ---: |
-| Rust `brain index` | 1 / 1 | JSON summary | 0.359 s (0.344–0.407) | 3.437 s (3.371–4.029) |
-| Python `brain index` | 1 / 1 | JSON summary | 1.283 s (1.234–1.315) | 12.312 s (12.116–12.652) |
-| Rust `brain find` | 10 / 10 | ranked JSON hits | 3.21 / 3.60 ms | 16.19 / 17.12 ms |
-| Python `brain find` | 10 / 10 | ranked JSON hits | 40.44 / 40.79 ms | 53.64 / 55.56 ms |
-| `rg -i -n` (substring baseline) | 2,000 / 20,000 | matching source lines | 11.76 / 12.80 ms | 69.59 / 70.58 ms |
-| SQLite `LIKE` (substring baseline) | 2,000 / 20,000 | pipe-delimited file and passage line | 18.88 / 19.12 ms | 177.88 / 181.36 ms |
+| Rust `brain index --legacy-fts5` | 1 / 1 | JSON summary | 0.355 s (0.341–0.432) | 4.256 s (3.888–4.479) |
+| Python `brain index` | 1 / 1 | JSON summary | 1.303 s (1.285–1.313) | 13.502 s (13.342–14.019) |
+| Rust `brain find --legacy-fts5` | 10 / 10 | ranked JSON hits | 4.35 / 4.47 ms | 18.69 / 19.89 ms |
+| Python `brain find --legacy-fts5` | 10 / 10 | ranked JSON hits | 47.17 / 47.98 ms | 60.97 / 65.69 ms |
+| `rg -i -n` (substring baseline) | 2,000 / 20,000 | matching source lines | 13.05 / 13.90 ms | 78.60 / 80.43 ms |
+| SQLite `LIKE` (substring baseline) | 2,000 / 20,000 | pipe-delimited file and passage line | 7.28 / 7.44 ms | 57.49 / 61.14 ms |
 
-Result counts are shown in corpus-size order. Search timings show the median and p90 of 20 fresh processes after one warm-up per command, including startup and output. For this warm Rust and Python comparison, Rust's median search time was 12.6× lower at 10,000 notes and 3.3× lower at 100,000 notes. The substring baselines emit all matches and illustrate different retrieval workloads.
+Result counts are shown in corpus-size order. Search timings show the median and p90 of 20 fresh processes after one warm-up per command, including startup and output. In this warm Rust and Python FTS5 comparison, the ratio of Python to Rust median search latency was 10.8× at 10,000 notes and 3.3× at 100,000 notes. The substring baselines emit all matches and illustrate different retrieval workloads.
 
 Index timings show the median and min–max across four fresh databases per CLI. The runner reads the note files before each pair of builds and alternates implementation order. The spread shows index-run variance with the note cache warmed.
 
-Run `python3 benchmarks/bench_rust.py` from a checkout with Cargo, a C compiler, Python, ripgrep, and the SQLite CLI. The runner builds Rust, installs the Python console script in a temporary environment, and prints result counts, formats, and individual index trials. See the [earlier Rust port measurements](benchmarks/RESULTS-rust.md) for the original build profile.
+Run `python3 benchmarks/bench_rust.py` from a checkout with Cargo, C and C++ compilers, Python, ripgrep, and the SQLite CLI. The runner builds Rust, installs the Python console script in a temporary environment, and prints result counts, formats, and individual index trials. See the [earlier Rust port measurements](benchmarks/RESULTS-rust.md) for the original build profile.
+
+In the merged build, default Rust `brain find` used embedded BM25 and returned ten ranked JSON hits at 2.86 / 3.16 ms median/p90 on 10,000 notes and 2.92 / 3.19 ms on 100,000 notes under the same procedure.
+
+An earlier December 8 scored-index run on 500,000 synthetic passages measured p50/p90 of 1.856/1.915 ms for embedded BM25, 1.798/1.883 ms for scored BM25, and 16.715/17.374 ms for FTS5. Each command emitted ten ranked JSON hits across 20 warm process launches. [Timing samples](bench/scored-verification.json)
+
+[On the 522,931-passage BEIR Quora corpus with 1,000 held-out queries on an Intel Core i7-11800H, Brain BM25 returned warm, single-threaded top-10 results at 0.376 ms p50 (NDCG@10 0.803577); PISA was the fastest measured rival at 0.234 ms p50.](REPORT.md)
 
 part of Drumlin Commons · installs and custom builds: [drumlinlabs.si](https://drumlinlabs.si/?ref=github-brain)

@@ -7,6 +7,7 @@ mod query_unicode;
 mod redact;
 mod search;
 mod settings;
+mod snapshot;
 mod store;
 
 use std::{
@@ -23,7 +24,7 @@ use serde::Serialize;
 use serde_json::{Value, json, ser::Formatter};
 
 use search::Hit;
-use settings::{ConfigError, Flags, Paths, Settings, decimal_value, whitespace};
+use settings::{ConfigError, DEFAULT_WEIGHTS, Flags, Paths, Settings, decimal_value, whitespace};
 use store::Open;
 
 #[derive(Parser)]
@@ -52,6 +53,14 @@ enum Command {
         /// Drop every entry and index again with current settings
         #[arg(long)]
         rebuild: bool,
+        /// Refresh only the SQLite FTS5 index
+        #[arg(long)]
+        legacy_fts5: bool,
+        /// Build the scored BM25 query index
+        #[arg(long, conflicts_with = "legacy_fts5")]
+        scored_bm25: bool,
+        #[arg(long, hide = true, conflicts_with = "legacy_fts5")]
+        fast: bool,
     },
     /// Find passages ranked by BM25.
     #[command(args_override_self = true, infer_long_args = true)]
@@ -62,12 +71,24 @@ enum Command {
         /// Maximum hits (default [search] limit, 10)
         #[arg(short = 'n', long, value_parser = parse_limit, allow_negative_numbers = true)]
         limit: Option<u16>,
-        /// Combine BM25 and local embeddings (Python only)
+        /// Require a current embedded BM25 index
+        #[arg(long, conflicts_with_all = ["hybrid", "legacy_fts5"])]
+        fast: bool,
+        /// Search the SQLite FTS5 index
+        #[arg(long, conflicts_with = "hybrid")]
+        legacy_fts5: bool,
+        /// Use the scored BM25 query index
+        #[arg(long, conflicts_with = "legacy_fts5")]
+        scored_bm25: bool,
+        /// Combine embedded BM25 and local Potion vectors
         #[arg(long, overrides_with = "no_hybrid")]
         hybrid: bool,
         /// BM25 only, even if [search] hybrid is on
         #[arg(long = "no-hybrid", overrides_with = "hybrid")]
         no_hybrid: bool,
+        /// Directory containing the pinned Potion tokenizer and weights
+        #[arg(long, requires = "hybrid")]
+        model_dir: Option<PathBuf>,
     },
     /// Find evidence and identify the newest dated hit.
     #[command(args_override_self = true, infer_long_args = true)]
@@ -105,9 +126,13 @@ enum Command {
     /// Show index counts, dates, and embedding coverage.
     #[command(args_override_self = true, infer_long_args = true)]
     Stats,
-    /// Compute missing local embeddings for hybrid search (Python only).
+    /// Prepare local Potion embeddings for hybrid search.
     #[command(args_override_self = true, infer_long_args = true)]
-    Embed,
+    Embed {
+        /// Directory containing the pinned Potion tokenizer and weights
+        #[arg(long)]
+        model_dir: Option<PathBuf>,
+    },
     /// Show every setting, its value, and where it came from.
     #[command(args_override_self = true, infer_long_args = true)]
     Config,
@@ -454,6 +479,7 @@ corpus = {}
     };
     let settings = Settings::load(paths, flags)?;
     let index = store::index(&settings, false)?;
+    snapshot::build(&settings, None, false)?;
     Ok(Init {
         corpus: target.to_string_lossy().into_owned(),
         config: path.to_string_lossy().into_owned(),
@@ -465,8 +491,8 @@ corpus = {}
 
 fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
     match &cli.command {
-        Command::Embed => {
-            bail!("hybrid search and embeddings are Python-only; use the Python brain CLI");
+        Command::Embed { model_dir: None } => {
+            bail!("BGE embeddings are Python-only; Rust hybrid search requires --model-dir DIR");
         }
         Command::Mcp { .. } | Command::Setup { .. } | Command::Remember { .. } => {
             bail!("this command is Python-only; use the Python brain CLI");
@@ -514,6 +540,7 @@ indexed: {} notes, {} passages",
         limit,
         hybrid,
         no_hybrid,
+        legacy_fts5,
         ..
     } = &cli.command
     {
@@ -524,6 +551,10 @@ indexed: {} notes, {} passages",
             flags
                 .values
                 .push(("search.hybrid", json!(true), "--hybrid"));
+        } else if *legacy_fts5 {
+            flags
+                .values
+                .push(("search.hybrid", json!(false), "--legacy-fts5"));
         } else if *no_hybrid {
             flags
                 .values
@@ -538,11 +569,27 @@ indexed: {} notes, {} passages",
         }
         return display_config(out, &report);
     }
-    if matches!(cli.command, Command::Find { .. }) && settings.hybrid {
-        bail!("hybrid search and embeddings are Python-only; use the Python brain CLI");
+    if matches!(
+        cli.command,
+        Command::Find {
+            model_dir: None,
+            ..
+        }
+    ) && settings.hybrid
+    {
+        bail!("BGE embeddings are Python-only; Rust hybrid search requires --model-dir DIR");
     }
-    if let Command::Index { rebuild } = cli.command {
+    if let Command::Index {
+        rebuild,
+        legacy_fts5,
+        scored_bm25,
+        ..
+    } = cli.command
+    {
         let counts = store::index(&settings, rebuild)?;
+        if !legacy_fts5 {
+            snapshot::build(&settings, None, scored_bm25)?;
+        }
         if cli.json {
             return json(out, "index", counts);
         }
@@ -560,20 +607,67 @@ indexed: {} notes, {} passages",
         )?;
         return Ok(());
     }
+    if let Command::Embed {
+        model_dir: Some(model),
+    } = cli.command
+    {
+        let result = snapshot::build(&settings, Some(&model), false)?;
+        if cli.json {
+            return json(out, "embed", result);
+        }
+        writeln!(out, "Hybrid index ready")?;
+        return Ok(());
+    }
 
     let why = matches!(&cli.command, Command::Why { .. });
     let weights = settings.weights;
     let search_limit = settings.search_limit;
     store::database(&settings, Open::Read, |db| match cli.command {
-        Command::Find { query, limit, .. } => {
-            let hits = search::lexical(db, &query, limit.unwrap_or(search_limit), false, weights)?;
+        Command::Find {
+            query,
+            limit,
+            legacy_fts5,
+            fast,
+            scored_bm25,
+            model_dir,
+            ..
+        } => {
+            let limit = limit.unwrap_or(search_limit);
+            let (mode, hits) = if fast || scored_bm25 || model_dir.is_some() {
+                let mode = if model_dir.is_some() {
+                    "potion-hybrid"
+                } else if scored_bm25 {
+                    "scored-bm25"
+                } else {
+                    "embedded-bm25"
+                };
+                let hits = snapshot::search(
+                    db,
+                    &settings,
+                    &query,
+                    limit.into(),
+                    model_dir.as_deref(),
+                    scored_bm25,
+                )?;
+                (mode, hits)
+            } else if legacy_fts5 || weights != DEFAULT_WEIGHTS {
+                ("fts5", search::lexical(db, &query, limit, false, weights)?)
+            } else if let Some(hits) =
+                snapshot::search_default(db, &settings, &query, limit.into())?
+            {
+                ("embedded-bm25", hits)
+            } else {
+                let hits = search::lexical(db, &query, limit, false, weights)?;
+                eprintln!("brain: run brain index to rebuild the fast index");
+                ("fts5", hits)
+            };
             if cli.json {
                 json(
                     out,
                     "find",
                     Find {
                         query: &query,
-                        mode: "bm25",
+                        mode,
                         hits,
                     },
                 )

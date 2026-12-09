@@ -104,6 +104,23 @@ pub fn lexical(
         .collect()
 }
 
+pub fn materialize(
+    db: &Connection,
+    ranking: Vec<brain_notes_cli::fast::Ranked>,
+) -> anyhow::Result<Vec<Hit>> {
+    let mut statement = db.prepare(&format!(
+        "SELECT {COLUMNS} FROM chunks c JOIN notes n ON n.id = c.note WHERE c.id = ?"
+    ))?;
+    ranking
+        .into_iter()
+        .map(|entry| {
+            Ok(statement.query_row([i64::try_from(entry.id)?], |row| {
+                hit(row, Some(-f64::from(entry.score)))
+            })?)
+        })
+        .collect()
+}
+
 #[derive(Serialize)]
 pub struct Recent<'a> {
     query: Option<&'a str>,

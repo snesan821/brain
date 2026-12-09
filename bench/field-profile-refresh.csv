@@ -1,0 +1,13 @@
+revision,split,mode,queries,limit,cpu_c_before,cpu_c_after,stage,nanoseconds
+dd6c3ed,calibration,brain,512,11,63.0,63.0,analysis,2249800
+dd6c3ed,calibration,brain,512,11,63.0,63.0,bigram_coverage,3106916
+dd6c3ed,calibration,brain,512,11,63.0,63.0,bm25,378106037
+dd6c3ed,calibration,brain,512,11,63.0,63.0,ids,1548026
+dd6c3ed,calibration,brain,512,11,63.0,63.0,passage_fetch,18145798
+dd6c3ed,calibration,brain,512,11,63.0,63.0,sort,152480
+4e1ff82,calibration,brain,512,11,99.0,99.0,analysis,2196911
+4e1ff82,calibration,brain,512,11,99.0,99.0,bigram_coverage,4287762
+4e1ff82,calibration,brain,512,11,99.0,99.0,bm25,363246739
+4e1ff82,calibration,brain,512,11,99.0,99.0,ids,1427386
+4e1ff82,calibration,brain,512,11,99.0,99.0,passage_fetch,1670413
+4e1ff82,calibration,brain,512,11,99.0,99.0,sort,140694
