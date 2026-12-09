@@ -157,7 +157,7 @@ pub fn database<T>(
     Ok(result)
 }
 
-fn metadata(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
+pub fn metadata(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     db.query_row("SELECT value FROM meta WHERE key = ?", [key], |row| {
         row.get(0)
     })
@@ -348,12 +348,19 @@ pub fn stats(db: &Connection) -> Result<Stats> {
         "SELECT (SELECT count(*) FROM notes), count(*),
            count(*) FILTER (WHERE decision = 1), (SELECT count(*) FROM links),
            max(date), (SELECT value FROM meta WHERE key = 'indexed_at'),
-           (SELECT count(*) FROM vectors WHERE model = ?)
+           (SELECT count(*) FROM vectors WHERE model = ?),
+           (SELECT value FROM meta WHERE key = 'fast_ready') = 'hybrid',
+           (SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'fast_embedded')
          FROM chunks",
         [MODEL],
         |row| {
             let chunks: i64 = row.get(1)?;
-            let embedded: i64 = row.get(6)?;
+            let hybrid: Option<bool> = row.get(7)?;
+            let (model, embedded): (_, i64) = if hybrid == Some(true) {
+                (brain_notes_cli::vector::MODEL, row.get(8)?)
+            } else {
+                (MODEL, row.get(6)?)
+            };
             Ok(Stats {
                 notes: row.get(0)?,
                 chunks,
@@ -362,7 +369,7 @@ pub fn stats(db: &Connection) -> Result<Stats> {
                 newest_note: row.get(4)?,
                 indexed_at: row.get(5)?,
                 embeddings: EmbeddingStatus {
-                    model: MODEL,
+                    model,
                     embedded,
                     pending: chunks - embedded,
                 },

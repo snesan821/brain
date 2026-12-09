@@ -1,0 +1,14 @@
+{
+  "keyword": {
+    "limit": 11,
+    "candidates": 24,
+    "phrase_weight": 0.035
+  },
+  "hybrid": {
+    "limit": 11,
+    "candidates": 32,
+    "dense_weight": 0.68,
+    "rank_weight": 0.0,
+    "expansion": 64
+  }
+}

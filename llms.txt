@@ -7,4 +7,8 @@
 - [Example configuration](brain.toml.example): defaults can be overridden with TOML, environment variables, or CLI flags.
 - [Example notes](examples/notes/): 30 synthetic notes with dates, decisions, links, and status updates.
 
-Run `brain index --corpus /absolute/dir`. Use `brain find --json --corpus /absolute/dir "query"` before answering questions about past work, from any folder. The index is stored per user under `${XDG_DATA_HOME:-~/.local/share}/brain/`, keyed by the corpus path. Read the returned `file:line` citations in the notes. `ask` returns evidence with the newest dated hit, `why` leads with decisions, and `recent` lists dated passages. `stats` reports index counts. `embed` prepares `find --hybrid` with the optional hybrid extra and MIT-licensed BAAI/bge-small-en-v1.5 model.
+Run `brain index --corpus /absolute/dir`. Use `brain find --json --corpus /absolute/dir "query"` before answering questions about past work, from any folder. The index is stored per user under `${XDG_DATA_HOME:-~/.local/share}/brain/`, keyed by the corpus path. Read the returned `file:line` citations in the notes. `ask` returns evidence with the newest dated hit, `why` leads with decisions, and `recent` lists dated passages. `stats` reports index counts. Python `embed` prepares `find --hybrid` with the optional hybrid extra and BAAI/bge-small-en-v1.5.
+
+In Rust, run `brain index --fast` before `brain find --fast` for embedded BM25.
+For Rust hybrid, run `brain embed --model-dir DIR` and `brain find --hybrid --model-dir DIR`
+with the pinned Potion files. See [Rust setup](README.md#embedded-rust-search).

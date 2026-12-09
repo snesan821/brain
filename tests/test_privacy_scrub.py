@@ -1,7 +1,9 @@
 """Generic privacy gate: no personal emails, machine paths, IP addresses, or key-shaped strings."""
 
 import re
+import struct
 import subprocess
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +45,32 @@ def violations(label, contents):
     return findings
 
 
+def chart_violations(label, contents):
+    """Accept a raster chart only when it has no embedded metadata."""
+    signature = b"\x89PNG\r\n\x1a\n"
+    if not contents.startswith(signature):
+        return [f"{label}: bad PNG signature"]
+    remaining = contents[len(signature):]
+    seen = []
+    while len(remaining) >= 12:
+        size, chunk = struct.unpack(">I4s", remaining[:8])
+        if len(remaining) < size + 12:
+            break
+        body, crc = remaining[8:8 + size], remaining[8 + size:12 + size]
+        if zlib.crc32(chunk + body) != int.from_bytes(crc, "big"):
+            break
+        remaining = remaining[12 + size:]
+        if chunk == b"IHDR" and not seen:
+            if body != struct.pack(">IIBBBBB", 1080, 1350, 8, 2, 0, 0, 0):
+                return [f"{label}: unexpected dimensions or pixel format"]
+        elif chunk == b"IEND" and not body and not remaining and b"IDAT" in seen:
+            return []
+        elif chunk != b"IDAT" or not seen:
+            return [f"{label}: unexpected PNG chunk {chunk!r}"]
+        seen.append(chunk)
+    return [f"{label}: malformed PNG chunks"]
+
+
 def git_paths(*args):
     result = subprocess.check_output(["git", *args, "-z"], cwd=ROOT)
     return set(result.decode().split("\0")) - {""}
@@ -57,7 +85,8 @@ def test_public_files_have_no_private_identifiers():
         if path.is_symlink():
             failures.append(f"{name}: symbolic link cannot be inspected as public content")
         elif path.is_file():
-            failures.extend(violations(name, path.read_bytes()))
+            check = chart_violations if name == "bench/speed-1-1080x1350.png" else violations
+            failures.extend(check(name, path.read_bytes()))
     assert not failures, "\n".join(failures)
 
 

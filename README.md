@@ -69,7 +69,7 @@ Brain keeps one index per corpus in your user data folder, `${XDG_DATA_HOME:-~/.
 
 `brain index` detects added, edited, and deleted Markdown files. Indexing requires a Unix platform with directory-relative, no-follow file opens. Corpus roots must resolve to valid UTF-8 paths. If an older Rust index has an ambiguous corpus path containing the replacement character U+FFFD, select a new database and reindex. Notes with non-UTF-8 filenames and notes that cannot be read are skipped with a warning on stderr instead of stopping the run. Run it when the corpus changes. `brain find` uses porter stemming and weighted BM25. `brain ask` returns evidence and highlights the newest dated match. `brain why` puts decisions first. `brain recent` lists dated passages, optionally filtered by a topic. See [AGENTS.md](AGENTS.md) for CLI flags, exit codes, and JSON fields.
 
-## Optional hybrid search
+## Optional Python hybrid search
 
 Install the extra (`--force` replaces the base install of the same command), index the notes, and compute vectors. Run this from the clone made above:
 
@@ -85,18 +85,50 @@ Hybrid uses the 384-dimensional, MIT-licensed [BAAI/bge-small-en-v1.5](https://h
 
 ## Rust CLI
 
-Cargo installs the Rust binary directly from Git and uses a C compiler to build bundled SQLite.
+Cargo installs the Rust binary directly from Git. Building requires C and C++ compilers for bundled SQLite and the vector index.
 
 ```sh
 cargo install --locked --git https://github.com/snesan821/brain brain-notes-cli
 brain demo --json
 ```
 
-Rust and Python share the `brain` executable name, CLI settings, and SQLite index format. Either implementation can read or update an existing index. Rust supports `index`, `find`, `ask`, `why`, `recent`, and `stats`, including `--json`. Hybrid search and embedding generation remain Python-only.
+Rust and Python share the `brain` executable name, CLI settings, and SQLite index format. Either implementation can read or update an existing index. Both keep the same default FTS5 ranking and versioned JSON. The Rust build also supports embedded BM25 and Potion search.
 
 The Rust `brain demo [QUERY]` command indexes and searches the 30 bundled sample notes in a temporary directory. Its default query is `greenhouse irrigation`, and it accepts `--limit` and `--json`.
 
-Both implementations normalize queries to NFC and split them into runs of Unicode 14.0 letters and numbers. Characters first assigned after Unicode 14.0 act as separators. A shared Unicode 14.0 lowercase mapping deduplicates query terms before SQLite FTS5 ranks the matches. For equal BM25 scores, both implementations sort by ascending passage row ID, including at the result limit.
+The default FTS5 path in both implementations normalizes queries to NFC and splits them into runs of Unicode 14.0 letters and numbers. Characters first assigned after Unicode 14.0 act as separators. A shared Unicode 14.0 lowercase mapping deduplicates query terms before SQLite FTS5 ranks the matches. For equal BM25 scores, both implementations sort by ascending passage row ID, including at the result limit.
+
+### Embedded Rust search
+
+```sh
+brain index --fast --corpus ./examples/notes
+brain find --fast --corpus ./examples/notes --json "greenhouse irrigation"
+```
+
+The fast path uses a memory-mapped inverted index, English stemming and stop
+words, BM25, and a small boost for matching adjacent query terms. It returns
+the same citation fields as ordinary `find`. After notes change, run
+`brain index --fast` to refresh the adjacent snapshot.
+
+For Rust hybrid search, put the tokenizer and weights from the March 27, 2026 MIT-licensed
+Potion checkpoint in one directory. [Pinned Potion base 8M files](https://huggingface.co/minishlab/potion-base-8M/tree/bf8b056651a2c21b8d2565580b8569da283cab23)
+
+```sh
+model_dir=./potion-model
+model_url=https://huggingface.co/minishlab/potion-base-8M/resolve/bf8b056651a2c21b8d2565580b8569da283cab23
+mkdir -p "$model_dir"
+curl --fail --location "$model_url/tokenizer.json" -o "$model_dir/tokenizer.json"
+curl --fail --location "$model_url/model.safetensors" -o "$model_dir/model.safetensors"
+brain index --corpus ./examples/notes
+brain embed --model-dir "$model_dir" --corpus ./examples/notes
+brain find --hybrid --model-dir "$model_dir" --corpus ./examples/notes --json "keep seedlings watered"
+```
+
+Rust checks both file digests and encodes queries locally. Hybrid merges BM25
+with cosine similarity from a float16 HNSW index. After indexing changed
+notes, rerun `embed` to refresh the hybrid snapshot. The SQLite database
+remains the source for cited passages. If you move or restore the database,
+rebuild any embedded snapshot you use.
 
 ## Benchmarks
 
@@ -116,5 +148,7 @@ Result counts are shown in corpus-size order. Search timings show the median and
 Index timings show the median and min–max across four fresh databases per CLI. The runner reads the note files before each pair of builds and alternates implementation order. The spread shows index-run variance with the note cache warmed.
 
 Run `python3 benchmarks/bench_rust.py` from a checkout with Cargo, a C compiler, Python, ripgrep, and the SQLite CLI. The runner builds Rust, installs the Python console script in a temporary environment, and prints result counts, formats, and individual index trials. See the [earlier Rust port measurements](benchmarks/RESULTS-rust.md) for the original build profile.
+
+The [held-out Quora results](bench/RESULTS-speed-1.md) cover warm in-process retrieval for the embedded Rust search paths.
 
 part of Drumlin Commons · installs and custom builds: [drumlinlabs.si](https://drumlinlabs.si/?ref=github-brain)

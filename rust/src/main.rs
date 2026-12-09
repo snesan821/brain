@@ -5,11 +5,13 @@ mod notes;
 mod query_unicode;
 mod search;
 mod settings;
+mod snapshot;
 mod store;
 
 use std::{
     fs,
     io::{self, Write},
+    path::PathBuf,
     process::ExitCode,
 };
 
@@ -43,7 +45,11 @@ struct Cli {
 enum Command {
     /// Update the index from added, edited, and deleted notes.
     #[command(args_override_self = true, infer_long_args = true)]
-    Index,
+    Index {
+        /// Prepare the embedded BM25 index for find --fast
+        #[arg(long)]
+        fast: bool,
+    },
     /// Find passages ranked by BM25.
     #[command(args_override_self = true, infer_long_args = true)]
     Find {
@@ -53,9 +59,15 @@ enum Command {
         /// Maximum hits
         #[arg(short = 'n', long, default_value_t = 10, value_parser = parse_limit, allow_negative_numbers = true)]
         limit: u16,
-        /// Combine BM25 and local embeddings (Python only)
+        /// Use the embedded BM25 index
+        #[arg(long, conflicts_with = "hybrid")]
+        fast: bool,
+        /// Combine embedded BM25 and local Potion vectors
         #[arg(long)]
         hybrid: bool,
+        /// Directory containing the pinned Potion tokenizer and weights
+        #[arg(long, requires = "hybrid")]
+        model_dir: Option<PathBuf>,
     },
     /// Find evidence and identify the newest dated hit.
     #[command(args_override_self = true, infer_long_args = true)]
@@ -93,9 +105,13 @@ enum Command {
     /// Show index counts, dates, and embedding coverage.
     #[command(args_override_self = true, infer_long_args = true)]
     Stats,
-    /// Compute missing local embeddings for hybrid search (Python only).
+    /// Prepare local Potion embeddings for hybrid search.
     #[command(args_override_self = true, infer_long_args = true)]
-    Embed,
+    Embed {
+        /// Directory containing the pinned Potion tokenizer and weights
+        #[arg(long)]
+        model_dir: Option<PathBuf>,
+    },
     /// Index and search the bundled sample notes in a temporary directory.
     #[command(args_override_self = true, infer_long_args = true)]
     Demo {
@@ -287,8 +303,13 @@ fn run_demo<'a>(paths: &Paths, query: &'a str, limit: u16) -> Result<Find<'a>> {
 
 fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
     match &cli.command {
-        Command::Find { hybrid: true, .. } | Command::Embed => {
-            bail!("hybrid search and embeddings are Python-only; use the Python brain CLI");
+        Command::Find {
+            hybrid: true,
+            model_dir: None,
+            ..
+        }
+        | Command::Embed { model_dir: None } => {
+            bail!("BGE embeddings are Python-only; Rust hybrid search requires --model-dir DIR");
         }
         Command::Demo { query, limit } => {
             let result = run_demo(&cli.paths, query, *limit)?;
@@ -301,8 +322,11 @@ fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
         _ => {}
     }
     let settings = Settings::load(cli.paths)?;
-    if matches!(cli.command, Command::Index) {
+    if let Command::Index { fast } = cli.command {
         let counts = store::index(&settings)?;
+        if fast {
+            snapshot::build(&settings, None)?;
+        }
         if cli.json {
             return json(out, "index", counts);
         }
@@ -319,17 +343,44 @@ fn run(cli: Cli, out: &mut impl Write) -> Result<()> {
         return Ok(());
     }
 
+    if let Command::Embed {
+        model_dir: Some(model),
+    } = cli.command
+    {
+        let result = snapshot::build(&settings, Some(&model))?;
+        if cli.json {
+            return json(out, "embed", result);
+        }
+        writeln!(out, "Hybrid index ready")?;
+        return Ok(());
+    }
     let why = matches!(&cli.command, Command::Why { .. });
     store::database(&settings, false, |db| match cli.command {
-        Command::Find { query, limit, .. } => {
-            let hits = search::lexical(db, &query, limit, false)?;
+        Command::Find {
+            query,
+            limit,
+            fast,
+            hybrid,
+            model_dir,
+        } => {
+            let hits = if fast || hybrid {
+                snapshot::search(
+                    db,
+                    &settings,
+                    &query,
+                    usize::from(limit),
+                    model_dir.as_deref(),
+                )?
+            } else {
+                search::lexical(db, &query, limit, false)?
+            };
             if cli.json {
                 json(
                     out,
                     "find",
                     Find {
                         query: &query,
-                        mode: "bm25",
+                        mode: if hybrid { "hybrid" } else { "bm25" },
                         hits,
                     },
                 )

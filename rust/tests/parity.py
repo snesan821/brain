@@ -309,12 +309,57 @@ def unicode_regression(harness):
         assert len(harness.equal(*flags, "find", query)["hits"]) == hit_count
 
 
+def fast_snapshot_regression(harness):
+    workspace = harness.workspace
+    corpus = workspace / "notes"
+    corpus.mkdir()
+    note = corpus / "note.md"
+    note.write_text("Homegrown tomatoes and peppers.\n", encoding="utf-8")
+    database = workspace / "fast.sqlite3"
+    flags = ("--corpus", corpus, "--db", database)
+    harness.payload("Python", *flags, "index")
+    missing = harness.invoke("Rust", *flags, "find", "--fast", "tomato", code=1)
+    assert b"fast index missing or stale" in missing.stderr
+
+    assert harness.payload("Rust", *flags, "index", "--fast")["unchanged"] == 1
+    result = harness.payload("Rust", *flags, "find", "--fast", "tomato")
+    assert result["mode"] == "bm25" and result["hits"][0]["cite"] == "note.md:1"
+    assert harness.equal(*flags, "find", "tomato")["hits"]
+    with sqlite3.connect(database) as db:
+        previous = workspace / db.execute(
+            "SELECT value FROM meta WHERE key = 'fast_snapshot'"
+        ).fetchone()[0]
+    assert previous.stat().st_mode & 0o777 == 0o700
+
+    bad_model = workspace / "invalid-model"
+    bad_model.mkdir()
+    (bad_model / "tokenizer.json").write_text("{}", encoding="utf-8")
+    failed = harness.invoke("Rust", *flags, "embed", "--model-dir", bad_model, code=1)
+    assert b"differs from the pinned Potion model" in failed.stderr
+    assert harness.payload("Rust", *flags, "find", "--fast", "tomato") == result
+    assert [path for path in workspace.glob(".brain-fast-*")] == [previous]
+
+    note.write_text("Pears and cherries.\n", encoding="utf-8")
+    assert harness.payload("Python", *flags, "index")["updated"] == 1
+    assert b"stale" in harness.invoke("Rust", *flags, "find", "--fast", "tomato", code=1).stderr
+    assert harness.equal(*flags, "find", "pear")["hits"]
+    assert harness.payload("Rust", *flags, "index", "--fast")["unchanged"] == 1
+    assert not previous.exists()
+    assert harness.payload("Rust", *flags, "find", "--fast", "tomato")["hits"] == []
+    assert harness.payload("Rust", *flags, "find", "--fast", "pears")["hits"][0]["file"] == "note.md"
+
+    note.unlink()
+    assert harness.payload("Rust", *flags, "index", "--fast")["removed"] == 1
+    assert harness.payload("Rust", *flags, "find", "--fast", "pears")["hits"] == []
+
+
 REGRESSIONS = {
     "database_path": database_path_regression,
     "corpus_identity": corpus_identity_regression,
     "legacy_corpus_identity": legacy_corpus_identity,
     "database_edge_cases": database_edge_cases,
     "unicode": unicode_regression,
+    "fast_snapshot": fast_snapshot_regression,
 }
 
 
