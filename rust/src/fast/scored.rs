@@ -259,14 +259,20 @@ impl<'a> Cursor<'a> {
     #[inline]
     fn shallow_seek(&mut self, target: u32) {
         if self.last() < target {
-            let rest = &self.list.bounds[self.bound + 1..];
-            let mut end = 1;
+            let next = self.bound + 1;
+            let rest = &self.list.bounds[next..];
+            if word(&rest[0], 0) >= target {
+                self.set_block(next);
+                return;
+            }
+            let mut end = 2;
             while end < rest.len() && word(&rest[end - 1], 0) < target {
                 end *= 2;
             }
+            let start = end / 2;
             let offset =
-                1 + rest[..end.min(rest.len())].partition_point(|entry| word(entry, 0) < target);
-            self.set_block(self.bound + offset);
+                rest[start..end.min(rest.len())].partition_point(|entry| word(entry, 0) < target);
+            self.set_block(next + start + offset);
         }
     }
 
@@ -276,14 +282,7 @@ impl<'a> Cursor<'a> {
         let low = self.pos.max(self.bound * BLOCK_LEN);
         let high = self.list.docs.len().min((self.bound + 1) * BLOCK_LEN);
         let block = &self.list.docs[low..high];
-        let mut end = 1;
-        while end < block.len() && u32::from_le_bytes(block[end - 1]) < target {
-            end *= 2;
-        }
-        let scan = &block[(end / 2).saturating_sub(1)..end.min(block.len())];
-        let lower = (end / 2).saturating_sub(1);
-        let index = scan.partition_point(|doc| u32::from_le_bytes(*doc) < target);
-        self.pos = low + lower + index;
+        self.pos = low + posting_position(block, target);
         self.doc = self
             .list
             .docs
@@ -310,6 +309,27 @@ impl<'a> Cursor<'a> {
     fn score(self) -> f32 {
         f32::from_le_bytes(self.list.scores[self.pos])
     }
+}
+
+#[inline]
+fn posting_position(block: &[[u8; 4]], target: u32) -> usize {
+    if block
+        .first()
+        .is_some_and(|doc| u32::from_le_bytes(*doc) >= target)
+    {
+        return 0;
+    }
+    let passed = if let Some([_, second, third, fourth]) = block.first_chunk::<4>() {
+        if u32::from_le_bytes(*fourth) >= target {
+            return 1
+                + usize::from(u32::from_le_bytes(*second) < target)
+                + usize::from(u32::from_le_bytes(*third) < target);
+        }
+        4
+    } else {
+        return block.partition_point(|doc| u32::from_le_bytes(*doc) < target);
+    };
+    passed + block[passed..].partition_point(|doc| u32::from_le_bytes(*doc) < target)
 }
 
 impl Segment {
@@ -751,6 +771,47 @@ mod tests {
         unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
             // The pointer and layout came from the same underlying allocator.
             unsafe { System.dealloc(ptr, layout) }
+        }
+    }
+
+    #[test]
+    fn seek_matches_lower_bound_across_postings_blocks() {
+        let docs: Vec<_> = (0..(3 * BLOCK_LEN + 7) as u32)
+            .map(|i| i * 7 + i / 10)
+            .collect();
+        let encoded: Vec<_> = docs.iter().map(|doc| doc.to_le_bytes()).collect();
+        let bounds: Vec<_> = docs
+            .chunks(BLOCK_LEN)
+            .map(|block| {
+                let last = if block.len() == BLOCK_LEN {
+                    *block.last().unwrap()
+                } else {
+                    TERMINATED
+                };
+                let mut bound = [0; BOUND];
+                bound[..4].copy_from_slice(&last.to_le_bytes());
+                bound[4..].copy_from_slice(&1.0f32.to_le_bytes());
+                bound
+            })
+            .collect();
+        let list = List {
+            docs: &encoded,
+            bounds: &bounds,
+            ..List::EMPTY
+        };
+        for first in [0, 1, 40, 127, 128, 129, 200, 383, 384, 390] {
+            let mut cursor = Cursor::new(list);
+            cursor.seek(docs[first]);
+            for target in (docs[first]..=docs[docs.len() - 1] + 1).chain([TERMINATED]) {
+                let mut seeker = cursor;
+                seeker.seek(target);
+                let expected = docs.partition_point(|&doc| doc < target);
+                assert_eq!(seeker.pos, expected, "start {first}, target {target}");
+                assert_eq!(
+                    seeker.doc,
+                    docs.get(expected).copied().unwrap_or(TERMINATED)
+                );
+            }
         }
     }
 

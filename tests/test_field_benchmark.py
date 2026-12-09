@@ -50,6 +50,23 @@ def test_exact_check_rejects_rank_changes_even_at_the_same_ndcg(field):
         compare(run([1, 2, 3, 4]), run([2, 4, 3]), queries, "brain")
 
 
+def test_exact_check_rejects_agreement_with_the_wrong_reference(field):
+    from check_exact import compare
+
+    queries = [{"id": "1", "rel": {"2": 1}}]
+
+    def run(rankings):
+        return {"dataset": "BEIR Quora", "split": "test",
+                "result": [{"k": 10, "rankings": [rankings]}]}
+
+    reference = run([2, 3, 4])
+    ledger = {"brain": compare(reference, reference, queries, "brain")}
+    assert compare(reference, reference, queries, "brain", expected=ledger) == ledger["brain"]
+    wrong = run([2, 4, 3])
+    with pytest.raises(ValueError, match="results differ from the committed Quora fingerprint"):
+        compare(wrong, wrong, queries, "brain", expected=ledger)
+
+
 def test_full_msmarco_corpus_streams_from_the_archive(tmp_path, field):
     if shutil.which("unzip") is None:
         pytest.skip("unzip is required for full MS MARCO runs")
