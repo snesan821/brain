@@ -64,7 +64,7 @@ def main():
     values = [float(row["p50_ms"]) for row in rows]
     low = 10 ** math.floor(math.log10(min(values) / 1.3))
     high = max(10 ** math.ceil(math.log10(max(float(row["p95_ms"]) for row in rows))), low * 10)
-    start, end = 368, 788
+    start, end = 400, 788
     draw.text((915, 256), "p50 ms", font=font(21, bold=True), fill=MUTED, anchor="ra")
     draw.text((1015, 256), "p95 ms", font=font(21, bold=True), fill=MUTED, anchor="ra")
 

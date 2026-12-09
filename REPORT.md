@@ -1,121 +1,111 @@
 # Brain retrieval benchmark
 
-## Custom BM25 prototype
-
-The prototype uses memory-mapped document windows and precomputed BM25 contributions, with a bitmap and score bound for each nonempty term window. It traverses the cheapest required posting list when the score bounds prove a term must match. A reference replay handles rankings that could change when floating-point addition is reordered. The implementation uses Brain's own posting format and executor. [Ding and Suel, SIGIR 2011](https://doi.org/10.1145/2009916.2010048) · [Mallia et al., WSDM 2021](https://doi.org/10.1145/3437963.3441813) · [PISA workshop paper, July 25, 2019](https://research.engineering.nyu.edu/~suel/papers/pisa-ossirc19.pdf)
-
-An initial paired run used one snapshot on the Intel Core i7-11800H and compared warm top-10 retrieval on the pinned 1,000-query Quora test split. All three Brain modes returned 1,000 identical ordered top tens. The custom path is available in the benchmark example.
-
-| Mode | Reference p50 / p95 (ms) | Custom p50 / p95 (ms) | NDCG@10 |
-| --- | ---: | ---: | ---: |
-| Plain BM25 | 0.488 / 2.238 | 0.592 / 2.439 | 0.803577 |
-| Keyword | 0.615 / 2.608 | 0.845 / 3.248 | 0.801589 |
-| Hybrid | 1.004 / 3.099 | 1.352 / 4.025 | 0.832125 |
-
 ## Public claim
 
-On the 522,931-passage BEIR Quora corpus with 1,000 held-out queries on an Intel Core i7-11800H, Brain plain BM25 returned warm top-10 results at 0.405 ms p50 and 0.803577 NDCG@10, compared with PISA, the fastest measured rival at 0.219 ms p50 and 0.804363 NDCG@10.
+On the 522,931-passage BEIR Quora corpus with 1,000 held-out queries on an Intel Core i7-11800H, Brain scored BM25 returned warm, single-threaded top-10 results at 0.376 ms p50 and 0.803577 NDCG@10, and PISA was the fastest measured rival at 0.234 ms p50 and 0.804363 NDCG@10.
 
 ## BEIR Quora
 
-Measured December 8, 2026. The seed-42 cohort uses pinned query IDs, order, texts, and judgments. The runner retrieves an extra result, removes the query passage itself, and scores the first ten distinct passages. Each engine gets a warm-up pass and three timing passes for each client count. The table uses the median pass percentile for one serial client and the median throughput across the 16-client passes. CPUs 3, 4, 11, and 12 share two physical cores. Latency includes retrieval through document IDs. The serialized CLI and citation lookups are measured separately. [Split ledger](SPLITS.md)
+Measured December 8, 2026. The seed-42 held-out cohort fixes query IDs, order, texts, and judgments. The runner retrieves an extra result to allow for removal of the query passage, then keeps the first ten distinct passages. Each engine receives a warm-up pass and three passes at each client count. Latency is the median of the three one-client pass percentiles and includes retrieval through document IDs. QPS@16 is the median throughput of the 16-client passes. CPUs 2, 5, 10, and 13 cover two physical cores and their SMT siblings. Five-minute load at timing-pass start ranged from 1.36 to 1.85, and package temperatures ranged from 94 to 100 °C. [Split ledger](SPLITS.md) · [Raw pass summaries](bench/field-quora-scored.csv) · [1080 × 1350 latency chart](bench/quora-1080x1350.png)
 
-Brain runs its analyzer in process. The configurable rivals take pre-analyzed tokens with a lossless token-ID mapping. Each engine uses its own BM25 formula, tie-breaking and ranking implementation. The sampled CPU package temperatures ranged from 85 to 100 °C. Five-minute load at timing-pass start ranged from 3.87 to 4.41. [Raw passes and build samples](bench/field-quora-refresh.csv) · [1080 × 1350 latency chart](bench/quora-1080x1350.png)
+Brain runs its analyzer in process. The configurable rivals take pre-analyzed terms through a lossless token-ID mapping. Each rival uses its own BM25 scoring and tie-breaking rules. The Brain rows in this comparison use the scored postings index.
 
 | Engine / mode | p50 (ms) | p95 (ms) | QPS@16 | NDCG@10 |
 | --- | ---: | ---: | ---: | ---: |
-| PISA | 0.218573 | 0.923947 | 3,356 | 0.804363 |
-| Brain plain BM25 | 0.404677 | 1.858043 | 4,036 | 0.803577 |
-| Brain keyword | 0.522970 | 2.210896 | 3,273 | 0.801589 |
-| bm25s | 0.580593 | 0.782202 | 3,309 | 0.802948 |
-| Lucene / Anserini | 0.604820 | 1.345553 | 3,529 | 0.804039 |
-| Brain hybrid | 0.845267 | 2.668270 | 2,362 | 0.832125 |
-| Tantivy | 1.551883 | 2.287653 | 1,409 | 0.805363 |
+| PISA | 0.233610 | 0.960564 | 3,010 | 0.804363 |
+| Brain plain BM25 | 0.375530 | 1.646451 | 4,947 | 0.803577 |
+| Brain keyword | 0.488848 | 1.987855 | 3,987 | 0.801589 |
+| bm25s | 0.588877 | 0.795222 | 3,361 | 0.802948 |
+| Lucene / Anserini | 0.596028 | 1.292064 | 3,238 | 0.804039 |
+| Brain hybrid | 0.823390 | 2.449851 | 2,731 | 0.832125 |
+| Tantivy | 1.570569 | 2.332266 | 1,425 | 0.805363 |
 
 | Brain mode | p50 rank | p95 rank | QPS@16 rank | NDCG@10 rank |
 | --- | ---: | ---: | ---: | ---: |
-| Brain plain BM25 | 2/7 | 4/7 | 1/7 | 5/7 |
-| Brain keyword | 3/7 | 5/7 | 5/7 | 7/7 |
-| Brain hybrid | 6/7 | 7/7 | 6/7 | 1/7 |
-
-Brain plain BM25 missed the 0.239 ms p50 and 1.017 ms p95 targets. PISA led the p50 comparison and bm25s had the lowest p95.
+| Plain BM25 | 2/7 | 4/7 | 1/7 | 5/7 |
+| Keyword | 3/7 | 5/7 | 2/7 | 7/7 |
+| Hybrid | 6/7 | 7/7 | 6/7 | 1/7 |
 
 ### Before and after
 
-The reference is revision `dd6c3ed`. The measured release build is revision `4e1ff82`. The historical field survey and the earlier timing protocol are available with `git show dd6c3ed:REPORT.md`.
+The same-session comparison used revision `ac0c83c` with scored postings disabled or enabled. A separate paired run used the same snapshot and ran the original `012b581` binary against the scored build. NDCG@10 and all 1,000 ordered top tens matched in every mode in both comparisons. The older timing series and its method are in `git show 012b581:REPORT.md`. [Parity fingerprints](bench/quora-exact.json) · [Paired measurements](bench/scored-verification.json)
 
-| Engine / mode | p50 (ms) before → after | p95 (ms) before → after | QPS@16 before → after | NDCG@10 before → after |
+| Mode | Historical p50 / p95 (ms) | Same-session reference (ms) | Scored (ms) | Reference → scored QPS@16 |
 | --- | ---: | ---: | ---: | ---: |
-| PISA | 0.239093 → 0.218573 | 1.017462 → 0.923947 | 3,218 → 3,356 | 0.804363 → 0.804363 |
-| Brain plain BM25 | 0.460626 → 0.404677 | 2.045062 → 1.858043 | 3,535 → 4,036 | 0.803577 → 0.803577 |
-| Brain keyword | 0.573245 → 0.522970 | 2.296218 → 2.210896 | 2,994 → 3,273 | 0.801589 → 0.801589 |
-| Brain hybrid | 0.904932 → 0.845267 | 2.854187 → 2.668270 | 2,213 → 2,362 | 0.832125 → 0.832125 |
+| Plain BM25 | 0.404677 / 1.858043 | 0.401595 / 1.854019 | 0.375530 / 1.646451 | 3,919 → 4,947 |
+| Keyword | 0.522970 / 2.210896 | 0.518634 / 2.216100 | 0.488848 / 1.987855 | 3,162 → 3,987 |
+| Hybrid | 0.845267 / 2.668270 | 0.837439 / 2.611705 | 0.823390 / 2.449851 | 2,331 → 2,731 |
+| PISA | 0.218573 / 0.923947 | 0.233610 / 0.960564 | — | — |
 
-Plain BM25 p50 fell 12.1%, keyword p50 fell 8.8%, and hybrid p50 fell 6.6% from the prior benchmark. In an additional paired run using the same Quora index and harness, the mapped rerank and full LTO build reduced keyword p50 from 0.577 ms to 0.515 ms. Ranking and quality held across all three Brain modes. The checker applied the same self-match removal and ordered top-ten comparison against the separately executed `dd6c3ed` binary on all 1,000 queries. [Prior field runs](bench/field-quora-results.csv) · [Exact rankings and NDCG evidence](bench/quora-exact.json)
+The scored index cut plain BM25 p50 by 6.5% and p95 by 11.2% in the full table. Keyword p50 fell 5.7% and p95 fell 10.3%. PISA led p50 on both corpora and bm25s led Quora p95. Brain exposes scored postings through `--scored-bm25` on Rust `index` and `find`.
 
-## Rust CLI default
+The hybrid graph was rebuilt from the original Quora vectors. Both binaries read that same graph, with SHA-256 `f995184ad984ff8c24b34f4de91f241ff7d54c406d65b6fbb9c9b4025e9cdbf1`. Its byte hash and hybrid ranking fingerprint differ from the earlier graph run. Its NDCG@10 still rounds to 0.832125, and switching the lexical executor on this graph preserved every ordered top ten.
 
-`brain index` prepares the embedded snapshot. Ordinary Rust `brain find` uses the keyword path with BM25 and the existing ordered-bigram boost. `brain find --legacy-fts5` runs SQLite FTS5 explicitly. Databases without a current embedded snapshot use SQLite FTS5 until the next Rust indexing run. `find --fast` requires a current snapshot. The Python installation defaults to SQLite FTS5.
+## Scored postings
 
-The earlier Brain FTS5 Quora benchmark recorded 22.1 ms in-process p50 and 0.639 NDCG@10. The current embedded keyword run recorded 0.523 ms p50 and 0.801589 NDCG@10 on the pinned Quora cohort, approximately 0.163 higher NDCG. The old FTS5 timing came from an earlier protocol. A separate current end-to-end comparison ran 20 warm-filesystem process launches per mode, returning ten JSON citations for `greenhouse irrigation` from 100,000 synthetic notes and 500,000 passages. Embedded was 2.35 ms p50 and 2.42 ms p90. The explicit FTS5 route was 17.25 ms p50 and 17.74 ms p90. A compatibility check also verified FTS5 JSON byte-for-byte against the reference binary. [Earlier Quora FTS5 evidence](bench/RESULTS-speed-1.md) · [Synthetic notes benchmark](benchmarks/bench_rust.py)
+Each scored Tantivy segment gets a versioned Brain query file. The builder reads the segment's term dictionary and postings, uses corpus-wide document frequencies and average length, and stores each exact `f32` BM25 contribution. The file keeps the term directory, per-block upper scores, sorted document IDs, and scores in separate contiguous sections. Dictionary lookups verify the token bytes after matching the hash. Query-time search seeks directly into the mapped document IDs and reads scores after block-level pruning. Tantivy supplies build-time postings and retains passage storage and ID columns.
 
-## Keyword profile
+Brain's Rust executor keeps a compact, document-ordered set of active cursors. It uses the largest term upper bound to choose which list to advance when a block cannot reach the cutoff. It seeks through the block directory and batches documents where a single cursor can contribute. It preserves the reference's cursor ordering, floating-point accumulation and cutoff updates, including the buffered union order when a query term is absent from a segment. Segment ordinal and document ID break score ties. There is no Tantivy traversal in the scored route. After query analysis and scratch preparation, traversal and selection allocate zero heap bytes. A counting-allocator test checks the single-term, multi-term and absent-term cases. [Broder et al., CIKM 2003](https://doi.org/10.1145/956863.956944) · [Ding and Suel, SIGIR 2011](https://doi.org/10.1145/2009916.2010048) · [PISA workshop paper, July 25, 2019](https://research.engineering.nyu.edu/~suel/papers/pisa-ossirc19.pdf) · [PISA retrieval guide, accessed December 8, 2026](https://pisa-engine.github.io/pisa/book/guide/algorithms.html) · [Pinned Tantivy 0.25 traversal](https://github.com/quickwit-oss/tantivy/blob/b4139bc3536ac7217995633cbd469a4bf2a23fc3/src/query/boolean_query/block_wand.rs) · [Pinned Tantivy collector](https://github.com/quickwit-oss/tantivy/blob/b4139bc3536ac7217995633cbd469a4bf2a23fc3/src/collector/top_score_collector.rs) · [Pinned Tantivy buffered union](https://github.com/quickwit-oss/tantivy/blob/b4139bc3536ac7217995633cbd469a4bf2a23fc3/src/query/union/buffered_union.rs)
 
-The stage timers cover 512 separate Quora calibration queries with a requested limit of 11. Hardware performance counters were inaccessible on the host. The stage timings include instrumentation overhead, and the package temperatures differed between runs. [Stage timing samples](bench/field-profile-refresh.csv)
+The Quora keyword snapshot rose from 76.41 MiB to 111.75 MiB, adding 35.33 MiB or 46.24%. The earlier compact snapshot was 49.79 MiB. Building the scored posting file into the existing Quora snapshot took 0.06 seconds in a separate build measurement. Total snapshot sizes include the existing rerank and passage files.
 
-| Stage | Before, total ms | After, total ms |
-| --- | ---: | ---: |
-| BM25 | 378.106 | 363.247 |
-| Fetch rerank tokens | 18.146 | 1.670 |
-| Evaluate bigram coverage | 3.107 | 4.288 |
-| Query analysis | 2.250 | 2.197 |
-| IDs and sorting | 1.700 | 1.568 |
+### Traversal experiments
 
-The new immutable segment files use fixed offsets into concatenated token bytes. A candidate reads its existing analyzed tokens directly, avoiding the bytes-column dictionary decode. The scorer uses the existing bigrams and stops scanning once every query bigram has matched. Existing indexes can read the original bytes column or fall back to stored passages. Reindexing upgrades an older snapshot and keeps its current vector graph. The Quora keyword footprint increased from 49.79 MiB to 76.41 MiB. The release build also uses full link-time optimization with one codegen unit.
+The document-window prototype accumulated scores over 64-document bitmaps, using MaxScore bounds to eliminate windows and candidates. It achieved exact parity for all 1,000 held-out queries and measured 0.592 ms p50 and 2.439 ms p95 for plain BM25 in its paired run. A second level of bounds and exact rounding ranges reduced some work. At a keyword pool of 24, 386 of 512 calibration queries still needed a reference replay to resolve BM25 ordering, and another 77 needed a replay after phrase scoring. The scored-posting executor preserves the reference arithmetic directly. [Turtle and Flood, November 1995](https://doi.org/10.1016/0306-4573(95)00020-H) · [Mallia et al., WSDM 2021](https://doi.org/10.1145/3437963.3441813)
 
-BM25 still accounts for 97.4% of the measured keyword time. Tantivy 0.25's Block-Max WAND performs BM25 traversal. The best document-window prototype measured 0.391 ms p50 and 2.032 ms p95 in a paired run against 0.395 ms and 1.790 ms for the reference. The eager-postings and Block-Max MaxScore trials also preserved the checked rankings and spent more time at p95. [Pinned Tantivy WAND source, August 20, 2025](https://github.com/quickwit-oss/tantivy/blob/b4139bc3536ac7217995633cbd469a4bf2a23fc3/src/query/boolean_query/block_wand.rs) · [Ding and Suel, SIGIR 2011](https://doi.org/10.1145/2009916.2010048) · [Dimopoulos, Nepomnyachiy and Suel, WSDM 2013](https://research.engineering.nyu.edu/~suel/papers/bmm.pdf) · [Dimopoulos, Nepomnyachiy and Suel, SIGIR 2013](https://research.engineering.nyu.edu/~suel/papers/filter.pdf) · [Mallia, Suel and Tonellotto, SIGIR 2024](https://arxiv.org/abs/2405.01117) · [PISA Block-Max MaxScore reference, June 25, 2025](https://github.com/pisa-engine/pisa/blob/836c0d9a231acd38cc5d044b60a30ac52a9551bc/include/pisa/query/algorithm/block_max_maxscore_query.hpp)
+On the 512-query calibration split, the batched scalar seek measured 0.346 ms p50 and 1.632 ms p95 for plain BM25, compared with 0.365 ms and 1.791 ms using AVX2 seeks. In a separate calibration pass, keeping active heads and current bounds contiguous reduced the batched scalar result from 0.344 / 1.687 ms to 0.328 / 1.584 ms. All variants in these timing comparisons preserved the calibration rankings.
+
+Stage instrumentation across 512 calibration queries at a requested limit of 11 measured 379.59 ms in reference BM25 and 344.47 ms in scored BM25. The remaining stages totaled 9.45 and 10.99 ms respectively. The reference and scored package temperatures were 100 and 94 °C, and the totals include instrumentation.
 
 ## Full BEIR MS MARCO
 
-The passage benchmark streamed the full 8,841,823 documents from the original archive and used all 43 positive-judgment queries in the official graded test split. It used the same warm top-10 timing protocol and CPU lane with one index build per engine. Brain's build reads the archive directly and stores passage text and rerank tokens. The rival indexes use a shared token export and store passage IDs. [Raw passes](bench/field-msmarco-refresh.csv) · [Prior full-corpus runs](bench/field-msmarco-results.csv)
+The scale benchmark used all 8,841,823 passages and the 43 positive-judgment queries in the official BEIR test split. The reference and scored Brain binaries shared a snapshot. PISA and Tantivy were rebuilt and measured on the same CPU lane in the same session. Both scored Brain modes preserved 43/43 ordered top tens. [Scale pass summaries](bench/field-msmarco-scored.csv) · [Parity fingerprints](bench/scored-verification.json)
 
-| Engine / mode | p50 (ms) | p95 (ms) | QPS@16 | NDCG@10 | Build (s) | Index (MiB) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| PISA | 0.929849 | 6.225368 | 543 | 0.476808 | 176.0 | 4,304.7 |
-| Brain keyword | 2.268427 | 13.939709 | 463 | 0.483833 | 231.0 | 6,052.1 |
-| Tantivy | 6.654574 | 17.391379 | 254 | 0.475836 | 58.6 | 494.2 |
+| Engine / mode | p50 (ms) | p95 (ms) | NDCG@10 |
+| --- | ---: | ---: | ---: |
+| PISA | 0.945656 | 6.415931 | 0.476808 |
+| Brain plain BM25 reference | 1.674319 | 10.797843 | 0.475890 |
+| Brain scored BM25 | 1.704878 | 11.119346 | 0.475890 |
+| Brain keyword reference | 2.157191 | 13.037136 | 0.483833 |
+| Brain scored keyword | 2.014678 | 12.156397 | 0.483833 |
+| Tantivy | 6.978166 | 18.033475 | 0.475836 |
 
-## Coverage
+MS MARCO scored keyword improved 6.6% on the paired reference p50. PISA led both Brain modes and the earlier PISA p50 was 0.930 ms. The scored sidecar took 12.61 seconds to build and added 2.22 GiB to the existing scale snapshot. The lowest sampled free space was 53.28 GB (49.62 GiB), above the 15 GiB reserve. Both corpora and the model files were reused locally.
 
-The seven Quora rows establish results for the tested configurations, corpus and machine. Typesense, SQLite FTS5, DuckDB FTS, Vespa and rival hybrid configurations have no complete row in this rerun. Infino, LanceDB, Qdrant, SeekStorm, OpenSearch, Meilisearch and Elasticsearch have prior measurements. Seismic is an approximate sparse retrieval method. The hybrid row uses the pinned Potion checkpoint and a graph rebuilt from the original Quora vector snapshot. The reference and candidate used the same rebuilt graph. [Historical field runs](bench/field-quora-results.csv) · [Seismic paper, April 29, 2024](https://arxiv.org/abs/2404.18812) · [Pinned Potion checkpoint, March 27, 2026](https://huggingface.co/minishlab/potion-base-8M/commit/bf8b056651a2c21b8d2565580b8569da283cab23)
+## Rust CLI and verification
+
+Twenty warm-filesystem process launches per mode returned ten JSON citations for the same synthetic query over 100,000 notes and 500,000 passages. Run order rotated across modes. The scored route returned byte-identical JSON to the default and reference Rust binaries. The explicit FTS5 route returned byte-identical JSON to the reference binary's FTS5 route. [Process timing samples](bench/scored-verification.json) · [Synthetic note generator](benchmarks/bench.py)
+
+| CLI route | p50 (ms) | p90 (ms) |
+| --- | ---: | ---: |
+| Reference default | 2.041 | 2.195 |
+| Current default | 1.856 | 1.915 |
+| Scored BM25 | 1.798 | 1.883 |
+| Explicit SQLite FTS5 | 16.715 | 17.374 |
+
+The default remained under the earlier 2.35 ms p50. Rust tests passed, including 40/40 exact JSON comparisons per corpus on the bundled notes and the generated 10,000-note corpus. The comparisons cover scored, default, explicit embedded, and Rust/Python FTS5 behavior. Clippy with warnings denied and all 33 Python tests passed. Gitleaks found zero leaks and the public-file privacy check passed.
 
 ## Reproduce
 
-Use Linux, Cargo, the [pinned benchmark Python packages](bench/field-requirements.txt), and the original [BEIR Quora archive](https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/quora.zip) and [BEIR MS MARCO passage archive](https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/msmarco.zip). Extract Quora under `DATA/quora`. The runner regenerates the seed-42 query input if `DATA/q1000.json` is absent and validates the split and corpus digests. The MS MARCO archive SHA-256 is `f46aed8343564261c27228b7cf22dde5c9a70143fe34dc3c589bd5322308712a`.
-
-Set `JAVA_HOME` to the JDK 21 installation and `BENCH_ANSERINI_JAR` to the Anserini 2.4.0 fat JAR. Set `MODEL` to the pinned Potion files and `GRAPH` to the vector graph produced by `bench/quora.py prepare` from the original vector snapshot and SQLite chunk map. The graph in this run had SHA-256 `708c77b5fbba2cc5c9a1d6c2bb398d12b7c36defb36061192728d0c2a773da28`. Set `SENSOR` to the CPU package's Linux temperature input.
+Use Linux, the [pinned benchmark dependencies](bench/field-requirements.txt), the original [BEIR Quora archive](https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/quora.zip), and the [BEIR MS MARCO archive](https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/msmarco.zip). Extract Quora under `DATA/quora`. Set `JAVA_HOME` to a JDK 21 installation, `BENCH_ANSERINI_JAR` to the Anserini 2.4.0 fat JAR, and `SENSOR` to the package temperature input. Point `MODEL` at the pinned Potion files and `GRAPH` at the graph produced with `bench/quora.py prepare` and the original Quora vector snapshot. The MS MARCO archive SHA-256 is `f46aed8343564261c27228b7cf22dde5c9a70143fe34dc3c589bd5322308712a`. [Pinned Potion checkpoint, March 27, 2026](https://huggingface.co/minishlab/potion-base-8M/commit/bf8b056651a2c21b8d2565580b8569da283cab23)
 
 ```sh
 cargo build --manifest-path rust/Cargo.toml --locked --release --example field --example evaluate
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
 export IR_DATASETS_HOME="$WORK/ir-datasets"
 
-taskset -c 3,4,11,12 python3 bench/field.py \
+taskset -c 2,5,10,13 python3 bench/field.py \
   --data "$DATA" --work "$WORK/quora" --output "$OUTPUT" \
   --field rust/target/release/examples/field --evaluate rust/target/release/examples/evaluate \
-  --temperature "$SENSOR" --cutoffs 10 --model "$MODEL" --graph "$GRAPH" \
+  --temperature "$SENSOR" --cutoffs 10 --build-runs 1 --model "$MODEL" --graph "$GRAPH" \
   --brain-version "$(git rev-parse --short HEAD)" \
-  --engines pisa brain-bm25 brain brain-hybrid lucene tantivy bm25s
+  --engines pisa brain-bm25 brain-bm25-scored brain brain-scored brain-hybrid brain-hybrid-scored bm25s lucene tantivy
 
-python3 bench/check_exact.py "$WORK/quora/quora-input" "$REFERENCE_OUTPUT" "$OUTPUT" \
-  --engines brain-bm25 brain brain-hybrid
+python3 bench/check_exact.py "$DATA" "$OUTPUT" "$OUTPUT" \
+  --engines brain-bm25 brain brain-hybrid --candidate-suffix=-scored
 python3 bench/field_chart.py "$OUTPUT/results.csv" bench/quora-1080x1350.png
 ```
 
-Use the same command with the `dd6c3ed` example binaries and a separate output directory for the reference. If `DATA/q1000.json` already exists, pass `DATA` to the exactness checker. Pass `--msmarco "$MSMARCO"` and a new work and output directory to run the full passage workload. Choose `--engines brain tantivy pisa` and omit the model flags for that run. The runner records per-query samples and rankings outside Git. The committed CSV files contain pass and build summaries.
+If the runner generated the held-out query input, pass `"$WORK/quora/quora-input"` as the first argument to the exactness checker. To pair timings on a single snapshot, run `field build-scored INDEX` and invoke `field search` on that index with the same queries and cutoff, once with each backend. For the scale benchmark, pass `--msmarco "$MSMARCO"`, use new work and output directories, omit the model and graph flags, and select `pisa brain brain-scored tantivy`. Allow disk headroom for the builds and the token export.
 
-## Verification
-
-Rust tests and all-target Clippy with warnings denied passed. All 33 Python tests passed, including the public file scanner. On both the bundled notes and the generated 10,000-note corpus, all 40 queries returned the same ordered JSON through the default Rust route and explicit `--fast`. The same 40 cases in each corpus matched Python when both CLIs used FTS5. The legacy flag, stale snapshot fallback, graph-preserving upgrade, and mapped-token fallback all passed. The PNG is 1080 × 1350 and all three Brain NDCG@10 values match the reference to six decimals. Gitleaks reported zero findings.
-
-The lowest recorded free space was 57,940,598,784 bytes (54.0 GiB). The disk guard never triggered, and the run reused the existing MS MARCO archive. The Quora archive, model files, JDK, Anserini JAR, and Python dependency downloads totaled under 3 GiB. Benchmark outputs were committed locally.
+The comparison covers the pinned engine configurations and this protocol. Venturini's recent abc index measures exact retrieval over learned sparse encoders on MS MARCO, a different scoring workload. [Venturini, November 21, 2026](https://arxiv.org/abs/2611.28555)
