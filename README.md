@@ -2,6 +2,35 @@
 
 Search local Markdown notes with a CLI that cites the exact file and line. The Python CLI uses SQLite FTS5 and the Rust CLI uses embedded BM25 by default. Both offer optional local embeddings for semantic matches.
 
+On BEIR Quora, Brain's opt-in scored BM25 led its run at 4,947 queries per second and Brain hybrid led on NDCG@10 at 0.832125, while PISA had the lowest single-query median latency (0.234 ms).
+
+**BEIR Quora · Dell XPS 15, Intel i7-11800H · Dec 8, 2026.** Latency is measured with one client and QPS with 16. The scored, default-engine, and earlier broad-field rows come from separate runs.
+
+<!-- Protocol and date: brain-speed-2-report-1208.md:44–50; brain-speed-4.final.md:3–5,32; REPORT.md:9. -->
+<!-- quora-results -->
+| Engine | p50 (ms) | QPS | NDCG@10 |
+| --- | ---: | ---: | ---: |
+| PISA · scored-index run <!-- brain-speed-4.final.md:10 --> | 0.234 | 3,010 | 0.804363 |
+| Brain · scored BM25 (opt-in) <!-- brain-speed-4.final.md:7 --> | 0.376 | 4,947 | 0.803577 |
+| Brain · hybrid (scored-index run) <!-- brain-speed-4.final.md:9 --> | 0.823 | 2,731 | 0.832125 |
+| PISA · default-engine run <!-- brain-speed-3.final.md:7 --> | 0.219 | 3,356 | 0.804363 |
+| Brain · embedded plain BM25 <!-- brain-speed-3.final.md:8 --> | 0.405 | 4,036 | 0.803577 |
+| Brain · embedded keyword (Rust CLI default) <!-- brain-speed-3.final.md:9 --> | 0.523 | 3,273 | 0.801589 |
+| PISA · broad field <!-- brain-speed-2-report-1208.md:58 --> | 0.239093 | 3,217.77 | 0.804363 |
+| Brain · keyword (broad field) <!-- brain-speed-2-report-1208.md:60 --> | 0.573245 | 2,993.57 | 0.801589 |
+| Lucene / Anserini · broad field <!-- brain-speed-2-report-1208.md:62 --> | 0.659154 | 2,682.44 | 0.804039 |
+| Qdrant BM25 · broad field <!-- brain-speed-2-report-1208.md:66 --> | 1.346738 | 1,290.69 | 0.804239 |
+| Tantivy · broad field <!-- brain-speed-2-report-1208.md:67 --> | 1.553166 | 1,423.58 | 0.805363 |
+| SeekStorm · broad field <!-- brain-speed-2-report-1208.md:68 --> | 1.652693 | 823.59 | 0.803514 |
+| OpenSearch · broad field <!-- brain-speed-2-report-1208.md:69 --> | 1.763285 | 1,086.91 | 0.804063 |
+| Meilisearch · broad field <!-- brain-speed-2-report-1208.md:70 --> | 1.893821 | 1,174.48 | 0.584967 |
+| Elasticsearch · broad field <!-- brain-speed-2-report-1208.md:71 --> | 1.916749 | 1,162.33 | 0.804063 |
+<!-- /quora-results -->
+
+![BEIR Quora scored-index run. PISA has the lowest p50 latency at 0.234 ms. Opt-in Brain scored BM25 has the highest throughput at 4,947 queries per second with 16 clients.](docs/benchmarks-beir-quora.png)
+
+## Install
+
 Install with [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/). Python 3.11 or newer with SQLite FTS5 is required, and no checkout is needed:
 
 ```sh
@@ -144,11 +173,17 @@ brain index --corpus ./examples/notes
 brain find --corpus ./examples/notes --json "greenhouse irrigation"
 ```
 
-Rust uses a memory-mapped inverted index with English stemming, stop words, BM25, and a small boost for adjacent query terms. It reads file and line citations from SQLite. Run `brain index` to create or refresh the snapshot alongside the database. If the snapshot is unavailable, default `find` uses FTS5 and prints `run brain index to rebuild the fast index` on stderr.
+Rust `brain find` defaults to embedded keyword search in a single process. It memory-maps the inverted index and uses English stemming, stop words, BM25, and a small boost for adjacent query terms. SQLite supplies the cited text and line numbers. On 500,000 generated passages, the default measured 2.35 ms end to end at p50, compared with 17.25 ms with `--legacy-fts5` in the same run. [CLI timing and method](https://github.com/snesan821/brain/blob/012b581/REPORT.md)
+<!-- CLI timing: brain-speed-3.final.md:27. -->
+
+Run `brain index` to build or refresh the snapshot alongside the database. When the snapshot is missing, stale, or unusable, default `find` uses FTS5 and prints `run brain index to rebuild the fast index` on stderr.
 
 Use `find --fast` to require the snapshot, `find --legacy-fts5` to select SQLite, and `index --legacy-fts5` to refresh only SQLite. Custom BM25 column weights in `[search]` select FTS5 for default `find`. The shared FTS5 route also powers `ask` and `why`.
 
-Run `brain index --scored-bm25` followed by `brain find --scored-bm25 "query"` to use precomputed postings with the same ranking. Repeat the indexing flag after changing the corpus. Rust `find --json` reports `embedded-bm25`, `scored-bm25`, `fts5` or `potion-hybrid` in `mode`. Python `find --legacy-fts5 --json` also reports `fts5` for exact cross-CLI comparisons.
+Run `brain index --scored-bm25` followed by `brain find --scored-bm25 "query"` to opt in to precomputed BM25 scores. Repeat the indexing flag after changing the corpus. In the Quora run, plain BM25 with scored postings measured 0.376 ms p50 and 4,947 QPS with 16 clients. Scored and reference rankings matched on 1,000/1,000 Quora queries in each Brain mode. Both CLI test corpora passed 40/40 exact JSON comparisons. [Scored-index report](REPORT.md)
+<!-- Scored timing and parity: brain-speed-4.final.md:5–7,29,45. -->
+
+Rust `find --json` reports `embedded-bm25`, `scored-bm25`, `fts5` or `potion-hybrid` in `mode`. Python `find --legacy-fts5 --json` also reports `fts5` for exact cross-CLI comparisons.
 
 For Rust hybrid search, put the tokenizer and weights from the March 27, 2026 MIT-licensed
 Potion checkpoint in one directory. [Pinned Potion base 8M files](https://huggingface.co/minishlab/potion-base-8M/tree/bf8b056651a2c21b8d2565580b8569da283cab23)
@@ -168,7 +203,63 @@ Rust checks both file digests and encodes queries locally. Hybrid merges BM25
 with cosine similarity from a float16 HNSW index. After indexing changed
 notes, rerun `embed` to refresh the hybrid snapshot. The SQLite database
 remains the source for cited passages. If you move or restore the database,
-rebuild any embedded snapshot you use.
+rebuild any embedded snapshot you use. Brain hybrid measured 0.832125 NDCG@10
+on BEIR Quora. [Scored-index report](REPORT.md)
+
+## How we measured BEIR Quora
+
+- One Dell XPS 15 (Intel i7-11800H) and one dataset. Each run used a warm cache, the same 1,000 held-out queries over 522,931 passages, and scored the top 10 after removing the query's own passage. [Split ledger](SPLITS.md)
+- The p50 column measures one-client latency through result IDs. QPS measures throughput with 16 concurrent clients on the same CPU lane. The field measurements keep the engines running. The end-to-end CLI measurements include process startup and JSON output on generated Markdown.
+- Brain retrieves in process and runs its own analysis. Configurable rivals received pre-analyzed terms. Loopback results also include HTTP and response decoding. The scored index is opt-in and increased the size of the Quora keyword snapshot. Rival hybrid modes had no matched results in these runs. [Scored-index protocol](REPORT.md#beir-quora) · [Broad-field protocol](https://github.com/snesan821/brain/blob/dd6c3ed/REPORT.md#xps-protocol)
+
+PISA had the fastest single-query p50 in all three runs. Brain's keyword search placed third among 14 measured configurations in the broad field, ahead of Lucene, Tantivy, Elasticsearch, OpenSearch, Qdrant, Meilisearch, and SeekStorm on p50. Plain BM25 led 16-client QPS in both seven-configuration runs, and Brain hybrid had the highest measured NDCG@10. [Broad-field results](https://github.com/snesan821/brain/blob/dd6c3ed/REPORT.md#quora-results) · [Default-engine results](https://github.com/snesan821/brain/blob/012b581/REPORT.md) · [Scored-index results](REPORT.md#beir-quora)
+
+### Reproduce the Quora runs
+
+Use Linux, the [field dependencies](bench/field-requirements.txt), and the original [BEIR Quora archive](https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/quora.zip) extracted under `$BENCH_DATA/quora`. Set `BENCH_WORK` and `BENCH_OUTPUT` to fresh directories, `BENCH_TEMPERATURE` to the Linux CPU package sensor, and `BENCH_MODEL` and `BENCH_GRAPH` to the pinned Potion model directory and graph. The graph preparation and adapter prerequisites are in the linked protocols.
+
+In a checkout of the broad-field revision (`dd6c3ed`), the runner builds the examples, verifies the split, and writes the Quora pass summaries and rankings. [Broad-field setup](https://github.com/snesan821/brain/blob/dd6c3ed/REPORT.md#reproduce) · [Runner](scripts/bench-all.sh)
+
+```sh
+BENCH_LANE=3,4,11,12 scripts/bench-all.sh
+```
+
+For the two smaller runs, build the examples and set the benchmark environment in each revision's checkout.
+
+```sh
+cargo build --manifest-path rust/Cargo.toml --locked --release --example field --example evaluate
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
+export IR_DATASETS_HOME="$BENCH_WORK/ir-datasets"
+```
+
+Run the default-engine comparison at `012b581`. [Default-engine setup and parity commands](https://github.com/snesan821/brain/blob/012b581/REPORT.md#reproduce)
+
+```sh
+taskset -c 3,4,11,12 python3 bench/field.py \
+  --data "$BENCH_DATA" --work "$BENCH_WORK/quora" --output "$BENCH_OUTPUT" \
+  --field rust/target/release/examples/field --evaluate rust/target/release/examples/evaluate \
+  --temperature "$BENCH_TEMPERATURE" --cutoffs 10 \
+  --model "$BENCH_MODEL" --graph "$BENCH_GRAPH" --brain-version "$(git rev-parse --short HEAD)" \
+  --engines pisa brain-bm25 brain brain-hybrid lucene tantivy bm25s
+```
+
+Run the scored-index comparison at `5b4b821`, whose runner provides the `-scored` adapters. [Scored-index setup and parity commands](https://github.com/snesan821/brain/blob/5b4b821/REPORT.md#reproduce)
+
+```sh
+taskset -c 2,5,10,13 python3 bench/field.py \
+  --data "$BENCH_DATA" --work "$BENCH_WORK/quora" --output "$BENCH_OUTPUT" \
+  --field rust/target/release/examples/field --evaluate rust/target/release/examples/evaluate \
+  --temperature "$BENCH_TEMPERATURE" --cutoffs 10 --build-runs 1 \
+  --model "$BENCH_MODEL" --graph "$BENCH_GRAPH" --brain-version "$(git rev-parse --short HEAD)" \
+  --engines pisa brain-bm25 brain-bm25-scored brain brain-scored brain-hybrid brain-hybrid-scored bm25s lucene tantivy
+```
+
+The table carries the source report filename and line in an HTML comment on each row. To check the numbers or rebuild the chart, supply the job report Markdown files in `inputs/` or pass their directory to `--inputs`. The chart uses the seven rows in `brain-speed-4.final.md:7–13`. Run the chart script in a separate Python environment with Matplotlib installed.
+
+```sh
+python3 scripts/check-readme-numbers.py --inputs inputs
+python3 scripts/readme-chart.py --inputs inputs
+```
 
 ## Benchmarks
 
