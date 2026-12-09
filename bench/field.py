@@ -1,0 +1,364 @@
+"""Build indexes and measure public retrieval engines on a fixed split."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+import csv
+import fcntl
+import importlib
+import importlib.metadata
+import json
+import math
+import os
+from pathlib import Path
+import random
+import shutil
+import sqlite3
+from statistics import mean, median
+import subprocess
+import tempfile
+import threading
+import time
+from zipfile import ZipFile
+
+from field_engines import EMBEDDED, HTTP, docker_engine, rows
+from quora_splits import load_split
+
+NATIVE = {"brain": "keyword", "brain-bm25": "bm25", "brain-hybrid": "hybrid"}
+DISK_FLOOR = 66 * 1024**3
+FIELDS = ("dataset", "split", "engine", "version", "transport", "cpus", "k", "clients", "run",
+          "queries", "seconds", "p50_ms", "p95_ms", "p99_ms", "qps", "build_seconds",
+          "index_bytes", "ndcg10", "recall100", "exact_vs_brain", "overlap_vs_brain",
+          "load1_before", "load5_before", "load15_before", "cpu_c_before",
+          "load1_after", "load5_after", "load15_after", "cpu_c_after")
+
+
+def disk(path, needed=0):
+    if shutil.disk_usage(path).free - needed < DISK_FLOOR:
+        raise RuntimeError(f"available disk minus {needed} bytes would fall below 66 GiB")
+
+
+def observe(sensor):
+    load = os.getloadavg()
+    if load[1] >= 8:
+        raise RuntimeError(f"five-minute load is at least 8: {load}")
+    return {"load": load, "temp_c": int(sensor.read_text()) / 1000}
+
+
+def command(*args):
+    return subprocess.check_output(list(map(str, args)))
+
+
+def quora(args):
+    queries = load_split(args.data, args.split, verify_corpus=True)
+    return "BEIR Quora", args.data / "quora/corpus.jsonl", queries, True
+
+
+def msmarco(args):
+    with ZipFile(args.msmarco) as archive:
+        with archive.open("msmarco/qrels/test.tsv") as stream:
+            qrels = {}
+            for raw in list(stream)[1:]:
+                query, doc, value = raw.decode().split()
+                if int(value) > 0:
+                    qrels.setdefault(query, {})[doc] = int(value)
+        ids = sorted(qrels, key=int)
+        random.Random(42).shuffle(ids)
+        ids = ids[:1000]
+        sources = set(ids)
+        with archive.open("msmarco/queries.jsonl") as stream:
+            texts = {row["_id"]: row["text"] for row in map(json.loads, stream)
+                     if row["_id"] in sources}
+        corpus = args.work / f"msmarco-{args.passages}.jsonl"
+        if not corpus.exists():
+            full = archive.getinfo("msmarco/corpus.jsonl").file_size
+            disk(args.work, full if args.passages == 8_841_823 else 900_000_000)
+            with archive.open("msmarco/corpus.jsonl") as stream, corpus.open("wb") as out:
+                for _ in range(args.passages):
+                    out.write(next(stream))
+    dataset = f"BEIR MS MARCO prefix-{args.passages:,}" if args.passages == 2_000_000 else "BEIR MS MARCO"
+    return dataset, corpus, [dict(id=q, text=texts[q], rel=qrels[q]) for q in ids], False
+
+
+def encode_inputs(field, corpus, queries, directory):
+    source = directory / "encoded.jsonl"
+    raw_queries = directory / "queries.json"
+    raw_queries.write_text(json.dumps([q["text"] for q in queries]), encoding="utf-8")
+    query_source = directory / "query-input.jsonl"
+    query_terms = directory / "query-terms.jsonl"
+    with query_source.open("w", encoding="utf-8") as out:
+        for query in queries:
+            out.write(json.dumps({"_id": query["id"], "text": query["text"]}) + "\n")
+    if source.exists() and source.stat().st_mtime < corpus.stat().st_mtime:
+        source.unlink()
+    vocabulary = directory / "vocabulary.json"
+    if not source.exists():
+        disk(directory, corpus.stat().st_size)
+        terms_to_ids = {}
+        temp = source.with_suffix(".tmp")
+        with subprocess.Popen([field, "analyze", corpus, "/dev/stdout"],
+                              stdout=subprocess.PIPE, text=True, encoding="utf-8") as proc:
+            with temp.open("w", encoding="utf-8") as out:
+                for count, (doc, terms) in enumerate(map(json.loads, proc.stdout)):
+                    if count % 4096 == 0:
+                        disk(directory)
+                    tokens = " ".join(
+                        f"t{terms_to_ids.setdefault(term, len(terms_to_ids)):07x}" for term in terms
+                    )
+                    out.write(json.dumps([int(doc), tokens]) + "\n")
+            if proc.wait():
+                raise RuntimeError("corpus analysis failed")
+        vocabulary.write_text(json.dumps(terms_to_ids), encoding="utf-8")
+        temp.rename(source)
+    terms_to_ids = json.loads(vocabulary.read_text(encoding="utf-8"))
+    command(field, "analyze", query_source, query_terms, "--token-limit", "64")
+    encoded = [" ".join(f"t{terms_to_ids.setdefault(term, len(terms_to_ids)):07x}" for term in terms)
+               for _, terms in rows(query_terms)]
+    return source, raw_queries, encoded
+
+
+def percentile(values, p):
+    return sorted(values)[round(p / 100 * (len(values) - 1))]
+
+
+def run_pass(search, queries, k, clients, temperature):
+    before = observe(temperature)
+    if clients == 1:
+        latencies = []
+        start = time.perf_counter()
+        for query in queries:
+            query_start = time.perf_counter_ns()
+            search(query, k)
+            latencies.append((time.perf_counter_ns() - query_start) / 1e6)
+        seconds = time.perf_counter() - start
+    else:
+        latencies = []
+        ready = threading.Barrier(clients + 1)
+
+        def worker(offset):
+            ready.wait()
+            for query in queries[offset::clients]:
+                search(query, k)
+
+        with ThreadPoolExecutor(max_workers=clients) as executor:
+            work = [executor.submit(worker, i) for i in range(clients)]
+            start = time.perf_counter()
+            ready.wait()
+            for task in work:
+                task.result()
+            seconds = time.perf_counter() - start
+    return {"clients": clients, "before": before, "after": observe(temperature),
+            "seconds": seconds, "milliseconds": latencies}
+
+
+def run_search(search, queries, cutoffs, remove_self, temperature):
+    results = []
+    for k in cutoffs:
+        get = k + remove_self
+        observe(temperature)
+        ranks = [search(text, get) for text in queries]
+        passes = [run_pass(search, queries, get, clients, temperature)
+                  for clients in [1, 8, 16] for _ in range(3)]
+        results.append({"k": k, "rankings": ranks, "passes": passes})
+    return results
+
+
+def open_and_build(engine, directory, source, corpus, args):
+    def size(index):
+        return sum(p.stat().st_size for p in index.rglob("*") if p.is_file())
+
+    if engine in NATIVE:
+        command(args.evaluate, "keyword", corpus, directory)
+        if engine == "brain-hybrid":
+            if args.model is None or args.graph is None:
+                raise ValueError("Brain hybrid needs --model and --graph")
+            os.link(args.graph, directory / "passages.usearch")
+        return size(directory)
+    if engine in EMBEDDED:
+        EMBEDDED[engine][0](source, directory)
+        if engine == "pisa":
+            EMBEDDED[engine][1](directory)  # Materialize the compressed query index and bounds.
+        return size(directory)
+    raise ValueError(f"unknown embedded engine {engine}")
+
+
+def measure_engine(engine, source, raw, encoded, corpus, args, remove_self, measure_search):
+    with tempfile.TemporaryDirectory(prefix=engine + "-", dir=args.work) as tmp:
+        directory = Path(tmp)
+        disk(directory)
+        context = docker_engine(engine, directory, cpu_string()) if engine in HTTP else nullcontext()
+        with context as client:
+            before = observe(args.temperature)
+            start = time.perf_counter()
+            if client:
+                HTTP[engine][0](source, client)
+            else:
+                size = open_and_build(engine, directory, source, corpus, args)
+            seconds = time.perf_counter() - start
+            disk(directory)
+            after = observe(args.temperature)
+            if engine == "meilisearch":
+                size = client.request("GET", "/stats")["usedDatabaseSize"]
+            elif client:
+                size = client.request("GET", "/corpus/_stats/store")["_all"]["primaries"]["store"]["size_in_bytes"]
+            if not measure_search:
+                return dict(size=size, build_seconds=seconds, before=before, after=after)
+            if engine in NATIVE:
+                flags = ["--model", args.model] if engine == "brain-hybrid" else []
+                result = json.loads(command(args.field, "search", NATIVE[engine], directory, raw,
+                                            args.temperature, "--remove-self",
+                                            str(remove_self).lower(), *flags,
+                                            "--cutoffs", *args.cutoffs))
+            elif client:
+                result = run_search(lambda text, k: HTTP[engine][1](client, text, k), encoded,
+                                    args.cutoffs, remove_self, args.temperature)
+            else:
+                result = run_search(EMBEDDED[engine][1](directory), encoded, args.cutoffs,
+                                    remove_self, args.temperature)
+            return dict(size=size, build_seconds=seconds, before=before, after=after, result=result)
+
+
+def cpu_string():
+    return ",".join(map(str, sorted(os.sched_getaffinity(0))))
+
+
+def normalize(rank, query, k, remove_self):
+    return list(dict.fromkeys(str(doc) for doc in rank if not remove_self or str(doc) != query["id"]))[:k]
+
+
+def quality(rankings, queries):
+    ndcg, recall = [], []
+    for rank, query in zip(rankings, queries, strict=True):
+        relevant = query["rel"]
+        gain = sum((2 ** relevant.get(doc, 0) - 1) / math.log2(i + 2)
+                   for i, doc in enumerate(rank[:10]))
+        ideal = sum((2 ** value - 1) / math.log2(i + 2)
+                    for i, value in enumerate(sorted(relevant.values(), reverse=True)[:10]))
+        ndcg.append(gain / ideal)
+        recall.append(sum(doc in relevant for doc in rank[:100]) / len(relevant))
+    return mean(ndcg), mean(recall)
+
+
+def summarize(dataset, split, raw, queries, remove_self):
+    normalized = {
+        (engine, result["k"]): [normalize(rank, query, result["k"], remove_self)
+                                for rank, query in zip(result["rankings"], queries, strict=True)]
+        for engine, data in raw.items() for result in data["result"]
+    }
+    for engine, data in raw.items():
+        base = dict(dataset=dataset, split=split, engine=engine, version=data["version"],
+                    transport="loopback HTTP" if engine in HTTP else "in-process", cpus=data["cpus"],
+                    queries=len(queries))
+        builds = data.get("builds", [data])
+        for i, build in enumerate(builds, 1):
+            yield dict(base, run=f"build-{i}", index_bytes=build["size"],
+                       build_seconds=build["build_seconds"], **telemetry(build))
+        yield dict(base, run="build-median", index_bytes=median(b["size"] for b in builds),
+                   build_seconds=median(b["build_seconds"] for b in builds))
+        for result in data["result"]:
+            k = result["k"]
+            ranks = normalized[engine, k]
+            ndcg10, recall100 = quality(ranks, queries)
+            reference = normalized.get(("brain", k))
+            metrics = dict(ndcg10=ndcg10, recall100=recall100 if k >= 100 else None)
+            if reference is not None:
+                metrics["exact_vs_brain"] = mean(a == b for a, b in zip(ranks, reference))
+                metrics["overlap_vs_brain"] = mean(
+                    len(set(a) & set(b)) / max(len(a), len(b), 1)
+                    for a, b in zip(ranks, reference)
+                )
+            for n in (1, 8, 16):
+                records = []
+                for i, sample in enumerate((s for s in result["passes"] if s["clients"] == n), 1):
+                    seconds = sample["seconds"]
+                    timing = dict(seconds=seconds, qps=len(queries) / seconds)
+                    if sample["milliseconds"]:
+                        timing.update({f"p{p}_ms": percentile(sample["milliseconds"], p)
+                                       for p in (50, 95, 99)})
+                    yield dict(base, k=k, clients=n, run=i, **timing, **telemetry(sample))
+                    records.append(timing)
+                yield dict(base, k=k, clients=n, run="median", **metrics,
+                           **{name: median(row[name] for row in records) for name in records[0]})
+
+
+def telemetry(record):
+    columns = {}
+    for key in ("before", "after"):
+        values = record[key]
+        columns.update({f"load{period}_{key}": load
+                        for period, load in zip((1, 5, 15), values["load"])})
+        columns[f"cpu_c_{key}"] = values["temp_c"]
+    return columns
+
+
+def version(engine, args):
+    if engine in NATIVE:
+        return args.brain_version
+    if engine in HTTP:
+        from field_engines import SERVERS
+        return SERVERS[engine][0].split(":")[-1]
+    if engine == "sqlite":
+        return sqlite3.sqlite_version
+    if engine == "lucene":
+        return Path(os.environ["BENCH_ANSERINI_JAR"]).stem.removesuffix("-fatjar")
+    if engine == "pisa":
+        return importlib.metadata.version("pyterrier-pisa")
+    module = importlib.import_module(EMBEDDED[engine][2])
+    return module.__version__
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument("--work", type=Path, required=True)
+    parser.add_argument("--field", type=Path, required=True)
+    parser.add_argument("--evaluate", type=Path, required=True)
+    parser.add_argument("--temperature", type=Path, required=True)
+    parser.add_argument("--model", type=Path)
+    parser.add_argument("--graph", type=Path)
+    parser.add_argument("--msmarco", type=Path)
+    parser.add_argument("--passages", type=int, choices=[8_841_823, 2_000_000], default=8_841_823)
+    parser.add_argument("--brain-version", default="working tree")
+    parser.add_argument("--split", choices=["test", "calibration"], default="test")
+    parser.add_argument("--cutoffs", type=int, nargs="+", default=[10, 100])
+    parser.add_argument("--build-runs", type=int, choices=[1, 3], default=3)
+    parser.add_argument("--engines", nargs="+", choices=[*NATIVE, *EMBEDDED, *HTTP], required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    args.work = args.work.resolve()
+    args.work.mkdir(parents=True, exist_ok=True)
+    if args.msmarco and ("brain-hybrid" in args.engines or args.split != "test"):
+        parser.error("MS MARCO supports lexical test runs")
+    dataset, corpus, queries, remove_self = msmarco(args) if args.msmarco else quora(args)
+    lockpath = Path(tempfile.gettempdir()) / "brain-speed-evaluation.lock"
+    with lockpath.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        source, raw, encoded = encode_inputs(args.field, corpus, queries, args.work)
+        output = args.output
+        output.mkdir(parents=True, exist_ok=True)
+        for engine in args.engines:
+            target = output / f"{engine}.json"
+            if target.exists():
+                continue
+            for _ in range(1_800):
+                if os.getloadavg()[1] < 8:
+                    break
+                time.sleep(1)
+            print(f"{dataset} | {args.split} | {engine}", flush=True)
+            builds = [
+                measure_engine(engine, source, raw, encoded, corpus, args, remove_self, False)
+                for _ in range(args.build_runs - 1)
+            ]
+            result = measure_engine(engine, source, raw, encoded, corpus, args, remove_self, True)
+            builds.append({name: result[name] for name in ("size", "build_seconds", "before", "after")})
+            result.update(version=version(engine, args), cpus=cpu_string(), builds=builds)
+            target.write_text(json.dumps(result), encoding="utf-8")
+        measured = {path.stem: json.loads(path.read_text(encoding="utf-8"))
+                    for path in sorted(output.glob("*.json"))}
+        with (output / "results.csv").open("w", newline="", encoding="utf-8") as out:
+            writer = csv.DictWriter(out, fieldnames=FIELDS)
+            writer.writeheader()
+            writer.writerows(summarize(dataset, args.split, measured, queries, remove_self))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,133 +1,43 @@
-# Brain embedded search benchmark
+# Brain retrieval benchmark
 
-**Verdict.** Brain hybrid beat the recorded Elasticsearch result on both
-latency and ranking quality. Brain keyword met all three numeric targets
-and was **7.0× faster at p50** and **3.8× faster at p95**, with **0.001431 less
-NDCG@10** than Elasticsearch. Hybrid was **5.4× faster at p50** and **3.1×
-faster at p95**, with **0.029105 more NDCG@10**.
+The held-out field results, calibration profiles, and ranking checks are presented separately below. Results from the previous benchmark are available with the [frozen configuration and prior measurements](bench/RESULTS-speed-1.md).
 
-| Quora test configuration | p50 ms | p95 ms | NDCG@10 | Recall@10 |
-| --- | ---: | ---: | ---: | ---: |
-| Elasticsearch BM25, Dec 6–7, 2026 | 5.3 | 9.7 | 0.803020 | 0.894948 |
-| Brain Rust keyword, Dec 8, 2026 | 0.757032 | 2.559824 | 0.801589 | 0.895364 |
-| Brain Rust hybrid, Dec 8, 2026 | 0.986979 | 3.121925 | 0.832125 | 0.907356 |
+## Published field
 
-The keyword thresholds were 5.3 ms p50, 9.7 ms p95, and 0.80 NDCG@10. The
-hybrid thresholds were 10 ms p50 and above 0.80 NDCG@10. Relative to the
-previous in-process Brain configurations, keyword improved from 22.1 ms p50
-and 0.639 NDCG@10, and hybrid improved from 84.4 ms p50 and 0.743 NDCG@10.
+These excerpts describe the source's workload. Hardware, ranking, caching, transport, and scoring vary across sources. The page dates are the publication or benchmark dates stated by the source. All pages were accessed **December 8, 2026**.
 
-Each new mode scored the same 1,000 held-out queries on 522,931 passages once.
-Each timing value is the median of three 1,000-query passes. Five-minute
-load at the start of the keyword passes was **2.54 / 2.54 / 2.52**. For hybrid
-it was **3.54 / 3.54 / 3.53**. The timed interval covers warm in-process
-retrieval through ranked passage IDs, including hybrid query encoding.
-A fresh CLI invocation also opens the index and model as applicable, then
-fetches citations and writes the output. The recorded Elasticsearch
-comparison includes network round trips and used a different host load.
-[All engines and timing passes](bench/RESULTS-speed-1.md) ·
-[Chart](bench/speed-1-1080x1350.png)
+| Engine | Retrieval | Published benchmark excerpt | Source date and context |
+| --- | --- | --- | --- |
+| Elasticsearch 9.x | Lucene BM25, hybrid | “Elasticsearch 9.5.7 … 6.4 … 9.8 … 13.3” | Nov 28–29, 2026. Client p50/p90/p99 ms at 8 QPS, 10M passages, caches off, local disk. [Kosha's benchmark](https://getkosha.dev/benchmarks/) and [Elastic nightly benchmarks](https://elasticsearch-benchmarks.elastic.co/) |
+| OpenSearch | Lucene BM25, hybrid | “query latencies have decreased on average ~11× compared to OpenSearch 1.3” | Dec 8, 2025. Standard Big5 workload for OpenSearch 3.3. The Nov 28–29, 2026 Kosha run shows 6.6 ms p50 with caches off. [OpenSearch](https://opensearch.org/blog/opensearch-3-3-performance-innovations-for-ai-search-solutions/) · [Kosha benchmark](https://getkosha.dev/benchmarks/) |
+| Lucene / Anserini | BM25, hybrid via Anserini | “BM25 … 0.22 … 128 … 0.39 … 0.64” | Nov 2026. Table 4 lists build hours, index GB, and median/p90 seconds for 50 topics, including document fetch. [InfiniSearch paper](https://borowiecki.dev/pdf/2611.36106#page=7) · [Anserini benchmark paper, July 2026](https://cs.uwaterloo.ca/~jimmylin/publications/Sharifymoghaddam_etal_SIGIR2026.pdf) |
+| Tantivy | BM25 | “Tantivy is approximately 2x faster than Lucene” | Undated repository text. Benchmark mix matters. PISA's July 2025 presentation lists Tantivy 0.22 at 1,900 µs p50 for top-1,000 unions. [Tantivy](https://github.com/quickwit-oss/tantivy/?rev=924fc70) · [PISA slides](https://pisa-engine.github.io/static/SIGIR2025-2.pdf#page=19) |
+| PISA | BM25, sparse | “PISA … 0.76 … 1.06 … 1.57 … 0.266” | 2026 proceedings, Table 3. Lexical p50/p90/p99 in ms and nDCG@10. [Fröbe et al.](https://downloads.webis.de/publications/papers/froebe_2026a.pdf#page=10) |
+| SeekStorm | BM25F, hybrid | “2.0x-9.5x lower in average latency and 3.1x-17.0x lower at P99 than the better of Lucene and Tantivy” | Undated benchmark page, listing SeekStorm 1.0.0. 5M Wikipedia documents, top-k plus count. The project posted v5.3.0 Nov 28, 2026. [Benchmark](https://github.com/SeekStorm/SeekStorm#benchmarks) · [Release](https://github.com/SeekStorm/SeekStorm/releases/tag/v5.3.0) |
+| bm25s | Eager sparse BM25 | “quora … 1892.98 … 308.58 … 43.02” | Undated benchmark repository. Four-thread QPS for PISA, BM25S, and Elasticsearch, respectively. [Authors' benchmark](https://github.com/xhluca/bm25-benchmarks/) |
+| Meilisearch | Typo-tolerant lexical, hybrid | “Meilisearch returns search results in under 50 milliseconds for typical workloads.” | Undated product claim. Workload and percentile are unspecified. The lexical ranking uses bucket sort. [Full-text performance](https://www.meilisearch.com/products/fulltext-search) · [Ranking article](https://www.meilisearch.com/blog/how-full-text-search-engines-work) |
+| Typesense | Heuristic lexical, hybrid | “104 concurrent search queries per second, with an average search processing time of 11ms.” | Undated benchmark. 2.2M recipes on four vCPUs. [Benchmark](https://typesense.org/docs/overview/benchmarks.html) · [Ranking](https://typesense.org/docs/guide/ranking-and-relevance.html) |
+| Vespa | WAND/BM25, hybrid | “about 15 ms when used as a single stage retriever fetching 10 hits.” | 2021. Single-threaded client, 8.8M MS MARCO passages. [Vespa MS MARCO study](https://blog.vespa.ai/pretrained-transformer-language-models-for-search-part-2/) |
+| Qdrant | Sparse BM25 vectors, dense, fusion | “Fusion beat the better single retriever on four of five datasets.” | Undated guide. One local container, one request at a time, 200 candidates per prefetch. [Qdrant hybrid benchmark](https://qdrant.tech/documentation/search-tuning/how-to-tune-hybrid-search/) |
+| LanceDB | Native inverted FTS, hybrid | “P99 latencies under 50ms on 40M-row tables” | June 2025. The Nov 2026 enterprise article also reports 15–28 ms median FTS latency during live writes, a different workload. [June benchmark](https://www.lancedb.com/blog/newsletter-june-2025) · [Nov benchmark](https://www.lancedb.com/blog/lancedb-real-time-engine) |
+| DuckDB FTS | SQL extension BM25 | “DuckDB … 6.75 … 8.34 … 8.51 … 0.266” | 2026 proceedings, Table 3. Lexical p50/p90/p99 in ms and nDCG@10. [Fröbe et al.](https://downloads.webis.de/publications/papers/froebe_2026a.pdf#page=10) |
+| SQLite FTS5 | Embedded BM25 | “pure FTS5 BM25 median latency is `23.265 ms`” | Undated benchmark from its author. 5,000 synthetic records, top 20, with snippets and dense template matches. [Benchmark source](https://github.com/victormends/atomic-sqlite-fts5-engine) · [SQLite BM25 semantics, updated Nov 28, 2026](https://www.sqlite.org/fts5.html) |
+| Infino | Embedded BM25, hybrid | “Infino 0.11.26 takes 0.46× of Lucene's time on top-k queries” | Nov 2026 benchmark records linked from the project. Its 1M object-storage benchmark reports 125 µs warm p50. [Infino benchmarks](https://infino.ai/benchmarks/) · [Reproduction](https://github.com/infino-ai/infino#performance) |
+| Kosha | BM25, hybrid | “Kosha p50 with its result cache on” (2.1 ms) | Nov 28–29, 2026. The same workload gives 13.8 ms with the cache off. [Benchmark](https://getkosha.dev/benchmarks/) · [Source](https://github.com/decover-tech/kosha) |
+| Seismic | Approximate sparse retrieval | “Seismic is even faster than PISA in lexical retrieval, but this comes at effectiveness reductions.” | 2026 proceedings. Table 3 reports 0.04 ms p50 and 0.216 nDCG@10 for lexical BM25. [Fröbe et al.](https://downloads.webis.de/publications/papers/froebe_2026a.pdf#page=10) · [Source](https://github.com/TusKANNy/seismic) |
+| Vajra | In-memory BM25 | “Vajra is ~1.3-1.6x faster than BM25S on single queries across corpus sizes” | Jan 2025. Author's BEIR and Wikipedia tests. [Vajra benchmark](https://github.com/aiexplorations/vajra_bm25#benchmarks) |
+| XERJ | BM25, kNN, hybrid | “NFCorpus, EmbeddingGemma … 2.3 / 3.6 … 0.7 / 4.5” | Nov 2026. Top-10 warm p50/p95 ms for XERJ BM25 and SQLite FTS5. [Benchmark source](https://github.com/xerj-org/xerj/blob/main/benchmarks/query-1-2026-11/README.md) |
+| ParadeDB | PostgreSQL BM25, hybrid | “a ~47x P99 latency gap opened” | Jun 2, 2026. Open-loop BM25 versus PostgreSQL built-in FTS. The Dec 7, 2026 follow-up measures concurrent writes and reads. [Benchmark](https://www.paradedb.com/blog/benchmarker-iteration) · [Dec 7 benchmark](https://www.paradedb.com/blog/faster-reads-under-concurrent-writes) |
+| ZBSearch | Embedded JavaScript BM25 | “ZBSearch (BM25) … Completed … 6.4 s … 25,126 … 6.37 ms … 57 ms … 83 ms” | Nov 2026. Large-index run, v4.0.3, table includes build time, indexing throughput, and latency distribution. [Large indexes](https://www.zbsearch.dev/benchmarks/large-indexes) |
+| lucivy | BM25 with substring indexing | “114 ms for 1.6 ms of fast field” | Sep 5, 2026 comparison linked from source. This describes fetching a stored document per hit versus reading its ID via a fast field, a substring benchmark. [Benchmark and constraints](https://github.com/L-Defraiteur/lucivy) |
+| InfiniSearch | Suffix arrays and BM25-based ranking | “InfiniSearch … 1.22 … 326 … 32.7 … 68.2” | Nov 2026. Build hours, index GB, median and p90 seconds on 50 expanded MS MARCO v2.1 topics. [Paper](https://borowiecki.dev/pdf/2611.36106#page=7) |
 
-## Recall
+Searches covered primary project repositories, author benchmark tables, 2025–2026 proceedings, and newer BM25/lexical engines linked by those sources. No source supplied a common Quora benchmark spanning this field. Published values cannot establish an overall speed rank.
 
-The rerun used the same pinned LoCoMo and LongMemEval-S inputs, original
-passage boundaries, history isolation, eligibility rules, and session-level
-scoring as the December 6, 2026 brain-bench-1 report. It evaluated the first
-15 ranked passages per question and deduplicated sessions in rank order. The
-Rust hybrid rerun encoded passage text with the pinned Potion weights.
+## XPS protocol
 
-| Dataset | Config | Scored | Recall@5 | Recall@10 |
-| --- | --- | ---: | ---: | ---: |
-| LoCoMo | Previous Brain hybrid | 1,533 | 82.04% | 91.60% |
-| LoCoMo | Previous plain BM25 | 1,533 | 82.69% | 90.82% |
-| LoCoMo | Rust keyword | 1,533 | 83.66% | 91.55% |
-| LoCoMo | Rust hybrid | 1,533 | 84.75% | 92.07% |
-| LongMemEval-S | Previous Brain hybrid | 470 | 89.75% | 95.66% |
-| LongMemEval-S | Previous plain BM25 | 470 | 91.55% | 95.48% |
-| LongMemEval-S | Rust keyword | 470 | 90.84% | 94.67% |
-| LongMemEval-S | Rust hybrid | 470 | 93.37% | 96.41% |
+The benchmark uses an Intel Core i7-11800H with eight physical cores and 16 logical CPUs. The timing process and loopback servers share CPUs 3, 4, 11, and 12, a lane with two physical cores. Eight and 16 are concurrent clients on the same lane. Each timed pass is gated at five-minute load below 8. CPU package temperature and the 1-, 5-, and 15-minute Linux load averages are recorded at both ends. The shared timing lock prevents overlap with other runs that use it.
 
-Rust hybrid improved both recall cutoffs on both datasets. Rust keyword
-gave up 0.05 percentage points at rank 10 on LoCoMo and 0.99 points on
-LongMemEval-S compared with previous Brain hybrid.
-[Unrounded recall and Quora metrics](bench/metrics-speed-1.json)
+The BEIR Quora corpus contains 522,931 passages. The pinned 1,000-query seed-42 test cohort and BEIR judgments are verified by the [split guard](SPLITS.md). Optimization runs use only the separate 512-query calibration cohort. All engines request an extra hit for Quora and remove the query's own passage ID before scoring. The scorer calculates graded NDCG@10 and Recall@100, exact ordered-list equality and unordered overlap against Brain. Each cutoff gets an untimed warm-up pass and three timed passes per client count. Every pass submits each query once. Latency includes retrieval through passage IDs. Loopback HTTP includes parsing and transport.
 
-## Search design and calibration
-
-Rust's embedded paths use a memory-mapped Tantivy inverted index with
-compressed postings and block-max WAND disjunctions. The analyzer uses Unicode
-word boundaries, English stop words and stemming, then scores with BM25.
-Keyword adds a low-weight adjacent-term boost to the top 24 BM25 candidates.
-The default Rust and Python FTS5 commands continue to use the shared SQLite
-schema and ranking.
-
-The hybrid path uses float16 Potion vectors in USearch HNSW. It considers top
-candidates from both rankers and combines normalized BM25 with cosine
-similarity, including cosine scores for lexical-only candidates. The
-calibration-selected weights are 0.32 lexical and 0.68 dense.
-[Pinned Potion checkpoint, March 27, 2026](https://huggingface.co/minishlab/potion-base-8M/commit/bf8b056651a2c21b8d2565580b8569da283cab23)
-
-| Quora calibration configuration | NDCG@10 |
-| --- | ---: |
-| Embedded BM25 | 0.818779 |
-| Best unordered term-overlap boost tested | 0.818179 |
-| Selected keyword bigram boost | 0.820712 |
-| Hybrid, 0.45 dense weight | 0.848131 |
-| Selected hybrid, 0.68 dense weight | 0.854151 |
-
-The committed 512-query dev split was used for calibration. The configurations
-were frozen before any held-out retrieval.
-[Split rules and leak guard](SPLITS.md) · [Frozen parameters](bench/config-speed-1.json)
-
-## Memory and scale
-
-The 522,931-passage run used a 32.4 MiB keyword snapshot and a 329.4 MiB
-HNSW graph. Peak process RSS, including eight-client throughput, was
-52.6 MiB for keyword and 417.8 MiB for hybrid. Dividing by the measured
-corpus size gives 100.5 MiB and 798.9 MiB per million passages, respectively.
-The 5M-passage run was skipped. A filename inventory and a recursive
-directory search found no existing MS MARCO passage dataset in the
-benchmark workspaces, local dataset cache, or temporary benchmark directories.
-
-## Reproduce
-
-Use the original db-speed-1 data directory and Brain home, including the
-saved Potion vectors, their SQLite chunk mapping, and the pinned model files.
-The runner verifies the original Quora inputs and the ordered split ledger.
-The measured vector snapshot SHA-256 is
-`249f9456a7329f1e37fd5bd9d5cc6c235e6b50d375c74f637d37b5af58998348`.
-The measured HNSW graph SHA-256 is
-`2642eb0fe3cc1147aa5c3eebdfba9c08be3b50b8f67ccdec8f13357e12438d97`.
-HNSW construction is parallel and a rebuild can change some neighbor orderings.
-
-```sh
-cargo build --manifest-path rust/Cargo.toml --locked --release --example evaluate
-runner=rust/target/release/examples/evaluate
-work=$(mktemp -d)
-# Set db_speed to the original db-speed-1 directory.
-model="$db_speed/brainhome/models/potion"
-python3 bench/quora.py --data "$db_speed/data" --index "$work/index" --binary "$runner" \
-  prepare --home "$db_speed/brainhome" --threads 6
-python3 bench/quora.py --data "$db_speed/data" --index "$work/index" --binary "$runner" \
-  evaluate --split test --throughput --output "$work/keyword.json" --rows "$work/keyword.csv"
-python3 bench/quora.py --data "$db_speed/data" --index "$work/index" --binary "$runner" \
-  evaluate --split test --throughput --model "$model" \
-  --output "$work/hybrid.json" --rows "$work/hybrid.csv"
-python3 bench/chart.py "$db_speed/reports/chart.csv" "$work/keyword.json" "$work/hybrid.json" \
-  "$work/quora-1080x1350.png"
-```
-
-For recall, run `python3 bench/recall.py --original "$brain_bench" --binary "$runner"
---model "$model" --output "$work/recall.json"` in the original brain-bench-1
-Python environment. It reads the pinned datasets and prepared `data/core`
-indexes from that worktree.
-
-## Verification
-
-Cargo tests, all-target Clippy with warnings denied, the Python suite,
-the split leak guard, public scrub, and Gitleaks passed. Rust and Python
-matched 40/40 exact JSON payloads on each of two corpora. The default-CLI
-README timing was rerun with a peak five-minute load of 4.92. The database
-directory, corpus identity, Unicode, note-handle, and documentation
-regressions failed on `c3a77d8` and passed on the measured build. The
-`rust-1` worktree remains at `c3a77d8`.
+Brain sees the original text and runs its pinned analyzer in process. Configurable rivals take the same terms after the analyzer and a lossless word-ID mapping, so their measured query times exclude that analysis and their measured build times exclude the common preprocessing. Native BM25 formulas, tie breaks, and ranking heuristics can differ. Meilisearch and Typesense use their lexical ranking algorithms.
