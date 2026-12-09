@@ -132,22 +132,22 @@ rebuild any embedded snapshot you use.
 
 ## Benchmarks
 
-Measured December 4, 2026 on Linux with an Intel Core i7-11800H, the Cargo release build, and Python 3.12.3. The generated corpora contain 10,000 notes with 50,000 passages and 100,000 notes with 500,000 passages. Both CLIs searched for `greenhouse irrigation` and returned identical ranked JSON.
+Measured December 8, 2026 on Linux with an Intel Core i7-11800H, the Cargo release build, and Python 3.12.3. The generated corpora contain 10,000 notes with 50,000 passages and 100,000 notes with 500,000 passages. Both CLIs searched for `greenhouse irrigation` through the default FTS5 path and returned identical ranked JSON.
 
 | Command | Result count | Output format | 10,000 notes | 100,000 notes |
 | --- | ---: | --- | ---: | ---: |
-| Rust `brain index` | 1 / 1 | JSON summary | 0.406 s (0.390–0.421) | 4.506 s (4.397–4.565) |
-| Python `brain index` | 1 / 1 | JSON summary | 1.378 s (1.336–1.415) | 13.958 s (13.705–14.864) |
-| Rust `brain find` | 10 / 10 | ranked JSON hits | 3.51 / 3.69 ms | 17.93 / 19.95 ms |
-| Python `brain find` | 10 / 10 | ranked JSON hits | 44.40 / 45.57 ms | 62.04 / 65.12 ms |
-| `rg -i -n` (substring baseline) | 2,000 / 20,000 | matching source lines | 12.40 / 14.29 ms | 81.95 / 86.12 ms |
-| SQLite `LIKE` (substring baseline) | 2,000 / 20,000 | pipe-delimited file and passage line | 20.00 / 20.60 ms | 201.30 / 208.83 ms |
+| Rust `brain index` | 1 / 1 | JSON summary | 0.390 s (0.387–0.395) | 4.294 s (4.171–4.381) |
+| Python `brain index` | 1 / 1 | JSON summary | 1.462 s (1.396–1.608) | 15.178 s (14.424–15.697) |
+| Rust `brain find` | 10 / 10 | ranked JSON hits | 4.79 / 5.19 ms | 20.67 / 22.92 ms |
+| Python `brain find` | 10 / 10 | ranked JSON hits | 49.27 / 54.04 ms | 67.77 / 75.68 ms |
+| `rg -i -n` (substring baseline) | 2,000 / 20,000 | matching source lines | 13.68 / 14.48 ms | 88.80 / 99.39 ms |
+| SQLite `LIKE` (substring baseline) | 2,000 / 20,000 | pipe-delimited file and passage line | 22.41 / 23.85 ms | 214.45 / 249.17 ms |
 
-Result counts are shown in corpus-size order. Search timings show the median and p90 of 20 fresh processes after one warm-up per command, including startup and output. For this warm Rust and Python comparison, Rust's median search time was 12.6× lower at 10,000 notes and 3.5× lower at 100,000 notes. The substring baselines emit all matches and illustrate different retrieval workloads.
+Result counts are shown in corpus-size order. Search timings show the median and p90 of 20 fresh processes after one warm-up per command, including startup and output. For this warm Rust and Python comparison, Rust's median search time was 10.3× faster at 10,000 notes and 3.3× faster at 100,000 notes. The substring baselines emit all matches and illustrate different retrieval workloads.
 
 Index timings show the median and min–max across four fresh databases per CLI. The runner reads the note files before each pair of builds and alternates implementation order. The spread shows index-run variance with the note cache warmed.
 
-Run `python3 benchmarks/bench_rust.py` from a checkout with Cargo, a C compiler, Python, ripgrep, and the SQLite CLI. The runner builds Rust, installs the Python console script in a temporary environment, and prints result counts, formats, and individual index trials. See the [earlier Rust port measurements](benchmarks/RESULTS-rust.md) for the original build profile.
+Run `python3 benchmarks/bench_rust.py` from a checkout with Cargo, C and C++ compilers, Python, ripgrep, and the SQLite CLI. The runner builds Rust, installs the Python console script in a temporary environment, and prints result counts, formats, and individual index trials. See the [earlier Rust port measurements](benchmarks/RESULTS-rust.md) for the original build profile.
 
 The [held-out Quora results](bench/RESULTS-speed-1.md) cover warm in-process retrieval for the embedded Rust search paths.
 

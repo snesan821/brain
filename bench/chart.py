@@ -68,7 +68,7 @@ def main():
                       color=color, fontsize=11, weight="bold",
                       arrowprops={"arrowstyle": "-", "color": color, "lw": 0.7})
     for result, label, marker, offset in [
-        (keyword, "Brain keyword", "o", (12, -27)),
+        (keyword, "Brain keyword", "o", (12, -55)),
         (hybrid, "Brain hybrid", "^", (9, 16)),
     ]:
         x, y = result["median"]["p50"], result["ndcg10"]
@@ -76,7 +76,8 @@ def main():
                      edgecolor=BG, linewidth=0.8, zorder=4)
         axis.annotate(f"{label}  ·  {x:.3f} ms / {y:.3f}", (x, y), xytext=offset,
                       textcoords="offset points", color=COLORS["brain"], fontsize=13,
-                      weight="bold")
+                      weight="bold", arrowprops={"arrowstyle": "-", "color": COLORS["brain"],
+                                                 "lw": 0.85} if marker == "o" else None)
 
     figure.text(0.095, 0.279, "HISTORICAL COMPARISONS", color=MUTED, fontsize=11, weight="bold")
     for i, label in enumerate(LABELS, 1):
