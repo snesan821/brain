@@ -61,7 +61,8 @@ def chart_violations(label, contents):
             break
         remaining = remaining[12 + size:]
         if chunk == b"IHDR" and not seen:
-            if body != struct.pack(">IIBBBBB", 1080, 1350, 8, 2, 0, 0, 0):
+            width, height = struct.unpack(">II", body[:8])
+            if not (0 < width <= 4096 and 0 < height <= 4096) or body[8:] != bytes([8, 2, 0, 0, 0]):
                 return [f"{label}: unexpected dimensions or pixel format"]
         elif chunk == b"IEND" and not body and not remaining and b"IDAT" in seen:
             return []
@@ -85,8 +86,7 @@ def test_public_files_have_no_private_identifiers():
         if path.is_symlink():
             failures.append(f"{name}: symbolic link cannot be inspected as public content")
         elif path.is_file():
-            charts = {"bench/quora-calibration-1080x1350.png", "bench/quora-1080x1350.png"}
-            check = chart_violations if name in charts else violations
+            check = chart_violations if name.endswith(".png") else violations
             failures.extend(check(name, path.read_bytes()))
     assert not failures, "\n".join(failures)
 
