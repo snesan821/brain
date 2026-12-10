@@ -79,6 +79,8 @@ def golden(harness, name, corpus, notes, chunks):
     indexed = harness.payload("Python", *python_args, "index")
     assert (indexed["notes"], indexed["chunks"]) == (notes, chunks)
     assert harness.payload("Rust", *rust_args, "index") == indexed
+    requires_scored = harness.invoke("Rust", *rust_args, "find", "--simd-scores", "seedlings", code=2)
+    assert b"--scored-bm25" in requires_scored.stderr
     missing = harness.invoke("Rust", *rust_args, "find", "--scored-bm25", "seedlings", code=1)
     assert b"run brain index --scored-bm25" in missing.stderr
     assert harness.payload("Rust", *rust_args, "index", "--scored-bm25")["unchanged"] == notes
@@ -92,6 +94,8 @@ def golden(harness, name, corpus, notes, chunks):
         explicit = harness.payload("Rust", *rust_args, "find", "--fast", "--", query)
         assert default == explicit, (name, query, default, explicit)
         scored = harness.payload("Rust", *rust_args, "find", "--scored-bm25", "--", query)
+        simd = harness.payload("Rust", *rust_args, "find", "--scored-bm25", "--simd-scores", "--", query)
+        assert simd == scored, (name, query, simd, scored)
         assert default["mode"] == "embedded-bm25" and actual["mode"] == "fts5"
         assert scored == {**default, "mode": "scored-bm25"}, (name, query, scored, default)
         if name == "demo":

@@ -602,6 +602,7 @@ impl Segment {
         &self,
         terms: &[String],
         scratch: &'a mut [Passage],
+        simd_scores: bool,
     ) -> Result<&'a [Passage]> {
         let mut cursors = [Cursor::EMPTY; MAX_QUERY_TOKENS];
         let mut len = 0;
@@ -613,27 +614,97 @@ impl Segment {
             }
         }
         let mut collector = Collector::new(scratch);
+        let cursors = &mut cursors[..len];
         if len == 1 {
-            visit_single(cursors[0], &mut collector);
+            if simd_scores {
+                visit_single::<true>(cursors[0], &mut collector);
+            } else {
+                visit_single::<false>(cursors[0], &mut collector);
+            }
         } else if len < terms.len() {
-            visit_buffered(&mut cursors[..len], &mut collector);
+            visit_buffered(cursors, &mut collector);
+        } else if simd_scores {
+            visit_wand::<true>(cursors, &mut collector);
         } else {
-            visit_wand(&mut cursors[..len], &mut collector);
+            visit_wand::<false>(cursors, &mut collector);
         }
         Ok(collector.finish())
     }
 }
 
-fn visit_single(mut cursor: Cursor<'_>, collector: &mut Collector<'_>) {
+// A set bit identifies a stored score strictly above the cutoff at group entry.
+#[inline]
+fn score_mask(scores: &[[u8; 4]; 4], cutoff: f32) -> u32 {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::x86_64::{_mm_cmpgt_ps, _mm_loadu_ps, _mm_movemask_ps, _mm_set1_ps};
+        // SSE is available on x86-64. loadu reads exactly the 16 little-endian
+        // bytes in the array and does not require alignment.
+        unsafe {
+            let lanes = _mm_loadu_ps(scores.as_ptr().cast());
+            _mm_movemask_ps(_mm_cmpgt_ps(lanes, _mm_set1_ps(cutoff))) as u32
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        scores.iter().enumerate().fold(0, |mask, (i, &bytes)| {
+            mask | (u32::from(f32::from_le_bytes(bytes) > cutoff) << i)
+        })
+    }
+}
+
+// Consume consecutive postings up to the fence, or through the offer that
+// raises the cutoff to the block/term maximum. Only the caller moves the cursor.
+#[inline]
+fn collect_block<const SIMD: bool>(
+    docs: &[u32],
+    scores: &[[u8; 4]],
+    fence: u32,
+    maximum: f32,
+    collector: &mut Collector<'_>,
+) -> usize {
+    let mut pos = 0;
+    while pos < scores.len() {
+        if SIMD
+            && let Some(group) = scores[pos..].first_chunk::<4>()
+            && docs[pos + 3] < fence
+        {
+            let mask = score_mask(group, collector.threshold);
+            if mask == 0 {
+                pos += 4;
+                continue;
+            }
+            // Only the prefix before the first offer is safe to discard. Compacting
+            // the collector can move the cutoff in either direction.
+            pos += mask.trailing_zeros() as usize;
+        }
+        if docs[pos] >= fence {
+            break;
+        }
+        let score = f32::from_le_bytes(scores[pos]);
+        let doc = docs[pos];
+        pos += 1;
+        if score > collector.threshold {
+            collector.offer(score, doc);
+            if maximum <= collector.threshold {
+                break;
+            }
+        }
+    }
+    pos
+}
+
+fn visit_single<const SIMD: bool>(mut cursor: Cursor<'_>, collector: &mut Collector<'_>) {
     while cursor.doc != TERMINATED {
         let end = cursor.list.scores.len().min((cursor.bound + 1) * BLOCK_LEN);
         if cursor.upper() >= collector.threshold {
-            for i in cursor.pos..end {
-                let score = f32::from_le_bytes(cursor.list.scores[i]);
-                if score > collector.threshold {
-                    collector.offer(score, cursor.decoded[i % BLOCK_LEN]);
-                }
-            }
+            collect_block::<SIMD>(
+                &cursor.decoded,
+                &cursor.list.scores[cursor.pos..end],
+                TERMINATED,
+                f32::INFINITY,
+                collector,
+            );
         }
         cursor.pos = end - 1;
         cursor.advance();
@@ -674,7 +745,11 @@ fn visit_buffered(cursors: &mut [Cursor<'_>], collector: &mut Collector<'_>) {
     }
 }
 
-fn exclusive(cursor: &mut Cursor<'_>, fence: u32, collector: &mut Collector<'_>) -> bool {
+fn exclusive<const SIMD: bool>(
+    cursor: &mut Cursor<'_>,
+    fence: u32,
+    collector: &mut Collector<'_>,
+) -> bool {
     while cursor.doc < fence && cursor.list.max > collector.threshold {
         let end = cursor.list.scores.len().min((cursor.bound + 1) * BLOCK_LEN);
         let maximum = cursor.upper();
@@ -688,32 +763,18 @@ fn exclusive(cursor: &mut Cursor<'_>, fence: u32, collector: &mut Collector<'_>)
             cursor.seek(next);
             continue;
         }
-        for i in cursor.pos..end {
-            let doc = cursor.decoded[i % BLOCK_LEN];
-            if doc >= fence {
-                cursor.pos = i;
-                cursor.doc = doc;
-                return false;
-            }
-            let score = f32::from_le_bytes(cursor.list.scores[i]);
-            if score > collector.threshold {
-                collector.offer(score, doc);
-                if maximum <= collector.threshold || cursor.list.max <= collector.threshold {
-                    cursor.pos = i;
-                    cursor.advance();
-                    if cursor.doc == TERMINATED {
-                        return true;
-                    }
-                    break;
-                }
-            }
-            if i + 1 == end {
-                cursor.pos = i;
-                cursor.advance();
-                if cursor.doc == TERMINATED {
-                    return true;
-                }
-            }
+        let consumed = collect_block::<SIMD>(
+            &cursor.decoded[cursor.pos % BLOCK_LEN..],
+            &cursor.list.scores[cursor.pos..end],
+            fence,
+            maximum.min(cursor.list.max),
+            collector,
+        );
+        // The loop starts strictly before the fence, so at least one doc was consumed.
+        cursor.pos += consumed - 1;
+        cursor.advance();
+        if cursor.doc == TERMINATED {
+            return true;
         }
     }
     false
@@ -726,7 +787,7 @@ struct Head {
     max: f32,
 }
 
-fn visit_wand(cursors: &mut [Cursor<'_>], collector: &mut Collector<'_>) {
+fn visit_wand<const SIMD: bool>(cursors: &mut [Cursor<'_>], collector: &mut Collector<'_>) {
     let mut order = [Head {
         cursor: 0,
         doc: TERMINATED,
@@ -764,7 +825,7 @@ fn visit_wand(cursors: &mut [Cursor<'_>], collector: &mut Collector<'_>) {
         };
         if count == 1 {
             let cursor = &mut cursors[order[0].cursor];
-            let ended = exclusive(cursor, fence, collector);
+            let ended = exclusive::<SIMD>(cursor, fence, collector);
             order[0].doc = cursor.doc;
             if ended {
                 len = remove_stopped(&mut order[..len]);
@@ -959,6 +1020,67 @@ mod tests {
     }
 
     #[test]
+    fn score_groups_preserve_scalar_offers_and_cursor_position() {
+        // Equal scores, new cutoffs in the middle of a group, and a partial tail.
+        let scores =
+            [8.0_f32, 8.0, 3.0, 4.0, 9.0, 1.0, 8.0, 7.0, 10.0, 9.0, 3.0].map(f32::to_le_bytes);
+        let docs = [1, 3, 4, 5, 8, 9, 10, 12, 16, 18, 21];
+        for limit in 1..=4 {
+            for fence in 0..=22 {
+                for maximum in [8.0, 9.0, f32::INFINITY] {
+                    let mut scalar = vec![(0.0, 0); 2 * limit];
+                    let mut expected = Collector::new(&mut scalar);
+                    let mut count = 0;
+                    for (&doc, bytes) in docs.iter().zip(scores) {
+                        if doc >= fence {
+                            break;
+                        }
+                        count += 1;
+                        let score = f32::from_le_bytes(bytes);
+                        if score > expected.threshold {
+                            expected.offer(score, doc);
+                            if maximum <= expected.threshold {
+                                break;
+                            }
+                        }
+                    }
+                    let mut batched = vec![(0.0, 0); 2 * limit];
+                    let mut actual = Collector::new(&mut batched);
+                    assert_eq!(
+                        collect_block::<true>(&docs, &scores, fence, maximum, &mut actual),
+                        count
+                    );
+                    assert_eq!(actual.threshold.to_bits(), expected.threshold.to_bits());
+                    assert_eq!(actual.len, expected.len);
+                    assert_eq!(actual.scratch, expected.scratch);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn score_group_rechecks_later_lanes_when_compaction_lowers_cutoff() {
+        let mut scratch = [(0.0, 0); 2];
+        let mut collector = Collector::new(&mut scratch);
+        for (doc, score) in [10.0, 9.0, 1.0].into_iter().enumerate() {
+            collector.offer(score, doc as u32);
+        }
+        assert_eq!(collector.threshold, 9.0);
+        // Offering 12 retains 10 and sets the cutoff to 1. The next lane (5)
+        // must be offered too, even though it failed the initial SIMD comparison.
+        let scores = [12.0_f32, 5.0, 0.0, 0.0].map(f32::to_le_bytes);
+        collect_block::<true>(
+            &[3, 4, 5, 6],
+            &scores,
+            TERMINATED,
+            f32::INFINITY,
+            &mut collector,
+        );
+        assert_eq!(collector.threshold, 10.0);
+        assert_eq!(collector.scratch, &[(12.0, 3), (5.0, 4)]);
+    }
+
+    #[test]
     fn seek_matches_lower_bound_across_postings_blocks() {
         let docs: Vec<_> = (0..(3 * BLOCK_LEN + 7) as u32)
             .map(|i| i * 7 + i / 10)
@@ -1036,6 +1158,9 @@ mod tests {
         let builder = Builder::create(root)?;
         builder.add(7, "deer goat")?;
         builder.add(13, "deer crow fox")?;
+        for id in 20..28 {
+            builder.add(id, "deer")?;
+        }
         builder.commit()?;
         build_scored_bm25(root)?;
         let keyword = Keyword::open(root)?;
@@ -1057,6 +1182,13 @@ mod tests {
         assert_eq!(
             Keyword::open_scored_bm25(root)?.search_with("deer goat", 10, Lexical::BM25)?,
             expected
+        );
+
+        assert_eq!(
+            Keyword::open_scored_bm25(root)?
+                .with_simd_scores(true)
+                .search_with("deer", 3, Lexical::BM25)?,
+            keyword.search_with("deer", 3, Lexical::BM25)?
         );
 
         bytes[offsets + 4..offsets + 8].copy_from_slice(&u32::MAX.to_le_bytes());
@@ -1086,11 +1218,13 @@ mod tests {
         for query in ["deer", "deer goat crow deer", "deer goat crow absent"] {
             let terms = super::super::terms(query);
             let mut scratch = [(0.0, 0); 20];
-            ALLOCATIONS.with(|count| count.set(Some(0)));
-            let result = segment.retrieve(&terms, &mut scratch);
-            let count = ALLOCATIONS.with(|count| count.replace(None));
-            assert_eq!(count, Some(0), "{query}");
-            assert_eq!(result?.len(), 10);
+            for simd_scores in [false, true] {
+                ALLOCATIONS.with(|count| count.set(Some(0)));
+                let result = segment.retrieve(&terms, &mut scratch, simd_scores);
+                let count = ALLOCATIONS.with(|count| count.replace(None));
+                assert_eq!(count, Some(0), "{query}");
+                assert_eq!(result?.len(), 10);
+            }
         }
         Ok(())
     }

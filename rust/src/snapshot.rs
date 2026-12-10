@@ -254,6 +254,7 @@ pub fn search(
     limit: usize,
     model: Option<&Path>,
     scored_bm25: bool,
+    simd_scores: bool,
 ) -> Result<Vec<Hit>> {
     let instruction = if model.is_some() {
         "hybrid index missing or stale; run brain embed --model-dir DIR"
@@ -266,6 +267,7 @@ pub fn search(
     let keyword = if scored_bm25 {
         Keyword::open_scored_bm25(&directory)
             .context("could not open scored BM25 index; run brain index --scored-bm25")?
+            .with_simd_scores(simd_scores)
     } else {
         Keyword::open(&directory).context(instruction)?
     };

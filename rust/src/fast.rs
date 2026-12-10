@@ -213,6 +213,7 @@ pub struct Keyword {
     body: Field,
     rerank_tokens: Vec<RerankTokens>,
     scored: Option<Vec<scored::Segment>>,
+    simd_scores: bool,
 }
 
 /// Build the scored posting lists for an immutable keyword snapshot.
@@ -285,7 +286,14 @@ impl Keyword {
             body,
             rerank_tokens,
             scored,
+            simd_scores: false,
         })
+    }
+
+    /// Compare four stored scores at once in single-term ranges of the scored index.
+    pub fn with_simd_scores(mut self, enabled: bool) -> Self {
+        self.simd_scores = enabled;
+        self
     }
 
     fn bm25(&self, terms: &[String], pool: usize) -> Result<Vec<scored::Hit>> {
@@ -300,7 +308,7 @@ impl Keyword {
             };
             let mut top: Vec<scored::Hit> = Vec::with_capacity(pool);
             for (segment, reader) in segments.iter().enumerate() {
-                for &(score, doc) in reader.retrieve(terms, scratch)? {
+                for &(score, doc) in reader.retrieve(terms, scratch, self.simd_scores)? {
                     let address = tantivy::DocAddress::new(segment as u32, doc);
                     let index = top.partition_point(|&hit| {
                         hit.0 > score || (hit.0 == score && hit.1 < address)
@@ -629,6 +637,7 @@ mod tests {
         let reference = Keyword::open(directory.path())?;
         assert_eq!(reference.searcher.segment_readers().len(), 2);
         let scored = Keyword::open_scored_bm25(directory.path())?;
+        let simd = Keyword::open_scored_bm25(directory.path())?.with_simd_scores(true);
         for query in [
             "",
             "the",
@@ -643,17 +652,21 @@ mod tests {
         ] {
             for limit in [0, 1, 10, 24, 65, 200] {
                 for config in [Lexical::BM25, Lexical::default()] {
-                    assert_eq!(
-                        scored.search_with(query, limit, config)?,
-                        reference.search_with(query, limit, config)?,
-                        "{query} at {limit}",
-                    );
+                    let expected = reference.search_with(query, limit, config)?;
+                    for reader in [&scored, &simd] {
+                        assert_eq!(
+                            reader.search_with(query, limit, config)?,
+                            expected,
+                            "{query} at {limit}"
+                        );
+                    }
                 }
             }
         }
         let segment = &reference.searcher.segment_readers()[0];
         let path = directory.path().join(scored::name(segment.segment_id()));
         drop(scored);
+        drop(simd);
         std::fs::OpenOptions::new()
             .write(true)
             .open(path)?

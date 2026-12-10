@@ -40,6 +40,8 @@ enum Task {
         queries: PathBuf,
         #[arg(long, default_value_t = 11, value_parser = clap::value_parser!(u16).range(1..=1000))]
         limit: u16,
+        #[arg(long)]
+        simd_scores: bool,
         /// Warm the reader, then time one complete pass under the host load gate.
         #[arg(long)]
         timing: bool,
@@ -398,11 +400,12 @@ fn main() -> Result<()> {
             queries,
             limit,
             timing,
+            simd_scores,
         } => {
             let queries: Vec<String> =
                 serde_json::from_reader(BufReader::new(File::open(queries)?))?;
             ensure!(!queries.is_empty(), "empty query list");
-            let keyword = Keyword::open_scored_bm25(&index)?;
+            let keyword = Keyword::open_scored_bm25(&index)?.with_simd_scores(simd_scores);
             let search = |text: &str| keyword.search_with(text, usize::from(limit), Lexical::BM25);
             let hits = queries
                 .iter()
