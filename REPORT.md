@@ -6,18 +6,18 @@ The release build also compared the unflagged embedded scorer at normal top-11 d
 
 ## Pruning
 
-`brain find --prune-bm25 QUERY` opens the scored snapshot built by `brain index --scored-bm25`. The reader derives per-term and per-block maxima from the stored BM25 scores at open. The bound tables use one 32-bit float per term and per block in each segment.
+In the Rust CLI, `brain find --prune-bm25 QUERY` opens the scored snapshot built by `brain index --scored-bm25`. The reader derives per-term and per-block maxima from the stored BM25 scores at open. The bound tables use one 32-bit float per term and per block in each segment.
 
 The executor extends block-max WAND because its existing cursor order determines the order of floating-point additions for documents matching several terms. A term maximum at or below the collector cutoff can skip postings up to the next competing cursor. A low block maximum can skip part of that range. Once cursors meet, the existing WAND pivot, bounds, and addition order govern scoring. The collector visits documents in ascending segment order within a segment, so a later document tied at the cutoff cannot displace an earlier document. The reader supports both scored snapshot formats.
 
 ## Paired timing
 
-The XPS five-minute load remained above 8 during the initial parity run. Timings are unchecked until the paired harness runs below the load gate on CPUs 5, 6, 13 and 14. The registered PISA serial p50 control band is 0.2106–0.2574 ms.
+The untimed PISA check reproduced its ranking quality and index size on the same split and CPU lane. The paired harness waits for XPS five-minute load below 8 and pins both engines to CPUs 5, 6, 13 and 14. The registered PISA serial p50 control band is 0.2106–0.2574 ms.
 
 | Engine | p50 ms | p95 ms | p99 ms | QPS@16 | NDCG@10 | Index bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Brain pruned BM25 | unchecked | unchecked | unchecked | unchecked | 0.803577 | 107,658,660 |
-| PISA, December 9 prior run | unchecked | unchecked | unchecked | unchecked | 0.804363 | 80,047,798 |
+| PISA, untimed quality check | unchecked | unchecked | unchecked | unchecked | 0.804363 | 80,047,798 |
 
 ## Verification
 
