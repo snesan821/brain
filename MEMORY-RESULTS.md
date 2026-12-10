@@ -156,7 +156,14 @@ native retrieval path and a separate cross-encoder arm.
 The wider configuration retrieved all gold sessions in the top five for 346 of
 367 questions, up from 340. The matched gbrain receipt has 352 successes.
 Brain closed half the gap, with a gain of 1.63 percentage points on the
-unrounded rates. At rank 10 the wider configuration had 360 successes.
+unrounded rates. The gain came from two additional successes each on
+multi-session, preference, and temporal questions. At rank 10 the wider
+configuration had 360 successes.
+
+| Pipeline | Fractional session recall@1 | @5 | @10 | nDCG@10 |
+| --- | ---: | ---: | ---: | ---: |
+| Rust Potion hybrid + MiniLM | 62.18% | 95.86% | 98.00% | 95.48% |
+| Rust Potion hybrid + wider MiniLM reranking | 62.59% | 97.04% | 98.77% | 96.09% |
 
 The Python BGE hybrid and BGE + MiniLM runs reached the four-hour CPU
 cutoff at 22:42 MST. Both attempts are logged as interrupted and have no
@@ -247,8 +254,8 @@ The Python ranker can also be used from a prepared index via
 `brain_cli.commands.find(settings, query, use_memory=True)`. Run `brain embed`
 against the index before calling that API. [Pinned Rust model, MIT](https://huggingface.co/minishlab/potion-base-8M)
 
-Re-aggregate the archived local LongMemEval-S controls from the receipt
-directory on the XPS.
+Set `ARCHIVED_RESULTS` to the `results` directory of the original XPS
+benchmark report to re-aggregate the archived local LongMemEval-S controls.
 
 ```sh
 PYTHONPATH=src python3 bench/memory_reference.py "$WORK_DIRECTORY" \
