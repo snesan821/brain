@@ -1,0 +1,28 @@
+{
+  "corpus": "BEIR Quora",
+  "split": "test",
+  "implementation": "c863fc3",
+  "runs": [
+    {
+      "profile": "debug",
+      "cpus": "5,6,13,14",
+      "field_sha256": "b9b0f68bcadcd1656a10b6ccf08d6f53a5a27ed9cb5e6477ed26eb9ca6d59fdb",
+      "identical_queries": 1000,
+      "limits": [
+        11,
+        32
+      ],
+      "pruned": true,
+      "queries": 1000,
+      "identical": 1000,
+      "ndcg_at_10": "0.803577",
+      "rankings_sha256": "47a129733218f646782d6b0d98278120188d6a7df9c3f11b19ae6f76f2325e42",
+      "index_bytes": 107658660
+    }
+  ],
+  "tests": {
+    "rust_passed": 26,
+    "python_passed": 207,
+    "strace": "passed"
+  }
+}
