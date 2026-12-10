@@ -1,5 +1,49 @@
 # Agent-memory retrieval benchmarks
 
+## Calibration protocol, December 9, 2026
+
+The held-out histories and questions retain the original ordering. The
+calibration loader removes sessions found anywhere in a held-out history,
+even as distractors. It drops calibration cases that lose any gold session.
+The resulting sets have 53 scored LongMemEval-S questions and 233 scored
+LoCoMo questions. The loader checks release checksums and split digests,
+and scans benchmark and ranker string literals for held-out material.
+[Splits and leak guard](SPLITS.md)
+
+The LongMemEval selection order is session all@5, fractional session
+recall@5, session all@10, then session nDCG@10. The LoCoMo selection order
+is fractional turn recall@5, fractional turn recall@25, then turn nDCG@10.
+The benchmark measures the original configuration on calibration alongside
+the new profiles. Each profile selected for held-out evaluation consumes
+one attempt in the ledger.
+
+The session profiles widen Potion retrieval from 75 to 180 candidate
+passages and raise the number of notes eligible for MiniLM reranking from
+24 to 36. Some profiles give MiniLM the adjoining redacted passages or
+blend the scores of the passage and its context. The LoCoMo profiles test
+48 turn candidates at the same stage. Both datasets also evaluate a
+temperature-scaled sigmoid on MiniLM logits in place of per-query min-max
+scaling. The evidence citation always points to the scored passage.
+
+### LongMemEval-S calibration
+
+| Profile | Scored | Session all@5 | Fractional session recall@5 | Session all@10 | Session nDCG@10 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original Rust + MiniLM (`rust-rerank`) | 53 | 94.34% | 97.17% | 94.34% | 97.08% |
+| Wide, 50% reranker (`session-wide`) | 53 | 94.34% | 97.17% | 94.34% | 97.08% |
+| Wide, 75% reranker (`session-wide-75`) | 53 | 94.34% | 97.17% | 96.23% | 97.58% |
+| Passage windows, 50% reranker (`session-window`) | 53 | 94.34% | 97.17% | 94.34% | 94.32% |
+| Passage windows, 75% reranker (`session-window-75`) | 53 | 94.34% | 97.17% | 96.23% | 94.68% |
+| Passage and window blend (`session-mixed`) | 53 | 94.34% | 97.17% | 94.34% | 97.08% |
+| Temperature-scaled logits (`session-logit`) | 53 | 94.34% | 97.17% | 94.34% | 95.28% |
+
+`session-wide-75` is the sole new LongMemEval-S test profile. All profiles
+retrieved every gold session in the top five for 50 of 53 questions.
+`session-wide-75` tied for the highest all@10, at 51 of 53, and had the
+highest nDCG@10. Excluding shared sessions reduces the available
+calibration histories, so the calibration score has limited power to
+distinguish configurations.
+
 ## Published references
 
 The retrieval columns score evidence against gold source IDs. The task
