@@ -34,6 +34,16 @@ enum Task {
         index: PathBuf,
         queries: PathBuf,
     },
+    /// Replay one scored BM25 query at a time, preserving ordered IDs and f32 score bits.
+    ScoredReplay {
+        index: PathBuf,
+        queries: PathBuf,
+        #[arg(long, default_value_t = 11, value_parser = clap::value_parser!(u16).range(1..=1000))]
+        limit: u16,
+        /// Warm the reader, then time one complete pass under the host load gate.
+        #[arg(long)]
+        timing: bool,
+    },
     Vectors {
         snapshot: PathBuf,
         ids: PathBuf,
@@ -383,6 +393,30 @@ fn recall(model: &Path) -> Result<()> {
 fn main() -> Result<()> {
     match Args::parse().command {
         Task::VerifyScores { index, queries } => verify_scores(&index, &queries),
+        Task::ScoredReplay {
+            index,
+            queries,
+            limit,
+            timing,
+        } => {
+            let queries: Vec<String> =
+                serde_json::from_reader(BufReader::new(File::open(queries)?))?;
+            ensure!(!queries.is_empty(), "empty query list");
+            let keyword = Keyword::open_scored_bm25(&index)?;
+            let search = |text: &str| keyword.search_with(text, usize::from(limit), Lexical::BM25);
+            let hits = queries
+                .iter()
+                .map(|text| {
+                    Ok(search(text)?
+                        .into_iter()
+                        .map(|hit| (hit.id, hit.score.to_bits()))
+                        .collect::<Vec<_>>())
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let pass = timing.then(|| timed_pass(&queries, search)).transpose()?;
+            serde_json::to_writer(io::stdout().lock(), &json!({ "hits": hits, "pass": pass }))?;
+            Ok(())
+        }
         Task::Recall { model } => recall(&model),
         Task::Keyword { input, index } => prepare_keyword(&input, &index),
         Task::Vectors {
