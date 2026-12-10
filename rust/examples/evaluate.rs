@@ -29,6 +29,11 @@ enum Task {
         input: PathBuf,
         index: PathBuf,
     },
+    /// Compare warm BM25 IDs and exact score bits at retrieval and hybrid pool depths.
+    VerifyScores {
+        index: PathBuf,
+        queries: PathBuf,
+    },
     Vectors {
         snapshot: PathBuf,
         ids: PathBuf,
@@ -99,6 +104,30 @@ fn prepare_keyword(input: &Path, index: &Path) -> Result<()> {
         builder.add(row.id.value()?, text.trim())?;
     }
     builder.commit()
+}
+
+fn verify_scores(index: &Path, queries: &Path) -> Result<()> {
+    let queries: Vec<String> = serde_json::from_reader(BufReader::new(File::open(queries)?))?;
+    let reference = Keyword::open(index)?;
+    let scored = Keyword::open_scored_bm25(index)?;
+    let limits = [11, Fusion::default().candidates];
+    for (i, query) in queries.iter().enumerate() {
+        for limit in limits {
+            let expected = reference.search_with(query, limit, Lexical::BM25)?;
+            let actual = scored.search_with(query, limit, Lexical::BM25)?;
+            let bits = |hit: &Ranked| (hit.id, hit.score.to_bits());
+            ensure!(
+                actual.iter().map(bits).eq(expected.iter().map(bits)),
+                "BM25 IDs or score bits differ for query {} at depth {limit}",
+                i + 1
+            );
+        }
+    }
+    println!(
+        "{}",
+        json!({"identical_queries": queries.len(), "limits": limits})
+    );
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -353,6 +382,7 @@ fn recall(model: &Path) -> Result<()> {
 
 fn main() -> Result<()> {
     match Args::parse().command {
+        Task::VerifyScores { index, queries } => verify_scores(&index, &queries),
         Task::Recall { model } => recall(&model),
         Task::Keyword { input, index } => prepare_keyword(&input, &index),
         Task::Vectors {

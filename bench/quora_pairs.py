@@ -83,6 +83,14 @@ def run():
                        if r["run"] == "median" and r["clients"] == "1"}
             summary.append(dict(pair=pair, order=engines, p50_ms=p50, ratio=p50[BRAIN] / p50["pisa"],
                                 control_in_band=BAND[0] <= p50["pisa"] <= BAND[1], **evidence))
+        index = work / "score-parity"
+        subprocess.run([evaluate, "keyword", args.data.resolve() / "quora/corpus.jsonl", index],
+                       env=env, check=True)
+        subprocess.run([field, "build-scored", index], env=env, check=True)
+        parity = subprocess.check_output([evaluate, "verify-scores", index, work / "queries.json"],
+                                         env=env, text=True)
+        (output / "pool-parity.json").write_text(parity)
+        print(f"Reference IDs and score bits {parity.strip()}")
     print(json.dumps(summary, indent=2))
     (output / "pairs.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(f"Median Brain/PISA p50 ratio {median(row['ratio'] for row in summary):.3f}")
