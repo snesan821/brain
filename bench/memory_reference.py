@@ -53,7 +53,7 @@ def main():
             raw = response.read()
     if hashlib.sha256(raw).hexdigest() != SHA256:
         raise ValueError("gbrain receipt checksum differs from the pinned release")
-    rows = map(json.loads, gzip.decompress(raw).decode().splitlines())
+    rows = (json.loads(line) for line in gzip.decompress(raw).split(b"\n") if line.strip())
     test = checked_split("longmemeval-s", args.directory, "test")
     print(json.dumps(summarize(rows, test), indent=2, sort_keys=True))
 
