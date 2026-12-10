@@ -103,3 +103,7 @@ PATH="$HOME/.cargo/bin:$PATH" uv run bench/quora_pairs.py /tmp/brain-speed-5-run
 ```
 
 The default applies the quiet-host load gate. The reported shared-host run set `BRAIN_BENCH_SHARED_HOST=1` and supplied the frozen release executables through `--field` and `--evaluate`. One out-of-band control triggers a ten-minute cooldown and a complete repeat with the same binary, up to four trios. Each trio contains the raw rankings, pass summaries and ratios. The outer directory holds the binary hash and the 11- and 32-result score check.
+
+## Verification
+
+The locked Rust build passed 23 tests, including the Linux `strace` integration check. The 40-query fixture matched the default and scored BM25 payloads on both the 30-note demo and the generated 10,000-note corpus. Rust and Python also agreed on all 40 custom-settings queries on each corpus. The Python suite passed 206 tests. Gitleaks reported zero findings on the branch commits.

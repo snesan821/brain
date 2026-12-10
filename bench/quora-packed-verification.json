@@ -205,5 +205,16 @@
     "in_band_controls": 0,
     "lower_brain_p50": 0,
     "higher_brain_qps16": 12
+  },
+  "tests": {
+    "cargo_passed": 23,
+    "pytest_passed": 206,
+    "fixture_queries": 40,
+    "fixture_note_counts": [
+      30,
+      10000
+    ],
+    "legacy_scored_snapshot": true,
+    "directory_relative_opens_traced": true
   }
 }
