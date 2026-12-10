@@ -17,8 +17,7 @@ import tempfile
 import time
 
 from check_exact import verify_run
-from field import cpu_string
-from quora_splits import load_split
+from field import PRUNED_BRAIN, cpu_string, quora
 
 ROOT = Path(__file__).resolve().parents[1]
 BRAIN = "brain-bm25-scored"
@@ -47,6 +46,29 @@ def measured_metrics(out, engines):
     return metrics
 
 
+def verify_scores(args, output, field, evaluate, expected, env):
+    with tempfile.TemporaryDirectory(dir=output) as tmp:
+        work = Path(tmp)
+        dataset, corpus, queries, _ = quora(args.data, work, "test")
+        raw = work / "queries.json"
+        ranks = work / "rankings.json"
+        raw.write_text(json.dumps([row["text"] for row in queries]))
+        index = work / "score-parity"
+        subprocess.run([evaluate, "keyword", corpus, index], env=env, check=True)
+        subprocess.run([field, "build-scored", index], env=env, check=True)
+        flags = ["--prune-bm25"] if args.prune_bm25 else []
+        parity = json.loads(subprocess.check_output(
+            [evaluate, "verify-scores", index, raw, "--rankings", ranks, *flags], env=env,
+        ))
+        evidence = verify_run(
+            dict(dataset=dataset, split="test", result=[dict(k=10, rankings=json.loads(ranks.read_text()))]),
+            queries, "brain-bm25", expected,
+        )
+        parity.update(evidence, index_bytes=sum(p.stat().st_size for p in index.rglob("*") if p.is_file()))
+    (output / "pool-parity.json").write_text(json.dumps(parity, indent=2) + "\n")
+    print(f"Reference IDs and score bits {parity}", flush=True)
+
+
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path, help="parent of quora/corpus.jsonl")
@@ -54,10 +76,12 @@ def run():
     parser.add_argument("--field", type=Path, help="prebuilt field example (also supply --evaluate)")
     parser.add_argument("--evaluate", type=Path, help="prebuilt evaluate example")
     parser.add_argument("--temperature", type=Path)
+    parser.add_argument("--prune-bm25", action="store_true")
+    parser.add_argument("--parity-only", action="store_true", help="verify ranks and score bits without timing")
     args = parser.parse_args()
     if bool(args.field) != bool(args.evaluate):
         parser.error("--field and --evaluate must be supplied together")
-    if package_version("pyterrier-pisa") != "0.4.9":
+    if not args.parity_only and package_version("pyterrier-pisa") != "0.4.9":
         parser.error("the registered PISA control requires pyterrier-pisa==0.4.9")
     if args.field:
         field, evaluate = args.field.resolve(), args.evaluate.resolve()
@@ -75,7 +99,6 @@ def run():
     else:
         output = Path(tempfile.mkdtemp(prefix="quora-pairs-"))
     print(f"Results in {output}", flush=True)
-    sensor = args.temperature or package_sensor()
     version = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"],
                                       text=True).strip()
     os.sched_setaffinity(0, {5, 6, 13, 14})
@@ -83,27 +106,32 @@ def run():
     with field.open("rb") as executable:
         binary_hash = hashlib.file_digest(executable, "sha256").hexdigest()
     metadata = dict(checkout=version, field_sha256=binary_hash, cpus=cpu_string(),
-                    shared_host=os.getenv("BRAIN_BENCH_SHARED_HOST") == "1")
+                    shared_host=os.getenv("BRAIN_BENCH_SHARED_HOST") == "1",
+                    prune_bm25=args.prune_bm25)
     (output / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1",
+           "NUMBA_NUM_THREADS": "1", "TOKENIZERS_PARALLELISM": "false"}
+    if args.parity_only:
+        verify_scores(args, output, field, evaluate, expected, env)
+        return
+    sensor = args.temperature or package_sensor()
+    brain = PRUNED_BRAIN if args.prune_bm25 else BRAIN
     if args.field:
         version = f"prebuilt-{binary_hash[:12]}"
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         work = Path(tmp)
-        env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1",
-               "NUMBA_NUM_THREADS": "1", "TOKENIZERS_PARALLELISM": "false",
-               "IR_DATASETS_HOME": str(work / "ir-datasets")}
+        env["IR_DATASETS_HOME"] = str(work / "ir-datasets")
+        _, _, queries, _ = quora(args.data, work, "test")
         for attempt in range(1, 5):
             trio = output / f"trio-{attempt}"
             summary = []
-            for pair, engines in enumerate([("pisa", BRAIN), (BRAIN, "pisa"), ("pisa", BRAIN)], 1):
+            for pair, engines in enumerate([("pisa", brain), (brain, "pisa"), ("pisa", brain)], 1):
                 out = trio / f"pair-{pair}"
                 subprocess.run([sys.executable, ROOT / "bench/field.py", "--data", args.data.resolve(),
                                 "--work", work, "--field", field, "--evaluate", evaluate, "--temperature",
                                 sensor, "--cutoffs", "10", "--build-runs", "1", "--brain-version", version,
                                 "--output", out, "--engines", *engines], env=env, check=True)
-                original = args.data if (args.data / "q1000.json").exists() else work / "quora-input"
-                queries = load_split(original, "test", verify_corpus=True)
-                raw = json.loads((out / f"{BRAIN}.json").read_text())
+                raw = json.loads((out / f"{brain}.json").read_text())
                 if raw["cpus"] != cpu_string():
                     raise ValueError("unexpected CPU lane")
                 # Compare to the frozen ordered-list fingerprint, including every tie.
@@ -111,9 +139,9 @@ def run():
                 metrics = measured_metrics(out, engines)
                 control = metrics["pisa"]["p50_ms"]
                 summary.append(dict(pair=pair, order=engines, engines=metrics,
-                                    ratio=metrics[BRAIN]["p50_ms"] / control,
+                                    ratio=metrics[brain]["p50_ms"] / control,
                                     control_in_band=BAND[0] <= control <= BAND[1], **evidence))
-            (trio / "pairs.json").write_text(json.dumps(summary, indent=2) + "\n")
+                (trio / "pairs.json").write_text(json.dumps(summary, indent=2) + "\n")
             valid = sum(row["control_in_band"] for row in summary)
             wins = sum(row["ratio"] < 1 for row in summary)
             ratio = median(row["ratio"] for row in summary)
@@ -123,14 +151,7 @@ def run():
                 break
             print("Cooling down for ten minutes before repeating the frozen trio", flush=True)
             time.sleep(600)
-        index = work / "score-parity"
-        subprocess.run([evaluate, "keyword", args.data.resolve() / "quora/corpus.jsonl", index],
-                       env=env, check=True)
-        subprocess.run([field, "build-scored", index], env=env, check=True)
-        parity = subprocess.check_output([evaluate, "verify-scores", index, work / "queries.json"],
-                                         env=env, text=True)
-        (output / "pool-parity.json").write_text(parity)
-        print(f"Reference IDs and score bits {parity.strip()}")
+    verify_scores(args, output, field, evaluate, expected, env)
 
 
 if __name__ == "__main__":

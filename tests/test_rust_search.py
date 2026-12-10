@@ -77,6 +77,16 @@ def test_find_falls_back_to_fts5(rust_index, unavailable):
     assert json.loads(recovered.stdout)["mode"] == "embedded-bm25"
 
 
+def test_pruned_bm25_flag_matches_scored_search(rust_index):
+    _, settings = rust_index
+    run_rust(settings, "index", "--scored-bm25")
+    query = "tomatoes greenhouse"
+    plain = run_rust(settings, "find", "--scored-bm25", query)
+    pruned = run_rust(settings, "find", "--prune-bm25", query)
+    assert pruned.stdout == plain.stdout
+    assert len(json.loads(pruned.stdout)["hits"]) == 1
+
+
 @pytest.mark.parametrize("writer", ["python", "rust"])
 def test_index_scrub_removes_the_old_snapshot(rust_index, writer):
     _, settings = rust_index

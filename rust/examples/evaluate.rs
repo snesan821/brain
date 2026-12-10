@@ -33,6 +33,11 @@ enum Task {
     VerifyScores {
         index: PathBuf,
         queries: PathBuf,
+        #[arg(long)]
+        prune_bm25: bool,
+        /// Write the ordered top 11 document IDs per query.
+        #[arg(long)]
+        rankings: Option<PathBuf>,
     },
     Vectors {
         snapshot: PathBuf,
@@ -106,10 +111,14 @@ fn prepare_keyword(input: &Path, index: &Path) -> Result<()> {
     builder.commit()
 }
 
-fn verify_scores(index: &Path, queries: &Path) -> Result<()> {
+fn verify_scores(index: &Path, queries: &Path, prune: bool, rankings: Option<&Path>) -> Result<()> {
     let queries: Vec<String> = serde_json::from_reader(BufReader::new(File::open(queries)?))?;
     let reference = Keyword::open(index)?;
     let scored = Keyword::open_scored_bm25(index)?;
+    let pruned = prune
+        .then(|| Keyword::open_pruned_bm25(index))
+        .transpose()?;
+    let mut ranks = Vec::new();
     let limits = [11, Fusion::default().candidates];
     for (i, query) in queries.iter().enumerate() {
         for limit in limits {
@@ -118,14 +127,28 @@ fn verify_scores(index: &Path, queries: &Path) -> Result<()> {
             let bits = |hit: &Ranked| (hit.id, hit.score.to_bits());
             ensure!(
                 actual.iter().map(bits).eq(expected.iter().map(bits)),
-                "BM25 IDs or score bits differ for query {} at depth {limit}",
+                "Scored BM25 IDs or score bits differ for query {} at depth {limit}",
                 i + 1
             );
+            if let Some(pruned) = &pruned {
+                let candidate = pruned.search_with(query, limit, Lexical::BM25)?;
+                ensure!(
+                    candidate.iter().map(bits).eq(actual.iter().map(bits)),
+                    "Pruned BM25 IDs or score bits differ for query {} at depth {limit}",
+                    i + 1
+                );
+            }
+            if limit == 11 && rankings.is_some() {
+                ranks.push(actual.into_iter().map(|hit| hit.id).collect::<Vec<_>>());
+            }
         }
+    }
+    if let Some(path) = rankings {
+        serde_json::to_writer(File::create(path)?, &ranks)?;
     }
     println!(
         "{}",
-        json!({"identical_queries": queries.len(), "limits": limits})
+        json!({"identical_queries": queries.len(), "limits": limits, "pruned": prune})
     );
     Ok(())
 }
@@ -382,7 +405,12 @@ fn recall(model: &Path) -> Result<()> {
 
 fn main() -> Result<()> {
     match Args::parse().command {
-        Task::VerifyScores { index, queries } => verify_scores(&index, &queries),
+        Task::VerifyScores {
+            index,
+            queries,
+            prune_bm25,
+            rankings,
+        } => verify_scores(&index, &queries, prune_bm25, rankings.as_deref()),
         Task::Recall { model } => recall(&model),
         Task::Keyword { input, index } => prepare_keyword(&input, &index),
         Task::Vectors {

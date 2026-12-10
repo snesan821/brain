@@ -217,12 +217,18 @@ struct RankWord {
 
 pub(super) struct Segment {
     ranks: HashMap<usize, Box<[RankWord]>>,
+    observed: Option<Maxima>,
     bytes: OwnedBytes,
     keys: usize,
     bounds: usize,
     offsets: usize,
     docs: usize,
     scores: usize,
+}
+
+struct Maxima {
+    terms: Vec<f32>,
+    blocks: Vec<f32>,
 }
 
 #[derive(Clone, Copy)]
@@ -233,6 +239,8 @@ struct List<'a> {
     scores: &'a [[u8; 4]],
     bounds: &'a [[u8; BOUND]],
     max: f32,
+    observed_max: f32,
+    observed_blocks: &'a [f32],
 }
 
 impl List<'_> {
@@ -243,6 +251,8 @@ impl List<'_> {
         scores: &[],
         bounds: &[],
         max: 0.0,
+        observed_max: f32::INFINITY,
+        observed_blocks: &[],
     };
 
     // Number of postings strictly before target, also the insertion ordinal.
@@ -340,6 +350,14 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    fn observed_upper(&self) -> f32 {
+        self.list
+            .observed_blocks
+            .get(self.bound)
+            .copied()
+            .unwrap_or(f32::INFINITY)
+    }
+
     #[inline]
     fn shallow_seek(&mut self, target: u32) {
         if self.last() < target {
@@ -424,7 +442,11 @@ fn posting_position(block: &[u32], target: u32) -> usize {
 }
 
 impl Segment {
-    pub(super) fn open(directory: &MmapDirectory, reader: &SegmentReader) -> Result<Option<Self>> {
+    pub(super) fn open(
+        directory: &MmapDirectory,
+        reader: &SegmentReader,
+        prune: bool,
+    ) -> Result<Option<Self>> {
         let path = name(reader.segment_id());
         let packed = directory.exists(&path)?;
         let path = if packed {
@@ -499,6 +521,7 @@ impl Segment {
         }
         let mut segment = Self {
             ranks: HashMap::new(),
+            observed: None,
             bytes,
             keys,
             bounds,
@@ -507,6 +530,9 @@ impl Segment {
             scores,
         };
         segment.ranks = segment.build_ranks(reader.max_doc())?;
+        if prune {
+            segment.observed = Some(segment.measure_maxima()?);
+        }
         Ok(Some(segment))
     }
 
@@ -551,6 +577,41 @@ impl Segment {
         Ok(ranks)
     }
 
+    fn measure_maxima(&self) -> Result<Maxima> {
+        let raw = self.bytes.as_slice();
+        let scores = raw[self.scores..].as_chunks::<4>().0;
+        let mut maxima = Maxima {
+            terms: Vec::with_capacity((self.keys - HEADER) / TERM),
+            blocks: vec![0.0; (self.offsets - self.bounds) / BOUND],
+        };
+        for entry in raw[HEADER..self.keys].as_chunks::<TERM>().0 {
+            let start = word(entry, 16) as usize;
+            let end = word(entry, 20) as usize;
+            let scores = scores
+                .get(start..end)
+                .context("invalid scored posting list")?;
+            let first = word(entry, 24) as usize;
+            let blocks = maxima
+                .blocks
+                .get_mut(first..first + scores.len() / BLOCK_LEN + 1)
+                .context("invalid scored block bounds")?;
+            let mut max: f32 = 0.0;
+            for (block, scores) in blocks.iter_mut().zip(scores.chunks(BLOCK_LEN)) {
+                // Nonnegative BM25 scores have the same IEEE-754 bit and numeric order.
+                let bits = scores
+                    .iter()
+                    .copied()
+                    .map(u32::from_le_bytes)
+                    .max()
+                    .unwrap();
+                *block = f32::from_bits(bits);
+                max = max.max(*block);
+            }
+            maxima.terms.push(max);
+        }
+        Ok(maxima)
+    }
+
     fn list(&self, term: &[u8]) -> Result<List<'_>> {
         let raw = self.bytes.as_slice();
         let hash = hash(term);
@@ -561,7 +622,7 @@ impl Segment {
         let offsets = raw[self.offsets..self.docs].as_chunks::<4>().0;
         let docs = &raw[self.docs..self.scores];
         let scores = raw[self.scores..].as_chunks::<4>().0;
-        for entry in &entries[first..] {
+        for (ordinal, entry) in entries.iter().enumerate().skip(first) {
             if wide(entry, 0) != hash {
                 break;
             }
@@ -592,6 +653,14 @@ impl Segment {
                     scores,
                     bounds,
                     max,
+                    observed_max: self
+                        .observed
+                        .as_ref()
+                        .map_or(f32::INFINITY, |m| m.terms[ordinal]),
+                    observed_blocks: self
+                        .observed
+                        .as_ref()
+                        .map_or(&[], |m| &m.blocks[first..first + blocks]),
                 });
             }
         }
@@ -625,18 +694,22 @@ impl Segment {
 }
 
 fn visit_single(mut cursor: Cursor<'_>, collector: &mut Collector<'_>) {
-    while cursor.doc != TERMINATED {
-        let end = cursor.list.scores.len().min((cursor.bound + 1) * BLOCK_LEN);
-        if cursor.upper() >= collector.threshold {
-            for i in cursor.pos..end {
-                let score = f32::from_le_bytes(cursor.list.scores[i]);
-                if score > collector.threshold {
-                    collector.offer(score, cursor.decoded[i % BLOCK_LEN]);
-                }
+    for (block, scores) in cursor.list.scores.chunks(BLOCK_LEN).enumerate() {
+        if cursor.list.observed_max <= collector.threshold {
+            break;
+        }
+        cursor.set_block(block);
+        cursor.pos = block * BLOCK_LEN;
+        if cursor.upper() <= collector.threshold || cursor.observed_upper() <= collector.threshold {
+            continue;
+        }
+        cursor.load(block);
+        for (&score, &doc) in scores.iter().zip(&cursor.decoded) {
+            let score = f32::from_le_bytes(score);
+            if score > collector.threshold {
+                collector.offer(score, doc);
             }
         }
-        cursor.pos = end - 1;
-        cursor.advance();
     }
 }
 
@@ -676,9 +749,18 @@ fn visit_buffered(cursors: &mut [Cursor<'_>], collector: &mut Collector<'_>) {
 
 fn exclusive(cursor: &mut Cursor<'_>, fence: u32, collector: &mut Collector<'_>) -> bool {
     while cursor.doc < fence && cursor.list.max > collector.threshold {
+        // Other terms can still contribute at or beyond the next cursor.
+        if cursor.list.observed_max <= collector.threshold {
+            cursor.seek(fence);
+            // Match the reference's end-of-list handling. Removing a stopped
+            // cursor can change the order of later equal-document heads.
+            let last = (cursor.list.scores.len() - 1) / BLOCK_LEN;
+            return cursor.doc == TERMINATED
+                && f32::from_bits(word(&cursor.list.bounds[last], 4)) > collector.threshold;
+        }
         let end = cursor.list.scores.len().min((cursor.bound + 1) * BLOCK_LEN);
         let maximum = cursor.upper();
-        if maximum <= collector.threshold {
+        if maximum <= collector.threshold || cursor.observed_upper() <= collector.threshold {
             let last = cursor.last();
             let next = if last == TERMINATED {
                 fence
@@ -686,6 +768,9 @@ fn exclusive(cursor: &mut Cursor<'_>, fence: u32, collector: &mut Collector<'_>)
                 fence.min(last + 1)
             };
             cursor.seek(next);
+            if cursor.doc == TERMINATED {
+                return maximum > collector.threshold;
+            }
             continue;
         }
         for i in cursor.pos..end {
@@ -1027,6 +1112,121 @@ mod tests {
         }
     }
 
+    struct TestPostings {
+        docs: Vec<u8>,
+        scores: Vec<[u8; 4]>,
+        bounds: Vec<[u8; BOUND]>,
+        block_maxima: Vec<f32>,
+    }
+
+    impl TestPostings {
+        fn new(postings: &[(u32, f32)]) -> Self {
+            let mut list = Self {
+                docs: postings
+                    .iter()
+                    .flat_map(|(doc, _)| doc.to_le_bytes())
+                    .collect(),
+                scores: postings
+                    .iter()
+                    .map(|(_, score)| score.to_le_bytes())
+                    .collect(),
+                bounds: Vec::new(),
+                block_maxima: Vec::new(),
+            };
+            for block in 0..=postings.len() / BLOCK_LEN {
+                let start = block * BLOCK_LEN;
+                let chunk = &postings[start..(start + BLOCK_LEN).min(postings.len())];
+                let last = if chunk.len() == BLOCK_LEN {
+                    chunk[BLOCK_LEN - 1].0
+                } else {
+                    TERMINATED
+                };
+                let mut bound = [0; BOUND];
+                bound[..4].copy_from_slice(&last.to_le_bytes());
+                bound[4..].copy_from_slice(&4.0f32.to_le_bytes());
+                list.bounds.push(bound);
+                list.block_maxima
+                    .push(chunk.iter().map(|row| row.1).fold(0.0, f32::max));
+            }
+            list
+        }
+
+        fn cursor(&self) -> Cursor<'_> {
+            Cursor::new(List {
+                docs: &self.docs,
+                scores: &self.scores,
+                bounds: &self.bounds,
+                max: 4.0,
+                observed_max: self.block_maxima.iter().copied().fold(0.0, f32::max),
+                observed_blocks: &self.block_maxima,
+                ..List::EMPTY
+            })
+        }
+    }
+
+    #[test]
+    fn low_max_term_can_still_put_an_overlap_in_the_top_ten() {
+        let strong = (0..25)
+            .map(|doc| (doc, 2.0))
+            .chain([(301, 2.0)])
+            .collect::<Vec<_>>();
+        let weak = (25..350).map(|doc| (doc, 1.0)).collect::<Vec<_>>();
+        let strong = TestPostings::new(&strong);
+        let weak = TestPostings::new(&weak);
+
+        let mut scratch = [(0.0, 0); 20];
+        let mut collector = Collector::new(&mut scratch);
+        visit_wand(&mut [strong.cursor(), weak.cursor()], &mut collector);
+
+        let expected = [(3.0, 301)].into_iter().chain((0..9).map(|doc| (2.0, doc)));
+        assert!(collector.finish().iter().copied().eq(expected));
+    }
+
+    #[test]
+    fn single_term_search_uses_block_bounds_and_keeps_earlier_ties() {
+        for len in [BLOCK_LEN * 3, BLOCK_LEN * 3 + 1] {
+            let postings = (0..len as u32)
+                .map(|doc| {
+                    (
+                        doc,
+                        if doc == (BLOCK_LEN * 2) as u32 {
+                            3.0
+                        } else {
+                            2.0
+                        },
+                    )
+                })
+                .collect::<Vec<_>>();
+            let list = TestPostings::new(&postings);
+            let mut scratch = [(0.0, 0); 20];
+            let mut collector = Collector::new(&mut scratch);
+            visit_single(list.cursor(), &mut collector);
+
+            let mut exhaustive = postings
+                .iter()
+                .map(|&(doc, score)| (score, doc))
+                .collect::<Vec<_>>();
+            exhaustive.sort_unstable_by(rank);
+            assert_eq!(collector.finish(), &exhaustive[..10]);
+        }
+    }
+
+    #[test]
+    fn exclusive_block_skips_keep_cursor_at_the_next_overlap() {
+        let postings = (0..(BLOCK_LEN * 3) as u32)
+            .map(|doc| (doc, if doc == 300 { 3.0 } else { 1.0 }))
+            .collect::<Vec<_>>();
+        let list = TestPostings::new(&postings);
+        let mut cursor = list.cursor();
+        let mut scratch = [(0.0, 0); 20];
+        let mut collector = Collector::new(&mut scratch);
+        collector.threshold = 2.0;
+
+        assert!(!exclusive(&mut cursor, 270, &mut collector));
+        assert_eq!(cursor.doc, 270);
+        assert!(collector.finish().is_empty());
+    }
+
     #[test]
     fn opens_legacy_postings_and_rejects_invalid_packed_offsets() -> Result<()> {
         use super::super::{Builder, Keyword, Lexical, build_scored_bm25, has_scored_bm25};
@@ -1054,10 +1254,15 @@ mod tests {
         std::fs::write(root.join(legacy_name(id)), legacy)?;
         std::fs::remove_file(&path)?;
         assert!(has_scored_bm25(root));
-        assert_eq!(
-            Keyword::open_scored_bm25(root)?.search_with("deer goat", 10, Lexical::BM25)?,
-            expected
-        );
+        for keyword in [
+            Keyword::open_scored_bm25(root)?,
+            Keyword::open_pruned_bm25(root)?,
+        ] {
+            assert_eq!(
+                keyword.search_with("deer goat", 10, Lexical::BM25)?,
+                expected
+            );
+        }
 
         bytes[offsets + 4..offsets + 8].copy_from_slice(&u32::MAX.to_le_bytes());
         std::fs::write(path, bytes)?;

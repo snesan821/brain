@@ -48,6 +48,8 @@ enum Task {
         limit: usize,
         #[arg(long)]
         scored_bm25: bool,
+        #[arg(long)]
+        prune_bm25: bool,
     },
     Search {
         mode: Mode,
@@ -62,6 +64,8 @@ enum Task {
         cutoffs: Vec<usize>,
         #[arg(long)]
         scored_bm25: bool,
+        #[arg(long)]
+        prune_bm25: bool,
     },
 }
 
@@ -217,10 +221,11 @@ fn main() -> Result<()> {
             temperature,
             limit,
             scored_bm25,
+            prune_bm25,
         } => {
             let queries: Vec<String> =
                 serde_json::from_reader(BufReader::new(File::open(queries)?))?;
-            let keyword = open_keyword(&index, scored_bm25)?;
+            let keyword = open_keyword(&index, scored_bm25, prune_bm25)?;
             observe(&temperature)?;
             for query in &queries {
                 std::hint::black_box(keyword.search(query, limit)?);
@@ -261,10 +266,11 @@ fn main() -> Result<()> {
             remove_self,
             cutoffs,
             scored_bm25,
+            prune_bm25,
         } => {
             let queries: Vec<String> =
                 serde_json::from_reader(BufReader::new(File::open(queries)?))?;
-            let keyword = open_keyword(&index, scored_bm25)?;
+            let keyword = open_keyword(&index, scored_bm25, prune_bm25)?;
             let method = |query: &str, limit: usize| match mode {
                 Mode::Bm25 => keyword.search_with(query, limit, Lexical::BM25),
                 _ => keyword.search(query, limit),
@@ -291,8 +297,10 @@ fn main() -> Result<()> {
     }
 }
 
-fn open_keyword(index: &Path, scored_bm25: bool) -> Result<Keyword> {
-    if scored_bm25 {
+fn open_keyword(index: &Path, scored_bm25: bool, prune_bm25: bool) -> Result<Keyword> {
+    if prune_bm25 {
+        Keyword::open_pruned_bm25(index)
+    } else if scored_bm25 {
         Keyword::open_scored_bm25(index)
     } else {
         Keyword::open(index)

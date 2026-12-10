@@ -27,6 +27,8 @@ from quora_splits import load_split, qrels as read_qrels
 
 NATIVE = {"brain": "keyword", "brain-bm25": "bm25", "brain-hybrid": "hybrid"}
 SCORED_BRAIN = {f"{engine}-scored": mode for engine, mode in NATIVE.items()}
+PRUNED_BRAIN = "brain-bm25-pruned"
+SCORED_BRAIN[PRUNED_BRAIN] = "bm25"
 NATIVE.update(SCORED_BRAIN)
 HYBRID = {engine for engine, mode in NATIVE.items() if mode == "hybrid"}
 DISK_FLOOR = 15 * 1024**3
@@ -66,15 +68,15 @@ def command(*args):
     return subprocess.check_output(list(map(str, args)))
 
 
-def quora(args):
-    data = args.data.resolve()
+def quora(data, work, split):
+    data = data.resolve()
     if not (data / "q1000.json").exists():
         quora_dir = data / "quora"
         relevant = read_qrels(quora_dir / "qrels/test.tsv")
         texts = {row["_id"]: row["text"] for row in rows(quora_dir / "queries.jsonl")}
         ids = sorted(relevant, key=int)
         random.Random(42).shuffle(ids)
-        data = args.work / "quora-input"
+        data = work / "quora-input"
         data.mkdir(exist_ok=True)
         link = data / "quora"
         if link.is_symlink():
@@ -84,7 +86,7 @@ def quora(args):
             json.dumps([dict(id=i, text=texts[i], rel=relevant[i]) for i in ids[:1000]]),
             encoding="utf-8",
         )
-    queries = load_split(data, args.split, verify_corpus=True)
+    queries = load_split(data, split, verify_corpus=True)
     return "BEIR Quora", data / "quora/corpus.jsonl", queries, True
 
 
@@ -282,7 +284,9 @@ def measure_engine(engine, source, raw, encoded, corpus, args, remove_self, meas
                 return dict(size=size, build_seconds=seconds, before=before, after=after)
             if engine in NATIVE:
                 flags = ["--model", args.model] if engine in HYBRID else []
-                if engine in SCORED_BRAIN:
+                if engine == PRUNED_BRAIN:
+                    flags.append("--prune-bm25")
+                elif engine in SCORED_BRAIN:
                     flags.append("--scored-bm25")
                 result = json.loads(command(args.field, "search", NATIVE[engine], directory, raw,
                                             args.temperature, "--remove-self",
@@ -421,7 +425,9 @@ def main():
     lockpath = Path(tempfile.gettempdir()) / f"brain-retrieval-benchmark{lane}.lock"
     with lockpath.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        dataset, corpus, queries, remove_self = msmarco(args) if args.msmarco else quora(args)
+        dataset, corpus, queries, remove_self = (
+            msmarco(args) if args.msmarco else quora(args.data, args.work, args.split)
+        )
         source, raw, encoded = encode_inputs(
             args, corpus, queries, native_only=all(engine in NATIVE for engine in args.engines),
         )

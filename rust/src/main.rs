@@ -80,6 +80,9 @@ enum Command {
         /// Use the scored BM25 query index
         #[arg(long, conflicts_with = "legacy_fts5")]
         scored_bm25: bool,
+        /// Use observed BM25 score bounds on the scored index
+        #[arg(long, conflicts_with = "legacy_fts5")]
+        prune_bm25: bool,
         /// Combine embedded BM25 and local Potion vectors
         #[arg(long, overrides_with = "no_hybrid")]
         hybrid: bool,
@@ -629,9 +632,11 @@ indexed: {} notes, {} passages",
             legacy_fts5,
             fast,
             scored_bm25,
+            prune_bm25,
             model_dir,
             ..
         } => {
+            let scored_bm25 = scored_bm25 || prune_bm25;
             let limit = limit.unwrap_or(search_limit);
             let (mode, hits) = if fast || scored_bm25 || model_dir.is_some() {
                 let mode = if model_dir.is_some() {
@@ -648,6 +653,7 @@ indexed: {} notes, {} passages",
                     limit.into(),
                     model_dir.as_deref(),
                     scored_bm25,
+                    prune_bm25,
                 )?;
                 (mode, hits)
             } else if legacy_fts5 || weights != DEFAULT_WEIGHTS {
