@@ -391,7 +391,36 @@ fn posting_position(block: &[u32], target: u32) -> usize {
     } else {
         return block.partition_point(|doc| *doc < target);
     };
-    passed + block[passed..].partition_point(|doc| *doc < target)
+    let rest = &block[passed..];
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if std::arch::is_x86_feature_detected!("avx2") {
+        // Runtime dispatch guarantees AVX2 support.
+        return passed + unsafe { avx2_position(rest, target) };
+    }
+    passed + rest.partition_point(|doc| *doc < target)
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "avx2")]
+unsafe fn avx2_position(block: &[u32], target: u32) -> usize {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::*;
+    #[cfg(target_arch = "x86_64")]
+    use std::arch::x86_64::*;
+
+    let (groups, tail) = block.as_chunks::<8>();
+    let sign = _mm256_set1_epi32(i32::MIN);
+    let key = _mm256_set1_epi32((target as i32) ^ i32::MIN);
+    for (i, group) in groups.iter().enumerate() {
+        // Each group has eight initialized u32s. The unaligned load reads all eight.
+        let docs = unsafe { _mm256_loadu_si256(group.as_ptr().cast()) };
+        let less = _mm256_cmpgt_epi32(key, _mm256_xor_si256(docs, sign));
+        let mask = _mm256_movemask_ps(_mm256_castsi256_ps(less)) as u32;
+        if mask != 0xff {
+            return i * 8 + mask.trailing_ones() as usize;
+        }
+    }
+    groups.len() * 8 + tail.partition_point(|doc| *doc < target)
 }
 
 impl Segment {
@@ -881,6 +910,20 @@ mod tests {
         unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
             // The pointer and layout came from the same underlying allocator.
             unsafe { System.dealloc(ptr, layout) }
+        }
+    }
+
+    #[test]
+    fn vector_seek_respects_unsigned_order_and_short_tails() {
+        let docs: Vec<_> = (0..41u32).map(|i| (1u32 << 31) - 40 + i * 3).collect();
+        for end in 0..=docs.len() {
+            let block = &docs[..end];
+            for target in (docs[0] - 1..=docs[40] + 1).chain([0, u32::MAX]) {
+                assert_eq!(
+                    posting_position(block, target),
+                    block.partition_point(|&doc| doc < target)
+                );
+            }
         }
     }
 
