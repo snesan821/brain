@@ -79,10 +79,20 @@ def run():
             # Compare to the frozen ordered-list fingerprint, including every tie.
             evidence = verify_run(raw, queries, "brain-bm25", expected)
             with (out / "results.csv").open() as stream:
-                p50 = {r["engine"]: float(r["p50_ms"]) for r in csv.DictReader(stream)
-                       if r["run"] == "median" and r["clients"] == "1"}
-            summary.append(dict(pair=pair, order=engines, p50_ms=p50, ratio=p50[BRAIN] / p50["pisa"],
-                                control_in_band=BAND[0] <= p50["pisa"] <= BAND[1], **evidence))
+                rows = list(csv.DictReader(stream))
+            metrics = {}
+            for engine in engines:
+                serial = next(row for row in rows if row["engine"] == engine
+                              and row["clients"] == "1" and row["run"] == "median")
+                parallel = next(row for row in rows if row["engine"] == engine
+                                and row["clients"] == "16" and row["run"] == "median")
+                build = next(row for row in rows if row["engine"] == engine and row["run"] == "build-1")
+                metrics[engine] = {k: float(serial[k]) for k in ("p50_ms", "p95_ms", "p99_ms", "ndcg10")}
+                metrics[engine].update(qps16=float(parallel["qps"]), index_bytes=int(build["index_bytes"]))
+            control = metrics["pisa"]["p50_ms"]
+            summary.append(dict(pair=pair, order=engines, engines=metrics,
+                                ratio=metrics[BRAIN]["p50_ms"] / control,
+                                control_in_band=BAND[0] <= control <= BAND[1], **evidence))
         index = work / "score-parity"
         subprocess.run([evaluate, "keyword", args.data.resolve() / "quora/corpus.jsonl", index],
                        env=env, check=True)
@@ -93,6 +103,9 @@ def run():
         print(f"Reference IDs and score bits {parity.strip()}")
     print(json.dumps(summary, indent=2))
     (output / "pairs.json").write_text(json.dumps(summary, indent=2) + "\n")
+    valid = sum(row["control_in_band"] for row in summary)
+    wins = sum(row["ratio"] < 1 for row in summary)
+    print(f"In-band controls {valid}/3, Brain serial p50 wins {wins}/3")
     print(f"Median Brain/PISA p50 ratio {median(row['ratio'] for row in summary):.3f}")
 
 
