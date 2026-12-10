@@ -416,7 +416,9 @@ def main():
     args.work.mkdir(parents=True, exist_ok=True)
     if args.msmarco and (HYBRID.intersection(args.engines) or args.split != "test"):
         parser.error("MS MARCO supports lexical test runs")
-    lockpath = Path(tempfile.gettempdir()) / "brain-retrieval-benchmark.lock"
+    # Shared-host jobs have assigned, disjoint CPU lanes. Quiet runs use one host lock.
+    lane = f"-{cpu_string()}" if shared_host() else ""
+    lockpath = Path(tempfile.gettempdir()) / f"brain-retrieval-benchmark{lane}.lock"
     with lockpath.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         dataset, corpus, queries, remove_self = msmarco(args) if args.msmarco else quora(args)
