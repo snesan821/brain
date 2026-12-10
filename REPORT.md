@@ -2,6 +2,8 @@
 
 December 9, 2026, Intel Core i7-11800H. The optional pruned reader reproduced the frozen **1,000/1,000 ordered top tens** and matched every score bit at depths **11 and 32** against the embedded and unflagged scored readers. The 522,931-passage Brain index used **107,658,660 bytes** and returned **0.803577 NDCG@10**.
 
+The release build also compared the unflagged embedded scorer at normal top-11 depth with the same scorer returning all matches. With a 522,931-result pool, its collector keeps the initial cutoff. The all-matches result agreed on the top-11 IDs for **951/1,000** queries and on those IDs and score bits for **873/1,000**. Changing the cutoff can change the order of floating-point additions. The frozen fingerprint and depth-specific score checks use the standard retrieval depths.
+
 ## Pruning
 
 `brain find --prune-bm25 QUERY` opens the scored snapshot built by `brain index --scored-bm25`. The reader derives per-term and per-block maxima from the stored BM25 scores at open. The bound tables use one 32-bit float per term and per block in each segment.
@@ -28,6 +30,6 @@ The requested sibling worktree path was read-only. The branch was checked out at
 Run the parity check from the checkout against the original extracted fixture. When the XPS load permits, run the paired command with the same input. The harness checks the split and ranking fingerprints, verifies score bits, pins both engines to lane B, and records telemetry with the timings.
 
 ```sh
-PATH="$HOME/.cargo/bin:$PATH" python3 bench/quora_pairs.py /tmp/brain-speed-5-run/data --prune-bm25 --parity-only
+PATH="$HOME/.cargo/bin:$PATH" python3 bench/quora_pairs.py /tmp/brain-speed-5-run/data --prune-bm25 --parity-only --full-depth
 PATH="$HOME/.cargo/bin:$PATH" env -u BRAIN_BENCH_SHARED_HOST uv run bench/quora_pairs.py /tmp/brain-speed-5-run/data --prune-bm25
 ```
