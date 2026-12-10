@@ -351,7 +351,7 @@ def read_note(folder, name, attrs):
     return lines
 
 
-def add_note(db, name, relative, attrs, lines, parse):
+def add_note(db, name, relative, attrs, lines, parse, *, source_date=None):
     # Imported here so searches, which never parse Markdown, skip the import (about 0.2 µs a note).
     from .markdown import date_in, frontmatter_date, note_links, passages
 
@@ -361,7 +361,7 @@ def add_note(db, name, relative, attrs, lines, parse):
         "INSERT INTO notes(path, mtime, ctime, size) VALUES (?, ?, ?, ?)",
         (relative, *fingerprint(attrs)),
     ).lastrowid
-    file_date = frontmatter_date(lines, parse.frontmatter_date_keys) or date_in(name)
+    file_date = frontmatter_date(lines, parse.frontmatter_date_keys) or date_in(name) or source_date
     for item in passages(lines, file_date, parse):
         chunk = db.execute(
             "INSERT INTO chunks(note, line, end, heading, date, decision, text) VALUES (?, ?, ?, ?, ?, ?, ?)",

@@ -104,8 +104,8 @@ def checked_split(name, directory, split):
     return splits[split]
 
 
-def log_test(path, specification, status, **details):
-    """Claim a test config before retrieval, even if the run is interrupted."""
+def log_tests(path, specifications, status):
+    """Reserve a batch under one lock before any held-out retrieval."""
     import fcntl
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -113,15 +113,15 @@ def log_test(path, specification, status, **details):
         fcntl.flock(handle, fcntl.LOCK_EX)
         handle.seek(0)
         history = [json.loads(line) for line in handle if line.strip()]
-        events = [event["status"] for event in history if event["run"] == specification]
-        if status == "started" and events:
-            raise ValueError("test config already attempted in this ledger")
-        if status != "started" and events != ["started"]:
-            raise ValueError("test config has no open attempt in this ledger")
-        event = {
-            "run": specification, "status": status,
-            "time": datetime.now(timezone.utc).isoformat(timespec="seconds"), **details,
-        }
-        handle.write(json.dumps(event, sort_keys=True) + "\n")
+        timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        new = []
+        for specification, details in specifications:
+            events = [event["status"] for event in history + new if event["run"] == specification]
+            if status == "started" and events:
+                raise ValueError("test config already attempted in this ledger")
+            if status != "started" and events != ["started"]:
+                raise ValueError("test config has no open attempt in this ledger")
+            new.append({"run": specification, "status": status, "time": timestamp, **details})
+        handle.write("".join(json.dumps(event, sort_keys=True) + "\n" for event in new))
         handle.flush()
         os.fsync(handle.fileno())

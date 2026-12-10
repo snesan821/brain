@@ -16,7 +16,7 @@ def embedding_status(db):
     return {"model": MODEL, "embedded": embedded, "pending": total - embedded}
 
 
-def load_encoder():
+def load_encoder(*, model_path=None):
     try:
         import numpy
         import onnxruntime
@@ -27,7 +27,8 @@ def load_encoder():
         onnxruntime.disable_telemetry_events()
         cache = model_cache_dir()
         cache.mkdir(mode=0o700, parents=True, exist_ok=True)
-        return numpy, TextEmbedding(MODEL, threads=2, cache_dir=str(cache))
+        kwargs = {"specific_model_path": str(model_path)} if model_path else {}
+        return numpy, TextEmbedding(MODEL, threads=2, cache_dir=str(cache), **kwargs)
     except Exception as error:
         raise BrainError("could not load embedding weights; check the model cache or network") from error
 
@@ -42,11 +43,11 @@ def unit_vector(numpy, values):
     return vector / norm
 
 
-def embed(db):
+def embed(db, *, backend=None):
     status = embedding_status(db)
     if not status["pending"]:
         return {**status, "added": 0}
-    numpy, encoder = load_encoder()
+    numpy, encoder = backend or load_encoder()
     added = 0
     last_chunk = 0
     while True:
@@ -72,13 +73,13 @@ def embed(db):
     return {**embedding_status(db), "added": added}
 
 
-def semantic(db, query, limit):
+def semantic(db, query, limit, *, backend=None):
     status = embedding_status(db)
     if status["pending"]:
         raise BrainError("index has unembedded passages; run brain embed for this corpus")
     if not status["embedded"] or not query.strip():
         return []
-    numpy, encoder = load_encoder()
+    numpy, encoder = backend or load_encoder()
     try:
         values = next(iter(encoder.query_embed(query)))
     except Exception as error:

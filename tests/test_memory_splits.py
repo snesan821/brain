@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
-from memory_splits import log_test, manifest, partition, split_groups
+from memory_splits import log_tests, manifest, partition, split_groups
 
 
 def case(key, question, source, content):
@@ -45,12 +45,22 @@ def test_conversation_partition_refuses_query_text_overlap():
 def test_an_interrupted_test_still_consumes_an_attempt(tmp_path):
     path = tmp_path / "test.jsonl"
     run = {"benchmark": "locomo", "config": {"mode": "bm25"}}
-    log_test(path, run, "started")
+    log_tests(path, [(run, {})], "started")
     with pytest.raises(ValueError, match="already attempted"):
-        log_test(path, run, "started")
-    log_test(path, run, "completed", queries=17)
+        log_tests(path, [(run, {})], "started")
+    log_tests(path, [(run, {"queries": 17})], "completed")
     with pytest.raises(ValueError, match="no open attempt"):
-        log_test(path, run, "completed")
+        log_tests(path, [(run, {})], "completed")
     events = [json.loads(line) for line in path.read_text().splitlines()]
     assert [event["status"] for event in events] == ["started", "completed"]
     assert events[1]["queries"] == 17
+
+
+def test_duplicate_reservation_does_not_claim_new_configs(tmp_path):
+    path = tmp_path / "test.jsonl"
+    taken, fresh = {"config": "taken"}, {"config": "fresh"}
+    log_tests(path, [(taken, {})], "started")
+    with pytest.raises(ValueError, match="already attempted"):
+        log_tests(path, [(fresh, {}), (taken, {})], "started")
+    assert len(path.read_text().splitlines()) == 1
+    log_tests(path, [(fresh, {})], "started")
