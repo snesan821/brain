@@ -19,11 +19,14 @@ from datetime import date, datetime
 from math import log2
 from multiprocessing import get_context
 from pathlib import Path
+from statistics import median
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from time import perf_counter
 from types import SimpleNamespace
 from urllib.request import urlopen
 
 from brain_cli import hybrid, memory, search, store
+from brain_cli.redact import redact_lines, redact_text
 from brain_cli.settings import DEFAULT_PARSE, model_cache_dir
 from memory_splits import DATASETS, checked_split, digest, log_tests
 
@@ -46,12 +49,30 @@ CONFIGS = {
     "hybrid": {"mode": "hybrid"},
     "rust-hybrid": {"mode": "rust-hybrid"},
     "rust-rerank": {"mode": "rust-hybrid", "rerank": 0.5},
+    "session-wide": {"mode": "rust-hybrid", "pool": 180, "depth": 36, "rerank": 0.5},
+    "session-window": {"mode": "rust-hybrid", "pool": 180, "depth": 36, "rerank": 0.5,
+                       "window": True},
+    "session-window-75": {"mode": "rust-hybrid", "pool": 180, "depth": 36, "rerank": 0.75,
+                          "window": True},
+    "session-wide-75": {"mode": "rust-hybrid", "pool": 180, "depth": 36, "rerank": 0.75},
+    "session-mixed": {"mode": "rust-hybrid", "pool": 180, "depth": 36, "rerank": 0.65,
+                      "window": True, "context_weight": 0.45},
+    "session-logit": {"mode": "rust-hybrid", "pool": 180, "depth": 36, "rerank": 0.65,
+                      "temperature": 2.0},
     "fusion": {"mode": "fusion", "dense_weight": 0.7},
     "rerank": {"mode": "fusion", "dense_weight": 0.7, "rerank": 0.5},
     "focus": {"mode": "fusion", "dense_weight": 0.8, "focus": True},
     "focus-rerank": {"mode": "fusion", "dense_weight": 0.8, "focus": True, "rerank": 0.5},
     "context-rerank": {"mode": "fusion", "dense_weight": 0.8, "focus": True, "rerank": 0.5,
                        "context": True},
+    "turn-deep": {"mode": "fusion", "dense_weight": 0.8, "focus": True, "rerank": 0.5,
+                  "context": True, "depth": 48},
+    "turn-deep-75": {"mode": "fusion", "dense_weight": 0.8, "focus": True, "rerank": 0.75,
+                     "context": True, "depth": 48},
+    "turn-anchored": {"mode": "fusion", "dense_weight": 0.8, "focus": True, "rerank": 0.65,
+                      "context": True, "depth": 48, "context_weight": 0.45},
+    "turn-logit": {"mode": "fusion", "dense_weight": 0.8, "focus": True, "rerank": 0.65,
+                   "context": True, "depth": 48, "temperature": 2.0},
     "context-bm25": {"mode": "fusion", "dense_weight": 0.7, "rerank": 0.5, "context": True},
     "context-prompt": {"mode": "fusion", "dense_weight": 0.7, "rerank": 0.5, "context": True,
                        "prompt": True},
@@ -129,6 +150,15 @@ def document_lines(document):
     ]
 
 
+def passage_windows(lines):
+    clean, _ = redact_lines(lines)
+    positions = [index for index, line in enumerate(clean) if line.strip()]
+    return {
+        position + 1: "\n".join(clean[neighbor] for neighbor in positions[max(0, cursor - 1):cursor + 2])
+        for cursor, position in enumerate(positions)
+    }
+
+
 def index_documents(db, documents):
     db.row_factory = sqlite3.Row
     for statement in store.SCHEMA:
@@ -160,6 +190,21 @@ class EncoderCache:
         return (self.passages[text] for text in texts)
 
 
+class QueryReranker:
+    """Reuse passage scores across calibration variants of the same query."""
+
+    def __init__(self, model):
+        self.model = model
+        self.scores = {}
+
+    def rerank(self, query, texts, **options):
+        missing = list(dict.fromkeys(text for text in texts if text not in self.scores))
+        if missing:
+            logits = self.model.rerank(query, missing, **options)
+            self.scores.update(zip(missing, logits, strict=True))
+        return (self.scores[text] for text in texts)
+
+
 def ranks(db, configs, question, backend, reranker, dates, contexts):
     modes = {config["mode"] for config in configs.values()}
     lexical = search.lexical(db, question.text, POOL) if modes & {"bm25", "hybrid"} else []
@@ -168,6 +213,7 @@ def ranks(db, configs, question, backend, reranker, dates, contexts):
     prompted = None
     rewritten = {}
     groups = {}
+    reranker = QueryReranker(reranker)
     for name, config in configs.items():
         mode = config["mode"]
         if mode == "bm25":
@@ -191,7 +237,10 @@ def ranks(db, configs, question, backend, reranker, dates, contexts):
                                            dates=dates, dense_weight=weight)
             if "rerank" in config:
                 yield name, memory.rerank(groups[key], question.text, reranker, weight=config["rerank"],
-                                          contexts=contexts if config.get("context") else None)
+                                          contexts=contexts if config.get("context") else None,
+                                          depth=config.get("depth", 24),
+                                          context_weight=config.get("context_weight", 1.0),
+                                          temperature=config.get("temperature"))
             else:
                 yield name, [group[0] for group in groups[key]]
 
@@ -219,8 +268,12 @@ class Score:
     def __init__(self):
         self.groups = defaultdict(list)
         self.incomplete_gold = 0
+        self.index_seconds = []
+        self.index_bytes = []
+        self.query_ms = []
 
-    def add(self, question, docs, hits):
+    def add(self, question, docs, hits, seconds):
+        self.query_ms.append(1000 * seconds)
         source_sessions = {item.evidence: item.session for item in docs.values()}
         self.incomplete_gold += int(not question.gold.issubset(source_sessions))
         evidence = unique_sources(hits, docs, "evidence")
@@ -235,6 +288,9 @@ class Score:
 
     def extend(self, other):
         self.incomplete_gold += other.incomplete_gold
+        self.index_seconds.extend(other.index_seconds)
+        self.index_bytes.extend(other.index_bytes)
+        self.query_ms.extend(other.query_ms)
         for label, rows in other.groups.items():
             self.groups[label].extend(rows)
 
@@ -247,7 +303,17 @@ class Score:
                     metric: round(sum(row[unit][metric] for row in group) / len(group), 8)
                     for metric in group[0][unit]
                 }
-        return {"incomplete_gold": self.incomplete_gold, "groups": groups}
+        performance = {}
+        if self.query_ms:
+            ordered = sorted(self.query_ms)
+            performance = {
+                "query_median_ms": round(median(ordered), 3),
+                "query_p95_ms": round(ordered[round(0.95 * (len(ordered) - 1))], 3),
+                "index_seconds_total": round(sum(self.index_seconds), 3),
+                "index_bytes_median": median(self.index_bytes),
+                "index_bytes_max": max(self.index_bytes),
+            }
+        return {"incomplete_gold": self.incomplete_gold, "groups": groups, "performance": performance}
 
 
 def fetch_data(name, directory):
@@ -302,10 +368,10 @@ def load_models(paths):
 
 def adjacent_turns(mapping):
     ordered = list(mapping.items())
-    turns = list(mapping.values())
+    turns = [redact_text(item.turns[0])[0] for item in mapping.values()]
     return {
-        file: " ".join(turns[index + step].turns[0] for step in (-1, 1)
-                       if 0 <= index + step < len(ordered) and turns[index + step].session == item.session)
+        file: " ".join(turns[index + step] for step in (-1, 1)
+                       if 0 <= index + step < len(ordered) and ordered[index + step][1].session == item.session)
         for index, (file, item) in enumerate(ordered)
     }
 
@@ -313,6 +379,7 @@ def adjacent_turns(mapping):
 def rust_scores(paths, documents, questions, configs, scores, reranker):
     environment = {key: value for key, value in os.environ.items() if not key.startswith("BRAIN_")}
     environment["RAYON_NUM_THREADS"] = "2"
+    index_started = perf_counter()
     with TemporaryDirectory(prefix="index-", dir=paths["scratch"]) as directory:
         root = Path(directory)
         notes = root / "notes"
@@ -321,27 +388,48 @@ def rust_scores(paths, documents, questions, configs, scores, reranker):
         config.write_text("", encoding="utf-8")
         environment["XDG_CONFIG_HOME"] = str(root)
         mapping = {note_name(index): document for index, document in enumerate(documents)}
+        windows = {} if any(config.get("window") for config in configs.values()) else None
         for name, document in mapping.items():
-            (notes / name).write_text("\n".join(document_lines(document)), encoding="utf-8")
+            lines = document_lines(document)
+            (notes / name).write_text("\n".join(lines), encoding="utf-8")
+            if windows is not None:
+                windows[name] = passage_windows(lines)
         args = [paths["binary"], "--corpus", notes, "--db", root / "index.sqlite3", "--config", config, "--json"]
         dates = {file: item.date for file, item in mapping.items()}
         for command in ("index", "embed"):
             options = ["--model-dir", paths["potion"]] if command == "embed" else []
             subprocess.run([*args, command, *options], check=True, stdout=subprocess.DEVNULL, env=environment)
+        elapsed = perf_counter() - index_started
+        size = sum(file.stat().st_size for file in root.rglob("*")
+                   if file.is_file() and notes not in file.parents and file != config)
+        for name in configs:
+            scores[name].index_seconds.append(elapsed)
+            scores[name].index_bytes.append(size)
         for question in questions:
-            output = subprocess.check_output([
-                *args, "find", "--hybrid", "--model-dir", paths["potion"], "--limit", str(POOL), "--", question.text,
-            ], text=True, env=environment)
-            ranking = json.loads(output)
-            if ranking["mode"] != "potion-hybrid":
-                raise ValueError("Rust binary did not use Potion hybrid retrieval")
-            hits = ranking["hits"]
+            hits_by_pool, groups = {}, {}
+            cached = QueryReranker(reranker)
             for name, config in configs.items():
-                results = hits
+                started = perf_counter()
+                pool = config.get("pool", POOL)
+                if pool not in hits_by_pool:
+                    ranking = json.loads(subprocess.check_output([
+                        *args, "find", "--hybrid", "--model-dir", paths["potion"], "--limit", str(pool),
+                        "--", question.text,
+                    ], text=True, env=environment))
+                    if ranking["mode"] != "potion-hybrid":
+                        raise ValueError("Rust binary did not use Potion hybrid retrieval")
+                    hits_by_pool[pool] = ranking["hits"]
+                results = hits_by_pool[pool]
                 if "rerank" in config:
-                    groups = memory.merge([], hits, question.text, as_of=question.as_of, dates=dates, dense_weight=1)
-                    results = memory.rerank(groups, question.text, reranker, weight=config["rerank"])
-                scores[name].add(question, mapping, results)
+                    if pool not in groups:
+                        groups[pool] = memory.merge([], results, question.text, as_of=question.as_of,
+                                                    dates=dates, dense_weight=1)
+                    results = memory.rerank(groups[pool], question.text, cached, weight=config["rerank"],
+                                            depth=config.get("depth", 24),
+                                            windows=windows if config.get("window") else None,
+                                            context_weight=config.get("context_weight", 1.0),
+                                            temperature=config.get("temperature"))
+                scores[name].add(question, mapping, results, perf_counter() - started)
 
 
 def score_rows(name, rows, configs, paths):
@@ -362,6 +450,7 @@ def score_rows(name, rows, configs, paths):
             rust_scores(paths, documents, questions, rust_configs, scores, reranker)
         if not python_configs:
             continue
+        index_started = perf_counter()
         with closing(sqlite3.connect(":memory:")) as db:
             mapping = index_documents(db, documents)
             if backend is not None:
@@ -370,19 +459,28 @@ def score_rows(name, rows, configs, paths):
             contexts = adjacent_turns(mapping) if name == "locomo" and any(
                 config.get("context") for config in python_configs.values()
             ) else None
+            elapsed = perf_counter() - index_started
+            pages = db.execute("PRAGMA page_count").fetchone()[0]
+            size = pages * db.execute("PRAGMA page_size").fetchone()[0]
+            for key in python_configs:
+                scores[key].index_seconds.append(elapsed)
+                scores[key].index_bytes.append(size)
             for question in questions:
+                started = perf_counter()
                 for config, hits in ranks(db, python_configs, question, backend, reranker, dates, contexts):
-                    scores[config].add(question, mapping, hits)
+                    scores[config].add(question, mapping, hits, perf_counter() - started)
+                    started = perf_counter()
     return scores, total - scored
 
 
 def evaluate(name, rows, configs, paths):
-    if name == "longmemeval-s" and paths:
+    if paths and len(rows) > 1:
         # Fixed shards keep embedding batches independent of worker scheduling.
-        with ProcessPoolExecutor(max_workers=LONGMEMEVAL_WORKERS, mp_context=get_context("spawn")) as pool:
+        workers = min(LONGMEMEVAL_WORKERS, len(rows))
+        with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as pool:
             futures = [
-                pool.submit(score_rows, name, rows[start::LONGMEMEVAL_WORKERS], configs, paths)
-                for start in range(LONGMEMEVAL_WORKERS)
+                pool.submit(score_rows, name, rows[start::workers], configs, paths)
+                for start in range(workers)
             ]
             parts = [future.result() for future in futures]
     else:
@@ -412,7 +510,8 @@ def run(name, args):
         raise ValueError("Rust profiles require --rust-bin pointing to a built brain executable")
     if args.fetch:
         fetch_data(name, args.directory)
-    rows = checked_split(name, args.directory, args.split)
+    rows = checked_split(name, args.directory, args.split,
+                         tuning_sources=(Path(__file__), ROOT / "src/brain_cli/memory.py"))
     ledger = args.directory / "test-runs.jsonl"
     specs = {
         key: {
@@ -429,7 +528,7 @@ def run(name, args):
         return evaluate(name, rows, configs, paths)
 
     status = subprocess.check_output(
-        ["git", "status", "--porcelain", "--", "bench", "src/brain_cli"], cwd=ROOT, text=True
+        ["git", "status", "--porcelain", "--", "bench", "src/brain_cli", "rust"], cwd=ROOT, text=True
     )
     if status:
         raise ValueError("commit the benchmark and search code before held-out evaluation")

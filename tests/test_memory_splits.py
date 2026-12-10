@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
-from memory_splits import (check_isolation, checked_split, isolated_calibration, log_tests,
-                           manifest, partition, split_groups)
+from memory_splits import (check_isolation, check_source_literals, checked_split, isolated_calibration,
+                           log_tests, manifest, partition, split_groups)
 
 
 def case(key, question, source, content):
@@ -73,6 +73,19 @@ def test_calibration_loses_shared_distractors_and_questions_with_shared_gold():
     check_isolation("longmemeval-s", [heldout], calibration=isolated)
 
 
+@pytest.mark.parametrize(("literal", "match"), [
+    ("Example: THE held-out question?", "held-out question"),
+    ("A prefix. Held-out evidence. A suffix.", "held-out session"),
+    ("heldout", "held-out session"),
+])
+def test_leak_guard_checks_inline_prompt_and_tuning_literals(tmp_path, literal, match):
+    source = tmp_path / "tuner.py"
+    source.write_text(f"example = {literal!r}\n")
+    heldout = case("test", "The held-out question?", "heldout", "Held-out evidence.")
+    with pytest.raises(ValueError, match=match):
+        check_source_literals("longmemeval-s", [heldout], [source])
+
+
 @pytest.mark.parametrize(("name", "calibration_size", "test_size"), [
     ("longmemeval-s", 56, 389),
     ("locomo", 2, 8),
@@ -81,7 +94,10 @@ def test_pinned_inputs_have_disjoint_calibration(name, calibration_size, test_si
     if "MEMORY_BENCHMARK_DATA" not in os.environ:
         pytest.skip("set MEMORY_BENCHMARK_DATA to check the pinned datasets")
     directory = Path(os.environ["MEMORY_BENCHMARK_DATA"])
-    calibration = checked_split(name, directory, "dev")
+    root = Path(__file__).resolve().parents[1]
+    calibration = checked_split(
+        name, directory, "dev", tuning_sources=(root / "bench/memory.py", root / "src/brain_cli/memory.py")
+    )
     test = checked_split(name, directory, "test")
     assert (len(calibration), len(test)) == (calibration_size, test_size)
     if name == "longmemeval-s":
@@ -90,10 +106,10 @@ def test_pinned_inputs_have_disjoint_calibration(name, calibration_size, test_si
 
 def test_an_interrupted_test_still_consumes_an_attempt(tmp_path):
     path = tmp_path / "test.jsonl"
-    run = {"benchmark": "locomo", "config": {"mode": "bm25"}}
+    run = {"benchmark": "locomo", "config": {"mode": "bm25"}, "implementation": "first"}
     log_tests(path, [(run, {})], "started")
     with pytest.raises(ValueError, match="already attempted"):
-        log_tests(path, [(run, {})], "started")
+        log_tests(path, [({**run, "implementation": "second"}, {})], "started")
     log_tests(path, [(run, {"queries": 17})], "completed")
     with pytest.raises(ValueError, match="no open attempt"):
         log_tests(path, [(run, {})], "completed")

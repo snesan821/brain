@@ -56,9 +56,11 @@ duplicate question IDs and calibration overlap by ID or normalized question
 text (NFKC, case folding, letter and number runs), session ID, or transcript.
 The same guard covers prompt examples and any additional tuning rows. The
 runner accepts no such additional inputs. Its prompt prefix is a constant
-instruction with no examples. Only use the returned `--split dev` rows for
-retrieval calibration. Set `MEMORY_BENCHMARK_DATA` to the pinned input
-directory to run the real-data split assertions with pytest.
+instruction with no examples. The loader also scans string literals in the
+benchmark and memory ranker for held-out question and session IDs and
+normalized text. Only use the returned `--split dev` rows for retrieval
+calibration. Set `MEMORY_BENCHMARK_DATA` to the pinned input directory to
+exercise the real-data checks with pytest.
 
 Every LongMemEval question gets its own index. LoCoMo indexes one whole
 conversation at a time. Titles and file IDs are anonymous. Answer strings,
@@ -69,9 +71,11 @@ Freeze code and configurations before running held-out queries. A persistent
 JSONL ledger records one started event before the first held-out query in each
 configuration and one terminal event if the run completes or reports an error.
 An interrupted run consumes its test attempt. Keep the original ledger for
-subsequent runs of the same experiment. An independent reproduction needs its
-own directory and ledger. Report aggregate results without question texts or
-transcripts.
+subsequent runs of the same experiment: copy the committed ledger into the
+working directory as `test-runs.jsonl` before scoring, then commit the added
+events. A source edit or a rebuild does not reset a configuration's attempt.
+An independent reproduction needs its own directory and ledger. Report
+aggregate results without question texts or transcripts.
 
 The default held-out configurations are BM25, Python BGE hybrid, and the
 MiniLM reranker. LongMemEval uses the reranker on isolated passages. LoCoMo

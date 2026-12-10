@@ -3,6 +3,7 @@
 import re
 from collections import defaultdict
 from datetime import date
+from math import exp
 
 from .query_unicode import words
 
@@ -140,17 +141,35 @@ def load_reranker(*, model_path=None):
         raise BrainError("could not load the local memory reranker; check the hybrid extra and model cache") from error
 
 
-def rerank(groups, query, model, *, depth=24, passages=2, weight=RERANK_WEIGHT, contexts=None):
+def rerank(groups, query, model, *, depth=24, passages=2, weight=RERANK_WEIGHT, contexts=None,
+           windows=None, context_weight=1.0, temperature=None):
     """Use a local cross encoder on the evidence spans of the top candidate notes."""
     candidates = [hit for group in groups[:depth] for hit in group[:passages]]
     if not candidates:
         return []
-    texts = [f"{hit['heading']}\n{hit['text']}" for hit in candidates]
+    plain = [f"{hit['heading']}\n{hit['text']}" for hit in candidates]
+    texts = plain
+    if windows:
+        texts = [
+            f"{hit['heading']}\n" + windows.get(hit["file"], {}).get(hit["line"], hit["text"])
+            for hit in candidates
+        ]
     if contexts:
         texts = [f"{text}\n{contexts.get(hit['file'], '')}" for hit, text in zip(candidates, texts, strict=True)]
-    logits = model.rerank(query, texts, batch_size=8)
-    scores = scale({(hit["file"], hit["line"]): float(score)
-                    for hit, score in zip(candidates, logits, strict=True)})
+    keys = [(hit["file"], hit["line"]) for hit in candidates]
+
+    def relevance(passages):
+        logits = dict(zip(keys, map(float, model.rerank(query, passages, batch_size=8)), strict=True))
+        if temperature is None:
+            return scale(logits)
+        return {key: 1 / (1 + exp(-max(-40, min(40, logit / temperature))))
+                for key, logit in logits.items()}
+
+    scores = relevance(texts)
+    if texts is not plain and context_weight < 1:
+        local = relevance(plain)
+        scores = {key: context_weight * score + (1 - context_weight) * local[key]
+                  for key, score in scores.items()}
     best = {}
     for hit in candidates:
         file, line = hit["file"], hit["line"]

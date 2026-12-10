@@ -1,5 +1,6 @@
 """Test scoring units and the boundary between history and answer labels."""
 
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 import memory as benchmark
 from brain_cli import memory, search
+from memory_reference import LOCAL_CONTROLS, summarize_local
 
 
 def test_longmemeval_projects_transcripts_and_masks_answer_metadata():
@@ -46,6 +48,20 @@ def test_hit_fractional_and_strict_recall_use_distinct_evidence_ids():
     assert 0 < result["ndcg@5"] < 1
 
 
+def test_archived_controls_match_held_out_gold_and_deduplicate_ranks(tmp_path):
+    query = dict(id="q", gold=["s", "t"], ranked=["s"] * 5 + ["t"], latency_ms=1)
+    for control in LOCAL_CONTROLS:
+        base = tmp_path / f"longmemeval-s--{control}"
+        base.with_suffix(".queries.json").write_text(json.dumps([query]))
+        base.with_suffix(".json").write_text(json.dumps(dict(index_bytes=10, index_seconds=1, corpora=2)))
+    heldout = [dict(question_id="q", answer_session_ids=["s", "t"])]
+    scores = summarize_local(tmp_path, heldout)
+    assert set(scores) == set(LOCAL_CONTROLS)
+    assert scores["bm25"]["all@5"] == 1
+    with pytest.raises(ValueError, match="gold session IDs"):
+        summarize_local(tmp_path, [dict(question_id="q", answer_session_ids=["different"])])
+
+
 def test_reranking_uses_only_candidate_text_and_preserves_its_citation():
     hits = [dict(file="note.md", line=1, date="2024-04-01", heading="", text="Cats", score=5),
             dict(file="note.md", line=2, date="2024-04-01", heading="", text="Dogs", score=4),
@@ -60,6 +76,37 @@ def test_reranking_uses_only_candidate_text_and_preserves_its_citation():
     ranked = memory.rerank(groups, "What about pets in 2024?", DogsFirst(), weight=0.8)
     assert [(hit["file"], hit["line"]) for hit in ranked] == [("note.md", 2), ("other.md", 1)]
     assert memory.rewrite("What did I have for dinner?") == "dinner"
+
+
+def test_passage_window_preserves_order_and_passage_cite():
+    lines = ["Earlier turn", "", "Matching turn", "", "Later turn", "", "More conversation"]
+    windows = benchmark.passage_windows(lines)
+    hit = dict(file="note.md", line=3, date=None, heading="", text=lines[2], score=1)
+
+    class Reranker:
+        def rerank(self, query, texts, **options):
+            assert texts == ["\nEarlier turn\nMatching turn\nLater turn"]
+            return [1]
+
+    ranked = memory.rerank([[hit]], "Question", Reranker(), windows={"note.md": windows})
+    assert ranked == [hit]
+
+
+def test_reranker_can_keep_evidence_local_when_context_favors_its_neighbor():
+    hits = [dict(file="a.md", line=1, heading="", text="Earlier turn", score=0.5),
+            dict(file="b.md", line=1, heading="", text="Matching turn", score=0.5)]
+    contexts = {"a.md": "Context favors the first turn", "b.md": "Other context"}
+
+    class Reranker:
+        def rerank(self, query, texts, **options):
+            return (10 if "favors" in text or text == "\nMatching turn" else -10 for text in texts)
+
+    groups = [[hit] for hit in hits]
+    assert memory.rerank(groups, "Question", Reranker(), contexts=contexts)[0] == dict(hits[0], score=0.75)
+    ranked = memory.rerank(groups, "Question", Reranker(), contexts=contexts,
+                           context_weight=0.25, temperature=2)
+    assert ranked[0]["file"] == "b.md"
+    assert 0.25 < ranked[-1]["score"] < ranked[0]["score"] < 0.75
 
 
 def test_memory_command_api_returns_existing_citations(tmp_path, monkeypatch):

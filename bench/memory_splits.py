@@ -1,12 +1,13 @@
 """Pin corpus bytes, separate development from test, and reserve test runs."""
 
+import ast
 import hashlib
 import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from quora_splits import fingerprint, guard, ledger
+from quora_splits import fingerprint, guard, ledger, normalized_text
 
 DATASETS = {
     "longmemeval-s": (
@@ -92,15 +93,15 @@ def partition(name, data):
     return splits
 
 
-def split_ledger(name, rows):
+def split_questions(name, rows):
     if name == "longmemeval-s":
-        questions = [{"id": row["question_id"], "text": row["question"]} for row in rows]
-    else:
-        questions = [
-            {"id": f"{row['sample_id']}:{index}", "text": item["question"]}
-            for row in rows for index, item in enumerate(row["qa"])
-        ]
-    return ledger(questions)
+        return [{"id": row["question_id"], "text": row["question"]} for row in rows]
+    return [{"id": f"{row['sample_id']}:{index}", "text": item["question"]}
+            for row in rows for index, item in enumerate(row["qa"])]
+
+
+def split_ledger(name, rows):
+    return ledger(split_questions(name, rows))
 
 
 def session_keys(name, rows):
@@ -142,6 +143,29 @@ def check_isolation(name, test, *, calibration=(), prompt_examples=(), tuning=()
             raise ValueError(f"held-out session appears in {label}")
 
 
+def check_source_literals(name, test, paths):
+    """Catch held-out text embedded directly in the ranker or tuning source."""
+    literals = []
+    for path in paths:
+        strings = [node for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+                   if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+        literals.extend(node.value for node in sorted(strings, key=lambda node: (node.lineno, node.col_offset)))
+    ids = set(literals)
+    source = " " + normalized_text(" ".join(literals)) + " "
+
+    def present(text):
+        normalized = normalized_text(text)
+        return bool(normalized) and f" {normalized} " in source
+
+    if any(row["id"] in ids or present(row["text"]) for row in split_questions(name, test)):
+        raise ValueError("held-out question appears in prompt or tuning source")
+    for row in test:
+        for key, turns in sessions(name, row):
+            text = " ".join(turn.get("content", turn.get("text", "")) for turn in turns)
+            if key in ids or present(text):
+                raise ValueError("held-out session appears in prompt or tuning source")
+
+
 def manifest(name, splits):
     ledgers = {key: split_ledger(name, rows) for key, rows in splits.items()}
     guard(ledgers["dev"], ledgers["test"])
@@ -152,11 +176,13 @@ def manifest(name, splits):
             for split, entries in ledgers.items()}
 
 
-def checked_split(name, directory, split):
+def checked_split(name, directory, split, *, tuning_sources=()):
     splits = partition(name, read_data(name, directory))
     locked = json.loads(LOCK.read_text())[name]
     if manifest(name, splits) != {key: locked[key] for key in splits}:
         raise ValueError(f"{name} split membership or ordering differs from the committed ledger")
+    if tuning_sources:
+        check_source_literals(name, splits["test"], tuning_sources)
     if split == "test":
         return splits[split]
     calibration = isolated_calibration(name, splits["dev"], splits["test"])
@@ -186,7 +212,9 @@ def log_tests(path, specifications, status):
         timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
         new = []
         for specification, details in specifications:
-            events = [event["status"] for event in history + new if event["run"] == specification]
+            identity = {key: value for key, value in specification.items() if key != "implementation"}
+            events = [event["status"] for event in history + new
+                      if all(event["run"].get(key) == value for key, value in identity.items())]
             if status == "started" and events:
                 raise ValueError("test config already attempted in this ledger")
             if status != "started" and events != ["started"]:
