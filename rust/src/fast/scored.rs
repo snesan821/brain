@@ -215,8 +215,14 @@ struct RankWord {
     before: u32,
 }
 
+struct DenseTerm {
+    words: Box<[RankWord]>,
+    // Pruned readers retain the IDs already decoded to build the rank directory.
+    docs: Box<[u32]>,
+}
+
 pub(super) struct Segment {
-    ranks: HashMap<usize, Box<[RankWord]>>,
+    ranks: HashMap<usize, DenseTerm>,
     observed: Option<Maxima>,
     bytes: OwnedBytes,
     keys: usize,
@@ -234,6 +240,7 @@ struct Maxima {
 #[derive(Clone, Copy)]
 struct List<'a> {
     rank: &'a [RankWord],
+    cached_docs: &'a [u32],
     docs: &'a [u8],
     offsets: &'a [[u8; 4]],
     scores: &'a [[u8; 4]],
@@ -246,6 +253,7 @@ struct List<'a> {
 impl List<'_> {
     const EMPTY: Self = Self {
         rank: &[],
+        cached_docs: &[],
         docs: &[],
         offsets: &[],
         scores: &[],
@@ -297,12 +305,21 @@ impl<'a> Cursor<'a> {
         };
         cursor.set_block(0);
         cursor.load(0);
-        cursor.doc = cursor.decoded[0];
+        cursor.doc = cursor.block_docs()[0];
         cursor
     }
 
+    #[inline]
+    fn block_docs(&self) -> &[u32] {
+        if self.list.cached_docs.is_empty() {
+            &self.decoded
+        } else {
+            &self.list.cached_docs[self.pos / BLOCK_LEN * BLOCK_LEN..]
+        }
+    }
+
     fn load(&mut self, index: usize) {
-        if self.decoded_block == index {
+        if !self.list.cached_docs.is_empty() || self.decoded_block == index {
             return;
         }
         self.decoded_block = index;
@@ -384,6 +401,25 @@ impl<'a> Cursor<'a> {
 
     #[inline]
     fn seek(&mut self, target: u32) {
+        if !self.list.cached_docs.is_empty() {
+            // A previous shallow seek can leave the bound ahead of the posting.
+            let pos = self
+                .list
+                .ordinal(target)
+                .max(self.bound * BLOCK_LEN)
+                .max(self.pos);
+            if self.last < target {
+                self.set_block(pos / BLOCK_LEN);
+            }
+            self.pos = pos;
+            self.doc = self
+                .list
+                .cached_docs
+                .get(pos)
+                .copied()
+                .unwrap_or(TERMINATED);
+            return;
+        }
         self.shallow_seek(target);
         self.load(self.bound);
         let start = self.bound * BLOCK_LEN;
@@ -417,7 +453,7 @@ impl<'a> Cursor<'a> {
             self.set_block(block);
             self.load(block);
         }
-        self.doc = self.decoded[offset];
+        self.doc = self.block_docs()[offset];
     }
 
     fn score(&self) -> f32 {
@@ -529,14 +565,18 @@ impl Segment {
             docs,
             scores,
         };
-        segment.ranks = segment.build_ranks(reader.max_doc())?;
+        segment.ranks = segment.build_ranks(reader.max_doc(), prune)?;
         if prune {
             segment.observed = Some(segment.measure_maxima()?);
         }
         Ok(Some(segment))
     }
 
-    fn build_ranks(&self, max_doc: u32) -> Result<HashMap<usize, Box<[RankWord]>>> {
+    fn build_ranks(
+        &self,
+        max_doc: u32,
+        cache_docs: bool,
+    ) -> Result<HashMap<usize, DenseTerm>> {
         let raw = self.bytes.as_slice();
         let keys = &raw[self.keys..self.bounds];
         let words = (max_doc as usize).div_ceil(64);
@@ -559,11 +599,15 @@ impl Segment {
             );
             let mut cursor = Cursor::new(list);
             let mut directory = vec![RankWord::default(); words];
+            let mut docs = Vec::with_capacity(if cache_docs { count as usize } else { 0 });
             while cursor.doc != TERMINATED {
                 let slot = directory
                     .get_mut(cursor.doc as usize / 64)
                     .context("scored document outside segment")?;
                 slot.present |= 1u64 << (cursor.doc % 64);
+                if cache_docs {
+                    docs.push(cursor.doc);
+                }
                 cursor.advance();
             }
             let mut total = 0;
@@ -572,7 +616,13 @@ impl Segment {
                 total += slot.present.count_ones();
             }
             ensure!(total == count, "invalid scored document ordinals");
-            ranks.insert(first as usize, directory.into_boxed_slice());
+            ranks.insert(
+                first as usize,
+                DenseTerm {
+                    words: directory.into_boxed_slice(),
+                    docs: docs.into_boxed_slice(),
+                },
+            );
         }
         Ok(ranks)
     }
@@ -646,8 +696,10 @@ impl Segment {
                     (docs, &offsets[first..=first + blocks])
                 };
                 let max = f32::from_bits(word(entry, 28));
+                let dense = self.ranks.get(&range.start);
                 return Ok(List {
-                    rank: self.ranks.get(&range.start).map_or(&[], |words| &words[..]),
+                    rank: dense.map_or(&[], |d| &d.words),
+                    cached_docs: dense.map_or(&[], |d| &d.docs),
                     docs,
                     offsets,
                     scores,
@@ -773,7 +825,7 @@ fn visit_single<const SIMD: bool>(mut cursor: Cursor<'_>, collector: &mut Collec
         let maximum = cursor.upper().min(cursor.observed_upper());
         if maximum > collector.threshold {
             cursor.load(block);
-            collect_block::<SIMD>(&cursor.decoded, scores, TERMINATED, maximum, collector);
+            collect_block::<SIMD>(cursor.block_docs(), scores, TERMINATED, maximum, collector);
         }
     }
 }
@@ -843,7 +895,7 @@ fn exclusive<const SIMD: bool>(
             continue;
         }
         let consumed = collect_block::<SIMD>(
-            &cursor.decoded[cursor.pos % BLOCK_LEN..],
+            &cursor.block_docs()[cursor.pos % BLOCK_LEN..],
             &cursor.list.scores[cursor.pos..end],
             fence,
             maximum.min(cursor.list.max),
@@ -862,13 +914,28 @@ fn exclusive<const SIMD: bool>(
 #[derive(Clone, Copy)]
 struct Head {
     cursor: usize,
+    last: u32,
+    upper: f32,
     doc: u32,
     max: f32,
+}
+
+impl Head {
+    // Keep the shallow bounds with the sorted heads. A pivot usually fits in
+    // the current block, so its prefix scan need not touch the decode buffers.
+    #[inline]
+    fn refresh(&mut self, cursor: &Cursor<'_>) {
+        self.doc = cursor.doc;
+        self.last = cursor.last();
+        self.upper = cursor.upper();
+    }
 }
 
 fn visit_wand<const SIMD: bool>(cursors: &mut [Cursor<'_>], collector: &mut Collector<'_>) {
     let mut order = [Head {
         cursor: 0,
+        last: TERMINATED,
+        upper: 0.0,
         doc: TERMINATED,
         max: 0.0,
     }; MAX_QUERY_TOKENS];
@@ -876,6 +943,8 @@ fn visit_wand<const SIMD: bool>(cursors: &mut [Cursor<'_>], collector: &mut Coll
     for (i, (head, cursor)) in order.iter_mut().zip(cursors.iter()).enumerate() {
         *head = Head {
             cursor: i,
+            last: cursor.last(),
+            upper: cursor.upper(),
             doc: cursor.doc,
             max: cursor.list.max,
         };
@@ -905,7 +974,7 @@ fn visit_wand<const SIMD: bool>(cursors: &mut [Cursor<'_>], collector: &mut Coll
         if count == 1 {
             let cursor = &mut cursors[order[0].cursor];
             let ended = exclusive::<SIMD>(cursor, fence, collector);
-            order[0].doc = cursor.doc;
+            order[0].refresh(cursor);
             if ended {
                 len = remove_stopped(&mut order[..len]);
                 sort_docs(&mut order[..len]);
@@ -916,16 +985,19 @@ fn visit_wand<const SIMD: bool>(cursors: &mut [Cursor<'_>], collector: &mut Coll
         }
 
         let mut cap = 0.0;
-        for head in &order[..count] {
-            let cursor = &mut cursors[head.cursor];
-            cursor.shallow_seek(target);
-            cap += cursor.upper();
+        for head in &mut order[..count] {
+            if head.last < target {
+                let cursor = &mut cursors[head.cursor];
+                cursor.shallow_seek(target);
+                head.refresh(cursor);
+            }
+            cap += head.upper;
         }
         if cap <= collector.threshold {
             let mut next = fence;
             let mut strongest = count - 1;
             for (j, head) in order[..count].iter().enumerate().rev() {
-                let end = cursors[head.cursor].last();
+                let end = head.last;
                 if end != TERMINATED {
                     next = next.min(end + 1);
                 }
@@ -936,7 +1008,7 @@ fn visit_wand<const SIMD: bool>(cursors: &mut [Cursor<'_>], collector: &mut Coll
             let head = &mut order[strongest];
             let cursor = &mut cursors[head.cursor];
             cursor.seek(next);
-            head.doc = cursor.doc;
+            head.refresh(cursor);
             reposition(&mut order[..len], strongest);
             continue;
         }
@@ -945,7 +1017,7 @@ fn visit_wand<const SIMD: bool>(cursors: &mut [Cursor<'_>], collector: &mut Coll
             let head = &mut order[j];
             let cursor = &mut cursors[head.cursor];
             cursor.seek(target);
-            head.doc = cursor.doc;
+            head.refresh(cursor);
             head.doc != target
         });
         if let Some(j) = missed {
@@ -963,7 +1035,7 @@ fn visit_wand<const SIMD: bool>(cursors: &mut [Cursor<'_>], collector: &mut Coll
             let cursor = &mut cursors[head.cursor];
             score += cursor.score();
             cursor.advance();
-            head.doc = cursor.doc;
+            head.refresh(cursor);
             ended |= head.doc == TERMINATED;
         }
         if score > collector.threshold {
@@ -1210,7 +1282,21 @@ mod tests {
                 rank: &directory,
                 ..list
             },
+            List {
+                rank: &directory,
+                cached_docs: &docs,
+                ..list
+            },
         ] {
+            // A WAND probe may leave the shallow bound ahead of the current doc.
+            let mut cursor = Cursor::new(list);
+            cursor.shallow_seek(docs[2 * BLOCK_LEN]);
+            assert_eq!(cursor.doc, docs[0]);
+            cursor.seek(docs[1]);
+            assert_eq!((cursor.pos, cursor.doc), (2 * BLOCK_LEN, docs[2 * BLOCK_LEN]));
+            cursor.advance();
+            assert_eq!(cursor.doc, docs[2 * BLOCK_LEN + 1]);
+
             for first in [0, 1, 40, 127, 128, 129, 200, 383, 384, 390] {
                 let mut cursor = Cursor::new(list);
                 cursor.seek(docs[first]);
