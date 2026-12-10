@@ -150,12 +150,13 @@ native retrieval path and a separate cross-encoder arm.
 | Python SQLite BM25 | 95.37% | 83.11% | 90.19% | 89.92% |
 | Rust Potion hybrid | 97.28% | 88.83% | 93.80% | 95.10% |
 | Rust Potion hybrid + MiniLM | 98.09% | 92.64% | 95.86% | 96.73% |
+| Rust Potion hybrid + wider MiniLM reranking | 98.91% | 94.28% | 97.04% | 98.09% |
 | gbrain A2, matched public receipt | 100.00% | 95.91% | 98.38% | — |
 
-The local Rust hybrid with MiniLM gained 9.54 percentage points of all@5
-over Python BM25. It closed the multi-session gap from 67.78% to 87.78% and
-the temporal gap from 77.08% to 86.46%. Its all@5 was 3.27 points below the
-matched gbrain receipt.
+The wider configuration retrieved all gold sessions in the top five for 346 of
+367 questions, up from 340. The matched gbrain receipt has 352 successes.
+Brain closed half the gap, with a gain of 1.63 percentage points on the
+unrounded rates. At rank 10 the wider configuration had 360 successes.
 
 The Python BGE hybrid and BGE + MiniLM runs reached the four-hour CPU
 cutoff at 22:42 MST. Both attempts are logged as interrupted and have no
