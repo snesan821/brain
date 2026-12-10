@@ -21,6 +21,7 @@ DATASETS = {
     ),
 }
 LOCK = Path(__file__).with_name("memory-splits.json")
+SEED = "brain-memory-v1"
 
 
 def digest(value):
@@ -35,6 +36,21 @@ def read_data(name, directory):
             raise ValueError(f"{name} input checksum differs from the pinned release")
         handle.seek(0)
         return json.load(handle)
+
+
+def session_fingerprint(turns):
+    return digest([(turn.get("role", turn.get("speaker")), " ".join(
+        turn.get("content", turn.get("text", "")).split()
+    )) for turn in turns])
+
+
+def sessions(name, row):
+    if name == "longmemeval-s":
+        yield from zip(row["haystack_session_ids"], row["haystack_sessions"], strict=True)
+    else:
+        for key, turns in row["conversation"].items():
+            if key.startswith("session_") and key.removeprefix("session_").isdigit():
+                yield f"{row['sample_id']}:{key}", turns
 
 
 def split_groups(rows):
@@ -67,11 +83,11 @@ def partition(name, data):
         members = split_groups(data)
         for row in data:
             group = members[row["question_id"]]
-            split = "dev" if int(digest(["brain-memory-v1", group]), 16) % 5 == 0 else "test"
+            split = "dev" if int(digest([SEED, group]), 16) % 5 == 0 else "test"
             splits[split].append(row)
     else:
         conversations = sorted(data, key=lambda row: hashlib.sha256(
-            ("brain-memory-v1:" + row["sample_id"]).encode()).digest())
+            (SEED + ":" + row["sample_id"]).encode()).digest())
         splits = {"dev": conversations[:2], "test": conversations[2:]}
     return splits
 
@@ -87,6 +103,45 @@ def split_ledger(name, rows):
     return ledger(questions)
 
 
+def session_keys(name, rows):
+    ids, texts = set(), set()
+    for row in rows:
+        for key, turns in sessions(name, row):
+            ids.add(key)
+            texts.add(session_fingerprint(turns))
+    return ids, texts
+
+
+def isolated_calibration(name, rows, test):
+    if name == "locomo":
+        return rows
+    test_ids, test_texts = session_keys(name, test)
+    calibration = []
+    for row in rows:
+        keep = [key not in test_ids and session_fingerprint(turns) not in test_texts
+                for key, turns in sessions(name, row)]
+        columns = ("haystack_session_ids", "haystack_sessions", "haystack_dates")
+        filtered = {key: [value for value, allowed in zip(row[key], keep, strict=True) if allowed]
+                    for key in columns}
+        if set(row["answer_session_ids"]).issubset(filtered["haystack_session_ids"]):
+            calibration.append({**row, **filtered})
+    return calibration
+
+
+def check_isolation(name, test, *, calibration=(), prompt_examples=(), tuning=()):
+    test_questions = split_ledger(name, test)
+    test_ids, test_texts = session_keys(name, test)
+    for label, rows in (("calibration", calibration), ("prompt examples", prompt_examples),
+                        ("tuning", tuning)):
+        try:
+            guard(split_ledger(name, rows), test_questions)
+        except ValueError as error:
+            raise ValueError(f"{label}: {error}") from error
+        ids, texts = session_keys(name, rows)
+        if ids & test_ids or texts & test_texts:
+            raise ValueError(f"held-out session appears in {label}")
+
+
 def manifest(name, splits):
     ledgers = {key: split_ledger(name, rows) for key, rows in splits.items()}
     guard(ledgers["dev"], ledgers["test"])
@@ -99,9 +154,24 @@ def manifest(name, splits):
 
 def checked_split(name, directory, split):
     splits = partition(name, read_data(name, directory))
-    if manifest(name, splits) != json.loads(LOCK.read_text())[name]:
+    locked = json.loads(LOCK.read_text())[name]
+    if manifest(name, splits) != {key: locked[key] for key in splits}:
         raise ValueError(f"{name} split membership or ordering differs from the committed ledger")
-    return splits[split]
+    if split == "test":
+        return splits[split]
+    calibration = isolated_calibration(name, splits["dev"], splits["test"])
+    check_isolation(name, splits["test"], calibration=calibration)
+    if calibration_manifest(name, calibration) != locked["calibration"]:
+        raise ValueError(f"{name} calibration differs from the committed ledger")
+    return calibration
+
+
+def calibration_manifest(name, rows):
+    session_rows = [[(key, session_fingerprint(turns)) for key, turns in sessions(name, row)]
+                    for row in rows]
+    questions = split_ledger(name, rows)
+    return {"queries": len(questions), "sessions": sum(map(len, session_rows)),
+            "sha256": digest([questions, session_rows])}
 
 
 def log_tests(path, specifications, status):

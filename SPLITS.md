@@ -34,23 +34,36 @@ Use the pinned LongMemEval-S cleaned release and original LoCoMo-10 release.
 The URLs and input SHA-256 digests are in
 [`bench/memory_splits.py`](bench/memory_splits.py). Keep the dataset files,
 questions, retrieved transcripts, and model weights outside git. The
-[split ledger](bench/memory-splits.json) commits the number and ordered SHA-256
-digest of (question ID, normalized question fingerprint) pairs for each split.
+[split ledger](bench/memory-splits.json) pins the original ordered question
+fingerprints and the isolated calibration questions and their histories.
 
-| Dataset | Development | Test | Split rule |
+| Dataset | Calibration, scored | Test, scored | Split rule |
 | --- | --- | --- | --- |
-| LongMemEval-S cleaned | One hash bucket of connected question groups | Remaining four buckets | Join questions sharing normalized text, a gold source ID, or an exact gold transcript. SHA-256 of the version label and the group's smallest question ID determines the bucket. |
-| LoCoMo-10 | Conversations 30 and 41 | Remaining eight conversations | Sort whole conversations by SHA-256 of `brain-memory-v1:` followed by their release ID. Use the first two for development. |
+| LongMemEval-S cleaned | 53 of 56 questions | 367 of 389 questions | Preserve the original split by grouping questions sharing normalized text, a gold session ID, or an exact gold transcript. Use SHA-256 of the JSON pair `["brain-memory-v1", smallest_question_id]` modulo 5. Bucket 0 supplies calibration candidates. |
+| LoCoMo-10 | 233 questions from conversations 30 and 41 | 1,303 questions from the remaining eight conversations | Sort whole conversations by SHA-256 of `brain-memory-v1:` followed by their release ID. Use the first two conversations for calibration. |
 
-The loader checks the input bytes and both query lists before returning only
-the requested split. It rejects duplicate IDs and overlap by ID or normalized
-text. Normalization uses NFKC, case folding, and runs of letters or numbers.
-LongMemEval histories can reuse distractor sessions between questions. Every
-question gets its own index scope. LoCoMo indexes one whole conversation at a
-time. Neither titles nor file IDs encode relevance, and scoring joins ground
-truth only after retrieval. Never index answer strings, evidence selectors,
-answer markers, question type, or synthetic metadata derived from those fields.
-Use only development scores and errors to choose retrieval settings.
+Reserve every test question and every session in its original history,
+including distractors and abstention histories. Remove matching LongMemEval
+sessions from calibration by release ID or by the hash of their ordered
+speaker and whitespace-normalized turn text. Drop the entire calibration
+question if its full gold set no longer survives. This reduces the original
+111 calibration candidates to 56 and leaves all 389 test histories intact.
+LoCoMo session IDs are scoped to their conversation, and the transcript hash
+also catches duplicate material under another ID.
+
+The loader verifies the input bytes and ordered memberships. It rejects
+duplicate question IDs and calibration overlap by ID or normalized question
+text (NFKC, case folding, letter and number runs), session ID, or transcript.
+The same guard covers prompt examples and any additional tuning rows. The
+runner accepts no such additional inputs. Its prompt prefix is a constant
+instruction with no examples. Only use the returned `--split dev` rows for
+retrieval calibration. Set `MEMORY_BENCHMARK_DATA` to the pinned input
+directory to run the real-data split assertions with pytest.
+
+Every LongMemEval question gets its own index. LoCoMo indexes one whole
+conversation at a time. Titles and file IDs are anonymous. Answer strings,
+evidence selectors, answer markers and question types stay outside retrieval
+inputs. Scoring joins ground truth after retrieval.
 
 Freeze code and configurations before running held-out queries. A persistent
 JSONL ledger records one started event before the first held-out query in each

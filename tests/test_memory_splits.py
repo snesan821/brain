@@ -1,13 +1,15 @@
 """Keep benchmark evidence isolated and test attempts auditable."""
 
 import json
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
-from memory_splits import log_tests, manifest, partition, split_groups
+from memory_splits import (check_isolation, checked_split, isolated_calibration, log_tests,
+                           manifest, partition, split_groups)
 
 
 def case(key, question, source, content):
@@ -15,6 +17,7 @@ def case(key, question, source, content):
         "question_id": key, "question": question, "answer_session_ids": [source],
         "haystack_session_ids": [source],
         "haystack_sessions": [[{"role": "user", "content": content}]],
+        "haystack_dates": ["2024/01/01"],
     }
 
 
@@ -40,6 +43,49 @@ def test_conversation_partition_refuses_query_text_overlap():
     )
     with pytest.raises(ValueError, match="normalized query text"):
         manifest("locomo", splits)
+
+
+@pytest.mark.parametrize("use", ["calibration", "prompt_examples", "tuning"])
+@pytest.mark.parametrize(("sample", "match"), [
+    (case("test", "Different wording?", "other", "Different transcript."), "query ID"),
+    (case("other", "THE held-out question", "other", "Different transcript."), "query text"),
+    (case("other", "Different wording?", "session", "Different transcript."), "held-out session"),
+    (case("other", "Different wording?", "other", "Held-out  transcript."), "held-out session"),
+])
+def test_leak_guard_checks_questions_and_all_sessions(use, sample, match):
+    heldout = case("test", "The held-out question?", "gold", "Gold text.")
+    heldout["haystack_session_ids"].append("session")
+    heldout["haystack_sessions"].append([{"role": "user", "content": "Held-out transcript."}])
+    with pytest.raises(ValueError, match=match):
+        check_isolation("longmemeval-s", [heldout], **{use: [sample]})
+
+
+def test_calibration_loses_shared_distractors_and_questions_with_shared_gold():
+    heldout = case("test", "Test question?", "heldout", "Held-out evidence.")
+    calibration = case("dev", "Development question?", "dev", "Safe evidence.")
+    calibration["haystack_session_ids"].append("alias")
+    calibration["haystack_sessions"].append(heldout["haystack_sessions"][0])
+    calibration["haystack_dates"].append("2024/01/02")
+    lost_gold = case("drop", "Another question?", "alias", "Held-out evidence.")
+    isolated = isolated_calibration("longmemeval-s", [calibration, lost_gold], [heldout])
+    assert isolated == [case("dev", "Development question?", "dev", "Safe evidence.")]
+    assert len(calibration["haystack_sessions"]) == 2
+    check_isolation("longmemeval-s", [heldout], calibration=isolated)
+
+
+@pytest.mark.parametrize(("name", "calibration_size", "test_size"), [
+    ("longmemeval-s", 56, 389),
+    ("locomo", 2, 8),
+])
+def test_pinned_inputs_have_disjoint_calibration(name, calibration_size, test_size):
+    if "MEMORY_BENCHMARK_DATA" not in os.environ:
+        pytest.skip("set MEMORY_BENCHMARK_DATA to check the pinned datasets")
+    directory = Path(os.environ["MEMORY_BENCHMARK_DATA"])
+    calibration = checked_split(name, directory, "dev")
+    test = checked_split(name, directory, "test")
+    assert (len(calibration), len(test)) == (calibration_size, test_size)
+    if name == "longmemeval-s":
+        assert sum(not row["question_id"].endswith("_abs") for row in test) == 367
 
 
 def test_an_interrupted_test_still_consumes_an_attempt(tmp_path):
