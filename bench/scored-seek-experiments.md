@@ -26,3 +26,28 @@ p95 and throughput. Beating PISA requires a lower uncached p50, 1,000 identical
 ordered top tens, NDCG@10 within 0.005 of the reference, and a same-session PISA
 control within 0.2106–0.2574 ms. Compare uncached retrieval at top ten after
 removing self matches. PISA uses the pinned field adapter and parameters.
+
+## Packed document blocks
+
+Registered December 9, 2026 before calibration. Use the same calibration
+split, exact BM25 scores, reference ranking and PISA drift band as above.
+Keep the first exact variant with the lowest median serial p50 on calibration.
+Use lane 5,6,13,14 for every timing and treat shared-host results as provisional.
+
+1. Encode each full 128-document block with BitPacker4x sorted deltas from
+   the previous block end (zero for the first block). Store partial blocks
+   as little-endian document IDs. Keep a decoded block per cursor, separate
+   from shallow WAND bounds, and decode only when seeking into that block.
+2. With the same packed layout, use SIMD lower-bound search in a decoded
+   block after a miss among its first four positions. Check groups of eight
+   unsigned IDs with AVX2 on supported x86 hosts and use scalar binary
+   search elsewhere.
+3. Use the same layout as variant 1 and replace the multi-term pivot scan
+   for exactly two present terms with a merge of their exclusive ranges
+   and intersections. Preserve document order, block maxima and collector
+   updates, and switch to seeking intersections once both individual upper
+   bounds fall below the threshold.
+
+Freeze the selected source before the test split. Compare three engine
+pairs in PISA/Brain, Brain/PISA, PISA/Brain order. Each engine warms once
+and runs three serial passes and three passes each with 8 and 16 clients.
