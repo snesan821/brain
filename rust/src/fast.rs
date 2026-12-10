@@ -193,9 +193,10 @@ pub fn has_mapped_rerank(directory: &Path) -> bool {
 pub fn has_scored_bm25(directory: &Path) -> bool {
     Index::open_in_dir(directory).is_ok_and(|index| {
         index.searchable_segment_ids().is_ok_and(|segments| {
-            segments
-                .into_iter()
-                .all(|segment| directory.join(scored::name(segment)).is_file())
+            segments.into_iter().all(|segment| {
+                directory.join(scored::name(segment)).is_file()
+                    || directory.join(scored::legacy_name(segment)).is_file()
+            })
         })
     })
 }

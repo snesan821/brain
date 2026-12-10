@@ -11,6 +11,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
+use bitpacking::{BitPacker, BitPacker4x};
 use tantivy::{
     DocAddress, Searcher, SegmentReader, TERMINATED,
     directory::{Directory, MmapDirectory, OwnedBytes},
@@ -21,17 +22,22 @@ use tantivy::{
 
 use super::MAX_QUERY_TOKENS;
 
-const MAGIC: &[u8; 8] = b"BRNWAND\x01";
+const MAGIC: &[u8; 8] = b"BRNWAND\x02";
+const LEGACY_MAGIC: &[u8; 8] = b"BRNWAND\x01";
 const HEADER: usize = 32;
 const TERM: usize = 32;
 const BOUND: usize = 8;
-const BLOCK_LEN: usize = 128;
+const BLOCK_LEN: usize = BitPacker4x::BLOCK_LEN;
 const BUFFER_DOCS: usize = 4096;
 
 pub(super) type Hit = (f32, DocAddress);
 type Passage = (f32, u32);
 
 pub(super) fn name(segment: SegmentId) -> PathBuf {
+    PathBuf::from(format!("{}.scored-v2", segment.uuid_string()))
+}
+
+pub(super) fn legacy_name(segment: SegmentId) -> PathBuf {
     PathBuf::from(format!("{}.scored-v1", segment.uuid_string()))
 }
 
@@ -58,6 +64,22 @@ struct Entry {
     fields: [u32; 6],
 }
 
+fn write_block(out: &mut impl Write, initial: u32, docs: &[u32]) -> io::Result<usize> {
+    if docs.len() == BLOCK_LEN {
+        let codec = BitPacker4x::new();
+        let width = codec.num_bits_sorted(initial, docs);
+        let mut buf = [0; BLOCK_LEN * 4];
+        let size = codec.compress_sorted(initial, docs, &mut buf, width);
+        out.write_all(&buf[..size])?;
+        Ok(size)
+    } else {
+        for &doc in docs {
+            put(out, doc)?;
+        }
+        Ok(docs.len() * 4)
+    }
+}
+
 pub(super) fn build(directory: &Path, searcher: &Searcher, field: Field) -> Result<()> {
     let segments = searcher.segment_readers();
     let inverted = segments
@@ -79,6 +101,8 @@ pub(super) fn build(directory: &Path, searcher: &Searcher, field: Field) -> Resu
         let mut doc_ids = BufWriter::new(tempfile::tempfile_in(directory)?);
         let mut scores = BufWriter::new(tempfile::tempfile_in(directory)?);
         let mut bounds = BufWriter::new(tempfile::tempfile_in(directory)?);
+        let mut offsets = BufWriter::new(tempfile::tempfile_in(directory)?);
+        let mut doc_bytes = 0u32;
         let mut posting_count = 0u32;
         let mut bound_count = 0u32;
 
@@ -99,6 +123,7 @@ pub(super) fn build(directory: &Path, searcher: &Searcher, field: Field) -> Resu
                 index.read_block_postings_from_terminfo(info, IndexRecordOption::WithFreqs)?;
             let first_bound = bound_count;
             let first_posting = posting_count;
+            let mut initial = 0;
             loop {
                 let len = postings.block_len();
                 let max = postings.block_max_score(&norms, &weight);
@@ -112,9 +137,13 @@ pub(super) fn build(directory: &Path, searcher: &Searcher, field: Field) -> Resu
                 bound_count = bound_count
                     .checked_add(1)
                     .context("too many scored blocks")?;
-                for i in 0..len {
-                    let doc = postings.doc(i);
-                    put(&mut doc_ids, doc)?;
+                let docs = postings.docs();
+                put(&mut offsets, doc_bytes)?;
+                doc_bytes = doc_bytes
+                    .checked_add(write_block(&mut doc_ids, initial, docs)? as u32)
+                    .context("packed document section exceeds 4 GiB")?;
+                initial = last;
+                for (i, &doc) in docs.iter().enumerate() {
                     put(
                         &mut scores,
                         weight
@@ -144,6 +173,7 @@ pub(super) fn build(directory: &Path, searcher: &Searcher, field: Field) -> Resu
                 ],
             });
         }
+        put(&mut offsets, doc_bytes)?;
         entries.sort_unstable_by_key(|entry| entry.hash);
         let mut output = tempfile::NamedTempFile::new_in(directory)?;
         {
@@ -155,7 +185,7 @@ pub(super) fn build(directory: &Path, searcher: &Searcher, field: Field) -> Resu
                 u32::try_from(keys.len())?,
                 posting_count,
                 bound_count,
-                0,
+                doc_bytes,
             ] {
                 put(&mut out, field)?;
             }
@@ -166,7 +196,7 @@ pub(super) fn build(directory: &Path, searcher: &Searcher, field: Field) -> Resu
                 }
             }
             out.write_all(&keys)?;
-            for section in [bounds, doc_ids, scores] {
+            for section in [bounds, offsets, doc_ids, scores] {
                 let mut file = section.into_inner()?;
                 file.rewind()?;
                 io::copy(&mut file, &mut out)?;
@@ -182,13 +212,15 @@ pub(super) struct Segment {
     bytes: OwnedBytes,
     keys: usize,
     bounds: usize,
+    offsets: usize,
     docs: usize,
     scores: usize,
 }
 
 #[derive(Clone, Copy)]
 struct List<'a> {
-    docs: &'a [[u8; 4]],
+    docs: &'a [u8],
+    offsets: &'a [[u8; 4]],
     scores: &'a [[u8; 4]],
     bounds: &'a [[u8; BOUND]],
     max: f32,
@@ -197,6 +229,7 @@ struct List<'a> {
 impl List<'_> {
     const EMPTY: Self = Self {
         docs: &[],
+        offsets: &[],
         scores: &[],
         bounds: &[],
         max: 0.0,
@@ -211,6 +244,9 @@ struct Cursor<'a> {
     doc: u32,
     last: u32,
     block_max: f32,
+    // WAND may move the bound without materializing the target block.
+    decoded_block: usize,
+    decoded: [u32; BLOCK_LEN],
 }
 
 impl<'a> Cursor<'a> {
@@ -221,20 +257,49 @@ impl<'a> Cursor<'a> {
         doc: TERMINATED,
         last: TERMINATED,
         block_max: 0.0,
+        decoded_block: usize::MAX,
+        decoded: [0; BLOCK_LEN],
     };
 
     fn new(list: List<'a>) -> Self {
-        let doc = match list.docs.first() {
-            Some(first) => u32::from_le_bytes(*first),
-            None => TERMINATED,
-        };
         let mut cursor = Self {
             list,
-            doc,
             ..Self::EMPTY
         };
         cursor.set_block(0);
+        cursor.load(0);
+        cursor.doc = cursor.decoded[0];
         cursor
+    }
+
+    fn load(&mut self, index: usize) {
+        if self.decoded_block == index {
+            return;
+        }
+        self.decoded_block = index;
+        let start = index * BLOCK_LEN;
+        let len = (self.list.scores.len() - start).min(BLOCK_LEN);
+        let data = if self.list.offsets.is_empty() {
+            &self.list.docs[start * 4..(start + len) * 4]
+        } else {
+            let range = &self.list.offsets[index..=index + 1];
+            let bytes = &self.list.docs
+                [u32::from_le_bytes(range[0]) as usize..u32::from_le_bytes(range[1]) as usize];
+            if len == BLOCK_LEN {
+                let initial = if index == 0 {
+                    0
+                } else {
+                    word(&self.list.bounds[index - 1], 0)
+                };
+                let width = (bytes.len() / (BLOCK_LEN / 8)) as u8;
+                BitPacker4x::new().decompress_sorted(initial, bytes, &mut self.decoded, width);
+                return;
+            }
+            bytes
+        };
+        for (dst, src) in self.decoded.iter_mut().zip(data.as_chunks::<4>().0) {
+            *dst = u32::from_le_bytes(*src);
+        }
     }
 
     fn set_block(&mut self, index: usize) {
@@ -244,11 +309,11 @@ impl<'a> Cursor<'a> {
         self.block_max = f32::from_bits(word(block, 4));
     }
 
-    fn last(self) -> u32 {
+    fn last(&self) -> u32 {
         self.last
     }
 
-    fn upper(self) -> f32 {
+    fn upper(&self) -> f32 {
         if self.last() != TERMINATED || self.bound == self.pos / BLOCK_LEN {
             self.block_max
         } else {
@@ -279,69 +344,74 @@ impl<'a> Cursor<'a> {
     #[inline]
     fn seek(&mut self, target: u32) {
         self.shallow_seek(target);
-        let low = self.pos.max(self.bound * BLOCK_LEN);
-        let high = self.list.docs.len().min((self.bound + 1) * BLOCK_LEN);
-        let block = &self.list.docs[low..high];
-        self.pos = low + posting_position(block, target);
-        self.doc = self
-            .list
-            .docs
-            .get(self.pos)
-            .copied()
-            .map_or(TERMINATED, u32::from_le_bytes);
+        self.load(self.bound);
+        let start = self.bound * BLOCK_LEN;
+        let low = self.pos.saturating_sub(start);
+        let len = (self.list.scores.len() - start).min(BLOCK_LEN);
+        let offset = low + posting_position(&self.decoded[low..len], target);
+        self.pos = start + offset;
+        self.doc = if offset < len {
+            self.decoded[offset]
+        } else {
+            TERMINATED
+        };
     }
 
     #[inline]
     fn advance(&mut self) {
         self.pos += 1;
-        let block = self.pos / BLOCK_LEN;
-        if block != self.bound {
-            self.set_block(block);
+        if self.pos == self.list.scores.len() {
+            self.doc = TERMINATED;
+            return;
         }
-        self.doc = self
-            .list
-            .docs
-            .get(self.pos)
-            .copied()
-            .map_or(TERMINATED, u32::from_le_bytes);
+        let offset = self.pos % BLOCK_LEN;
+        let block = self.pos / BLOCK_LEN;
+        if block != self.bound || offset == 0 {
+            self.set_block(block);
+            self.load(block);
+        }
+        self.doc = self.decoded[offset];
     }
 
-    fn score(self) -> f32 {
+    fn score(&self) -> f32 {
         f32::from_le_bytes(self.list.scores[self.pos])
     }
 }
 
 #[inline]
-fn posting_position(block: &[[u8; 4]], target: u32) -> usize {
-    if block
-        .first()
-        .is_some_and(|doc| u32::from_le_bytes(*doc) >= target)
-    {
+fn posting_position(block: &[u32], target: u32) -> usize {
+    if block.first().is_some_and(|doc| *doc >= target) {
         return 0;
     }
     let passed = if let Some([_, second, third, fourth]) = block.first_chunk::<4>() {
-        if u32::from_le_bytes(*fourth) >= target {
-            return 1
-                + usize::from(u32::from_le_bytes(*second) < target)
-                + usize::from(u32::from_le_bytes(*third) < target);
+        if *fourth >= target {
+            return 1 + usize::from(*second < target) + usize::from(*third < target);
         }
         4
     } else {
-        return block.partition_point(|doc| u32::from_le_bytes(*doc) < target);
+        return block.partition_point(|doc| *doc < target);
     };
-    passed + block[passed..].partition_point(|doc| u32::from_le_bytes(*doc) < target)
+    passed + block[passed..].partition_point(|doc| *doc < target)
 }
 
 impl Segment {
     pub(super) fn open(directory: &MmapDirectory, reader: &SegmentReader) -> Result<Option<Self>> {
         let path = name(reader.segment_id());
-        if !directory.exists(&path)? {
-            return Ok(None);
-        }
+        let packed = directory.exists(&path)?;
+        let path = if packed {
+            path
+        } else {
+            let legacy = legacy_name(reader.segment_id());
+            if !directory.exists(&legacy)? {
+                return Ok(None);
+            }
+            legacy
+        };
+        let magic = if packed { MAGIC } else { LEGACY_MAGIC };
         let bytes = directory.open_read(&path)?.read_bytes()?;
         let raw = bytes.as_slice();
         ensure!(
-            raw.len() >= HEADER && &raw[..8] == MAGIC && word(raw, 8) == reader.max_doc(),
+            raw.len() >= HEADER && &raw[..8] == magic && word(raw, 8) == reader.max_doc(),
             "invalid scored postings header"
         );
         let offset = |start: usize, n: u32, unit: usize| {
@@ -352,16 +422,57 @@ impl Segment {
         };
         let keys = offset(HEADER, word(raw, 12), TERM)?;
         let bounds = offset(keys, word(raw, 16), 1)?;
-        let docs = offset(bounds, word(raw, 24), BOUND)?;
-        let scores = offset(docs, word(raw, 20), 4)?;
+        let blocks = word(raw, 24);
+        let offsets = offset(bounds, blocks, BOUND)?;
+        let (docs, scores) = if packed {
+            let docs = offset(offset(offsets, 1, 4)?, blocks, 4)?;
+            (docs, offset(docs, word(raw, 28), 1)?)
+        } else {
+            (offsets, offset(offsets, word(raw, 20), 4)?)
+        };
         ensure!(
             raw.len() == offset(scores, word(raw, 20), 4)?,
             "invalid scored postings length"
         );
+        if packed {
+            // Validate once at open so decoding needs no per-query format scan.
+            let positions = raw[offsets..docs].as_chunks::<4>().0;
+            ensure!(
+                word(raw, offsets) == 0 && word(raw, docs - 4) == word(raw, 28),
+                "invalid packed document offsets"
+            );
+            for entry in raw[HEADER..keys].as_chunks::<TERM>().0 {
+                let count = word(entry, 20)
+                    .checked_sub(word(entry, 16))
+                    .context("invalid scored posting count")? as usize;
+                let first = word(entry, 24) as usize;
+                let blocks = positions
+                    .get(first..)
+                    .and_then(|p| p.get(..count / BLOCK_LEN + 2))
+                    .context("invalid packed block directory")?;
+                for (i, pair) in blocks.windows(2).enumerate() {
+                    let size = u32::from_le_bytes(pair[1])
+                        .checked_sub(u32::from_le_bytes(pair[0]))
+                        .context("invalid packed block offsets")?
+                        as usize;
+                    let len = (count - i * BLOCK_LEN).min(BLOCK_LEN);
+                    ensure!(
+                        u32::from_le_bytes(pair[1]) <= word(raw, 28)
+                            && if len == BLOCK_LEN {
+                                size <= len * 4 && size % (BLOCK_LEN / 8) == 0
+                            } else {
+                                size == len * 4
+                            },
+                        "invalid packed block length"
+                    );
+                }
+            }
+        }
         Ok(Some(Self {
             bytes,
             keys,
             bounds,
+            offsets,
             docs,
             scores,
         }))
@@ -373,8 +484,9 @@ impl Segment {
         let entries = raw[HEADER..self.keys].as_chunks::<TERM>().0;
         let first = entries.partition_point(|entry| wide(entry, 0) < hash);
         let keys = &raw[self.keys..self.bounds];
-        let bounds = raw[self.bounds..self.docs].as_chunks::<BOUND>().0;
-        let docs = raw[self.docs..self.scores].as_chunks::<4>().0;
+        let bounds = raw[self.bounds..self.offsets].as_chunks::<BOUND>().0;
+        let offsets = raw[self.offsets..self.docs].as_chunks::<4>().0;
+        let docs = &raw[self.docs..self.scores];
         let scores = raw[self.scores..].as_chunks::<4>().0;
         for entry in &entries[first..] {
             if wide(entry, 0) != hash {
@@ -385,17 +497,24 @@ impl Segment {
                 .context("invalid scored posting term key")?;
             if key == term {
                 let range = word(entry, 16) as usize..word(entry, 20) as usize;
-                let docs = docs
+                let scores = scores
                     .get(range.clone())
                     .context("invalid scored posting list")?;
-                let scores = &scores[range];
+                let first = word(entry, 24) as usize;
+                let blocks = scores.len() / BLOCK_LEN + 1;
                 let bounds = bounds
-                    .get(word(entry, 24) as usize..)
-                    .and_then(|tail| tail.get(..docs.len() / BLOCK_LEN + 1))
+                    .get(first..)
+                    .and_then(|tail| tail.get(..blocks))
                     .context("invalid scored block bounds")?;
+                let (docs, offsets) = if offsets.is_empty() {
+                    (&docs[range.start * 4..range.end * 4], &[][..])
+                } else {
+                    (docs, &offsets[first..=first + blocks])
+                };
                 let max = f32::from_bits(word(entry, 28));
                 return Ok(List {
                     docs,
+                    offsets,
                     scores,
                     bounds,
                     max,
@@ -414,7 +533,7 @@ impl Segment {
         let mut len = 0;
         for term in terms {
             let list = self.list(term.as_bytes())?;
-            if !list.docs.is_empty() {
+            if !list.scores.is_empty() {
                 cursors[len] = Cursor::new(list);
                 len += 1;
             }
@@ -433,33 +552,24 @@ impl Segment {
 
 fn visit_single(mut cursor: Cursor<'_>, collector: &mut Collector<'_>) {
     while cursor.doc != TERMINATED {
-        let end = cursor.list.docs.len().min((cursor.bound + 1) * BLOCK_LEN);
+        let end = cursor.list.scores.len().min((cursor.bound + 1) * BLOCK_LEN);
         if cursor.upper() >= collector.threshold {
             for i in cursor.pos..end {
                 let score = f32::from_le_bytes(cursor.list.scores[i]);
                 if score > collector.threshold {
-                    collector.offer(score, u32::from_le_bytes(cursor.list.docs[i]));
+                    collector.offer(score, cursor.decoded[i % BLOCK_LEN]);
                 }
             }
         }
-        cursor.pos = end;
-        let block = end / BLOCK_LEN;
-        if block != cursor.bound {
-            cursor.set_block(block);
-        }
-        cursor.doc = cursor
-            .list
-            .docs
-            .get(end)
-            .copied()
-            .map_or(TERMINATED, u32::from_le_bytes);
+        cursor.pos = end - 1;
+        cursor.advance();
     }
 }
 
 fn visit_buffered(cursors: &mut [Cursor<'_>], collector: &mut Collector<'_>) {
     let mut len = cursors.len();
     while let Some(base) = cursors[..len].iter().map(|c| c.doc).min() {
-        let end = base + BUFFER_DOCS as u32;
+        let end = base.saturating_add(BUFFER_DOCS as u32);
         let mut scores = [0.0; BUFFER_DOCS];
         let mut seen = [0u64; BUFFER_DOCS / 64];
         let mut i = 0;
@@ -492,7 +602,7 @@ fn visit_buffered(cursors: &mut [Cursor<'_>], collector: &mut Collector<'_>) {
 
 fn exclusive(cursor: &mut Cursor<'_>, fence: u32, collector: &mut Collector<'_>) -> bool {
     while cursor.doc < fence && cursor.list.max > collector.threshold {
-        let end = cursor.list.docs.len().min((cursor.bound + 1) * BLOCK_LEN);
+        let end = cursor.list.scores.len().min((cursor.bound + 1) * BLOCK_LEN);
         let maximum = cursor.upper();
         if maximum <= collector.threshold {
             let last = cursor.last();
@@ -505,7 +615,7 @@ fn exclusive(cursor: &mut Cursor<'_>, fence: u32, collector: &mut Collector<'_>)
             continue;
         }
         for i in cursor.pos..end {
-            let doc = u32::from_le_bytes(cursor.list.docs[i]);
+            let doc = cursor.decoded[i % BLOCK_LEN];
             if doc >= fence {
                 cursor.pos = i;
                 cursor.doc = doc;
@@ -779,7 +889,16 @@ mod tests {
         let docs: Vec<_> = (0..(3 * BLOCK_LEN + 7) as u32)
             .map(|i| i * 7 + i / 10)
             .collect();
-        let encoded: Vec<_> = docs.iter().map(|doc| doc.to_le_bytes()).collect();
+        let mut encoded = Vec::new();
+        let mut offsets = Vec::new();
+        let mut initial = 0;
+        for block in docs.chunks(BLOCK_LEN) {
+            offsets.push((encoded.len() as u32).to_le_bytes());
+            write_block(&mut encoded, initial, block).unwrap();
+            initial = *block.last().unwrap();
+        }
+        offsets.push((encoded.len() as u32).to_le_bytes());
+        let scores = vec![[0u8; 4]; docs.len()];
         let bounds: Vec<_> = docs
             .chunks(BLOCK_LEN)
             .map(|block| {
@@ -796,6 +915,8 @@ mod tests {
             .collect();
         let list = List {
             docs: &encoded,
+            offsets: &offsets,
+            scores: &scores,
             bounds: &bounds,
             ..List::EMPTY
         };
@@ -813,6 +934,44 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn opens_legacy_postings_and_rejects_invalid_packed_offsets() -> Result<()> {
+        use super::super::{Builder, Keyword, Lexical, build_scored_bm25, has_scored_bm25};
+
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        let builder = Builder::create(root)?;
+        builder.add(7, "deer goat")?;
+        builder.add(13, "deer crow fox")?;
+        builder.commit()?;
+        build_scored_bm25(root)?;
+        let keyword = Keyword::open(root)?;
+        let expected = keyword.search_with("deer goat", 10, Lexical::BM25)?;
+        let id = keyword.searcher.segment_readers()[0].segment_id();
+        let path = root.join(name(id));
+        let mut bytes = std::fs::read(&path)?;
+        let blocks = word(&bytes, 24) as usize;
+        let offsets =
+            HEADER + word(&bytes, 12) as usize * TERM + word(&bytes, 16) as usize + blocks * BOUND;
+        // Every list here is partial. Its doc IDs have the same bytes in both formats.
+        let mut legacy = bytes.clone();
+        legacy[..8].copy_from_slice(LEGACY_MAGIC);
+        legacy[28..32].fill(0);
+        legacy.drain(offsets..offsets + (blocks + 1) * 4);
+        std::fs::write(root.join(legacy_name(id)), legacy)?;
+        std::fs::remove_file(&path)?;
+        assert!(has_scored_bm25(root));
+        assert_eq!(
+            Keyword::open_scored_bm25(root)?.search_with("deer goat", 10, Lexical::BM25)?,
+            expected
+        );
+
+        bytes[offsets + 4..offsets + 8].copy_from_slice(&u32::MAX.to_le_bytes());
+        std::fs::write(path, bytes)?;
+        assert!(Keyword::open_scored_bm25(root).is_err());
+        Ok(())
     }
 
     #[test]
