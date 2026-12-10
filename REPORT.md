@@ -1,6 +1,6 @@
 # Exact BM25 retrieval on BEIR Quora
 
-The pruned SIMD reader returned the same ordered passage IDs and float32 score bits as embedded BM25 for all 1,000 frozen queries at both depths, 11 and 32. After removing the query's own passage, the ordered top tens match the frozen fingerprint and score **0.803577 NDCG@10**. The scored snapshot contains 522,931 passages and occupies 107,658,660 bytes.
+On December 9, 2026, the pruned SIMD reader returned the same ordered passage IDs and float32 score bits as embedded BM25 for all 1,000 frozen queries at both depths, 11 and 32. After removing the query's own passage, the ordered top tens match the frozen fingerprint and score **0.803577 NDCG@10**. The scored snapshot contains 522,931 passages and occupies 107,658,660 bytes.
 
 ## Query profile
 
@@ -32,4 +32,4 @@ For the Rust CLI, build the scored snapshot with `brain index --scored-bm25`, th
 
 ## Verification
 
-The merged reader passed 28 Rust tests and 208 Python tests. Both the merged and optimized readers passed the untimed held-out comparison against the embedded and scalar scored readers. The optimized reader also reproduced the independent depth-specific SHA-256 digests of all ordered (ID, score-bit) pairs from the SIMD benchmark. [Exact ranking and score fingerprints](bench/quora-pruned-simd-verification.json)
+Both builds passed 28 Rust tests and 208 Python tests, including the Rust/Python CLI integration and the MCP tests. Both the merged and optimized readers passed the untimed held-out comparison against the embedded and scalar scored readers. The optimized reader also reproduced the independent depth-specific SHA-256 digests of all ordered (ID, score-bit) pairs from the SIMD benchmark. [Exact ranking and score fingerprints](bench/quora-pruned-simd-verification.json)
