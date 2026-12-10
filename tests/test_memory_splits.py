@@ -51,6 +51,7 @@ def test_conversation_partition_refuses_query_text_overlap():
     (case("other", "THE held-out question", "other", "Different transcript."), "query text"),
     (case("other", "Different wording?", "session", "Different transcript."), "held-out session"),
     (case("other", "Different wording?", "other", "Held-out  transcript."), "held-out session"),
+    (case("other", "Different wording?", "other", "She asked: the held-out question?"), "question appears"),
 ])
 def test_leak_guard_checks_questions_and_all_sessions(use, sample, match):
     heldout = case("test", "The held-out question?", "gold", "Gold text.")
@@ -71,6 +72,14 @@ def test_calibration_loses_shared_distractors_and_questions_with_shared_gold():
     assert isolated == [case("dev", "Development question?", "dev", "Safe evidence.")]
     assert len(calibration["haystack_sessions"]) == 2
     check_isolation("longmemeval-s", [heldout], calibration=isolated)
+
+
+def test_locomo_session_text_cannot_cross_conversation_ids():
+    dialog = [{"speaker": "Lee", "text": "Hello, welcome to the conversation."}]
+    heldout = {"sample_id": "one", "qa": [], "conversation": {"session_1": dialog}}
+    calibration = {"sample_id": "two", "qa": [], "conversation": {"session_6": dialog}}
+    with pytest.raises(ValueError, match="held-out session"):
+        check_isolation("locomo", [heldout], calibration=[calibration])
 
 
 @pytest.mark.parametrize(("literal", "match"), [

@@ -44,6 +44,21 @@ highest nDCG@10. Excluding shared sessions reduces the available
 calibration histories, so the calibration score has limited power to
 distinguish configurations.
 
+### LoCoMo calibration
+
+| Profile | Scored | Fractional turn recall@5 | Fractional turn recall@25 | Turn all@5 | Turn nDCG@10 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original contextual reranker (`context-rerank`) | 233 | 74.23% | 81.90% | 69.96% | 64.09% |
+| Depth 48 (`turn-deep`) | 233 | 74.77% | 83.25% | 70.39% | 63.93% |
+| Depth 48, 75% reranker (`turn-deep-75`) | 233 | 74.74% | 82.93% | 70.39% | 65.35% |
+| Temperature-scaled logits (`turn-logit`) | 233 | 74.74% | 84.01% | 70.39% | 64.26% |
+| Turn and context blend (`turn-anchored`) | 233 | 76.22% | 83.79% | 72.53% | 66.71% |
+
+`turn-anchored` is the sole new LoCoMo test profile. It mixes the
+standalone turn's cross-encoder score (55%) and contextual score (45%),
+then weights the mixture at 65% against the initial hybrid score. Its
+calibration fractional turn recall@5 led the baseline by 1.99 points.
+
 ## Published references
 
 The retrieval columns score evidence against gold source IDs. The task
@@ -173,6 +188,46 @@ and **95.91% all@5**. The published full-set report gives 451 of 470
 questions all their evidence. A2 uses opaque session IDs, OpenAI embeddings
 and a Voyage reranker. [Oct 4 2026 run](https://github.com/garrytan/gbrain-evals/blob/e06cc93e1beef0ca08c8b04fafd31718110eb0e2/docs/benchmarks/2026-10-04-longmemeval-opaque-followups.md), [receipt comparison script](bench/memory_reference.py)
 
+## Archived XPS controls, December 6, 2026
+
+The original acceptance run compared five local pipelines over common
+questions in benchmark-only indexes. Its LongMemEval-S output can be
+rescored on the 367 frozen test IDs. The rescorer checks that every gold
+session ID agrees with the pinned release. The index time and disk columns
+cover the original 500 histories. Query latency covers the matched
+subset and uses the original warm in-process adapters. The newer Rust
+pipeline invokes a CLI and runs local cross-encoder inference per query.
+[Archived control rescorer](bench/memory_reference.py)
+
+| Archived system | Session recall@1 | @5 | @10 | nDCG@10 | All@5 | Median / p95 ms | Index s | Index MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Production `brain.py` + Potion | 57.07% | 90.32% | 96.06% | 89.49% | 83.38% | 5.47 / 9.89 | 461.52 | 937.06 |
+| BM25 | 58.12% | 91.48% | 95.73% | 90.56% | 83.92% | 1.19 / 2.87 | 27.43 | 445.92 |
+| Dense Potion | 50.26% | 87.27% | 93.89% | 84.57% | 79.56% | 0.48 / 0.99 | 86.56 | 101.49 |
+| MemPalace + Potion | 57.50% | 92.72% | 96.37% | 90.57% | 86.10% | 58.93 / 196.53 | 638.74 | 1,912.70 |
+| txtai + Potion | 57.00% | 92.78% | 96.71% | 90.78% | 86.92% | 4.52 / 15.93 | 226.09 | 1,019.09 |
+
+The archived LoCoMo control used 1,533 questions with resolvable evidence
+and scored sessions. Its fractional session recall@5 was 82.04% for
+production Brain, 82.69% for BM25, 64.64% for dense Potion, 82.15% for
+MemPalace, and 82.41% for txtai. The new LoCoMo results use a different
+question set and score individual turns. The archived six-question local
+reader smoke test measured 16.67% best exact match on each benchmark.
+This round measures retrieval only. [MemPalace 3.12.0, November 12 release](https://pypi.org/project/mempalace/3.12.0/), [txtai 9.15.0, November 23 release](https://pypi.org/project/txtai/9.15.0/)
+
+These published answer results were recorded in the archived review on
+December 6. They use system-specific readers, evidence budgets, and
+judges. The named rates therefore answer a different question from the
+local retrieval scores.
+
+| System | LongMemEval answer accuracy | LoCoMo answer accuracy | Dated evidence |
+| --- | ---: | ---: | --- |
+| Supermemory | 94.0% | 93.0% | November 2026 cloud report, “93.0%”. [Report](https://supermemory.ai/research/) |
+| Mem0 managed v3 | 94.8% | 92.5% | May 13, 2026 revision, “94.8% (474/500)”. [Pinned results](https://github.com/mem0ai/memory-benchmarks/blob/4b61c5d31b9c668a12b4f5e78064248a02c82d2b/README.md#mem0-platform) |
+| Zep | 90.2% | 94.7% | May 31, 2026 guide and December 6 methods snapshot, “reasoning = medium”. [Dated guide](https://www.getzep.com/ai-agents/how-to-test-agent-memory/), [method and results](https://www.getzep.com/research/memory-benchmarks/) |
+| Letta | 77.67% | 77.12% | December 4, 2026 OmniMemEval snapshot, “77.12” and “77.67”. [Pinned results](https://github.com/MemTensor/OmniMemEval/blob/f231d8c815a165b8be730cc11976e3c9b08710f2/docs/user_memory/results.md) |
+| LangMem | 49.20% | 83.27% | February 28, 2026 LightMem revision, “49.20”. October 8, 2026 Engram run, “83.27%”. [LightMem table 2](https://arxiv.org/html/2510.18866v4), [Engram comparison](https://engram.tools/en/insights/ai-agent-memory-benchmarks) |
+
 ## Reproduce
 
 Run from this repository with Python 3.12, `uv`, and a built Rust `brain`.
@@ -190,3 +245,11 @@ working directory. Use `--split dev` to score development configurations.
 The Python ranker can also be used from a prepared index via
 `brain_cli.commands.find(settings, query, use_memory=True)`. Run `brain embed`
 against the index before calling that API. [Pinned Rust model, MIT](https://huggingface.co/minishlab/potion-base-8M)
+
+Re-aggregate the archived local LongMemEval-S controls from the receipt
+directory on the XPS.
+
+```sh
+PYTHONPATH=src python3 bench/memory_reference.py "$WORK_DIRECTORY" \
+  --local-results "$ARCHIVED_RESULTS"
+```

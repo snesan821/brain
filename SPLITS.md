@@ -54,6 +54,7 @@ also catches duplicate material under another ID.
 The loader verifies the input bytes and ordered memberships. It rejects
 duplicate question IDs and calibration overlap by ID or normalized question
 text (NFKC, case folding, letter and number runs), session ID, or transcript.
+It also checks for held-out question text within individual calibration turns.
 The same guard covers prompt examples and any additional tuning rows. The
 runner accepts no such additional inputs. Its prompt prefix is a constant
 instruction with no examples. The loader also scans string literals in the

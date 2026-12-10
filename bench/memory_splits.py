@@ -4,6 +4,7 @@ import ast
 import hashlib
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -130,7 +131,12 @@ def isolated_calibration(name, rows, test):
 
 
 def check_isolation(name, test, *, calibration=(), prompt_examples=(), tuning=()):
-    test_questions = split_ledger(name, test)
+    questions = split_questions(name, test)
+    test_questions = ledger(questions)
+    phrases = sorted({normalized_text(row["text"]) for row in questions} - {""})
+    question_text = re.compile(
+        r"(?<!\S)(?:" + "|".join(map(re.escape, phrases)) + r")(?!\S)"
+    ) if phrases else None
     test_ids, test_texts = session_keys(name, test)
     for label, rows in (("calibration", calibration), ("prompt examples", prompt_examples),
                         ("tuning", tuning)):
@@ -141,6 +147,11 @@ def check_isolation(name, test, *, calibration=(), prompt_examples=(), tuning=()
         ids, texts = session_keys(name, rows)
         if ids & test_ids or texts & test_texts:
             raise ValueError(f"held-out session appears in {label}")
+        if question_text and any(
+            question_text.search(normalized_text(turn.get("content", turn.get("text", ""))))
+            for row in rows for _, turns in sessions(name, row) for turn in turns
+        ):
+            raise ValueError(f"held-out question appears in a {label} transcript")
 
 
 def check_source_literals(name, test, paths):
