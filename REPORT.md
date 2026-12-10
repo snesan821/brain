@@ -17,7 +17,7 @@ An untimed replay of the 512 calibration queries at depth 11 compared the combin
 
 Dense posting lists already have a bitmap that maps a document ID to its posting ordinal. The pruned reader retains the IDs decoded while building that bitmap. A seek reads the ID at the ordinal directly and respects the current posting and shallow block positions. On this snapshot, 52 dense lists retain 1,436,535 IDs for **5,746,140 bytes** of additional ID storage per open pruned reader. The rest of the postings continue to decode on demand.
 
-The WAND loop keeps each current block end and score bound with its sorted head. It still checks the heads and sums bounds in the original order. It follows a head to its cursor only when the target crosses the cached block end during that scan. SIMD filters groups of four stored scores inside eligible single-term ranges and rechecks the cutoff after each collector offer. All 512 calibration result lists also matched bit for bit.
+The WAND loop keeps each current block end and score bound with its sorted head. It still checks the heads and sums bounds in the original order. It follows a head to its cursor only when the target crosses the cached block end during that scan. SIMD filters groups of four stored scores inside eligible single-term ranges and rechecks the cutoff after each collector offer. All 512 calibration result lists also matched bit for bit. [Per-query operation counts](bench/quora-pruned-simd-profile.csv)
 
 ## Reproduce
 
@@ -32,4 +32,4 @@ For the Rust CLI, build the scored snapshot with `brain index --scored-bm25`, th
 
 ## Verification
 
-Both builds passed 28 Rust tests and 208 Python tests, including the Rust/Python CLI integration and the MCP tests. Both the merged and optimized readers passed the untimed held-out comparison against the embedded and scalar scored readers. The optimized reader also reproduced the independent depth-specific SHA-256 digests of all ordered (ID, score-bit) pairs from the SIMD benchmark. [Exact ranking and score fingerprints](bench/quora-pruned-simd-verification.json)
+The optimized reader passed 28 Rust tests and 208 Python tests, including the Rust/Python CLI integration and the MCP tests. Both the merged and optimized readers passed the untimed held-out comparison against the embedded and scalar scored readers. The optimized reader also reproduced the independent depth-specific SHA-256 digests of all ordered (ID, score-bit) pairs from the SIMD benchmark. [Exact ranking and score fingerprints](bench/quora-pruned-simd-verification.json)
