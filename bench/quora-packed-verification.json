@@ -149,5 +149,61 @@
     "block_bound_incidences": 835153,
     "block_actual_over_upper_p50": 1.0,
     "block_bound_loose_fraction": 0.0
+  },
+  "compatibility_score_parity": {
+    "scored-v1": {
+      "identical_queries": 1000,
+      "limits": [
+        11,
+        32
+      ]
+    },
+    "scored-v2": {
+      "identical_queries": 1000,
+      "limits": [
+        11,
+        32
+      ]
+    }
+  },
+  "heldout_environment": {
+    "checkout": "74067aa",
+    "field_sha256": "c435d00f47f88015b939dee4042299a3e03ee2991575c586f1187e7cb6eb2e42",
+    "cpus": "5,6,13,14",
+    "shared_host": true,
+    "cpu": "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz",
+    "linux_release": "7.0.0-44-generic",
+    "python": "3.12.3",
+    "python_packages": {
+      "numpy": "2.5.5",
+      "pyterrier": "1.1.2",
+      "pyterrier-pisa": "0.4.9"
+    },
+    "cargo": "cargo 1.99.0 (5f94df478 2026-08-27)",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "evaluate_sha256": "db5f2f7ef84ea3499a73e69b097217ace773786e089f1a321775f812e797b4f7"
+  },
+  "heldout": {
+    "pairs": 12,
+    "reference": {
+      "identical": 1000,
+      "ndcg_at_10": "0.803577",
+      "queries": 1000,
+      "rankings_sha256": "47a129733218f646782d6b0d98278120188d6a7df9c3f11b19ae6f76f2325e42"
+    },
+    "matching_fingerprint_pairs": 12,
+    "score_pool": {
+      "identical_queries": 1000,
+      "limits": [
+        11,
+        32
+      ]
+    },
+    "pisa_rankings_sha256": [
+      "bab197c8dc450105c770a93ac49ad5529c90ea9bbd4df84b6ad01d571418ada3"
+    ],
+    "in_band_controls": 0,
+    "lower_brain_p50": 0,
+    "higher_brain_qps16": 12
   }
 }
