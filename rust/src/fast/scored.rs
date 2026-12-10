@@ -6,6 +6,7 @@
 
 use std::{
     cmp::Ordering,
+    collections::HashMap,
     io::{self, BufWriter, Seek, Write},
     path::{Path, PathBuf},
 };
@@ -208,7 +209,14 @@ pub(super) fn build(directory: &Path, searcher: &Searcher, field: Field) -> Resu
     Ok(())
 }
 
+#[derive(Clone, Copy, Default)]
+struct RankWord {
+    present: u64,
+    before: u32,
+}
+
 pub(super) struct Segment {
+    ranks: HashMap<usize, Box<[RankWord]>>,
     bytes: OwnedBytes,
     keys: usize,
     bounds: usize,
@@ -219,6 +227,7 @@ pub(super) struct Segment {
 
 #[derive(Clone, Copy)]
 struct List<'a> {
+    rank: &'a [RankWord],
     docs: &'a [u8],
     offsets: &'a [[u8; 4]],
     scores: &'a [[u8; 4]],
@@ -228,12 +237,22 @@ struct List<'a> {
 
 impl List<'_> {
     const EMPTY: Self = Self {
+        rank: &[],
         docs: &[],
         offsets: &[],
         scores: &[],
         bounds: &[],
         max: 0.0,
     };
+
+    // Number of postings strictly before target, also the insertion ordinal.
+    fn ordinal(&self, target: u32) -> usize {
+        let Some(word) = self.rank.get(target as usize / 64) else {
+            return self.scores.len();
+        };
+        let below = (1u64 << (target % 64)) - 1;
+        (word.before + (word.present & below).count_ones()) as usize
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -324,6 +343,10 @@ impl<'a> Cursor<'a> {
     #[inline]
     fn shallow_seek(&mut self, target: u32) {
         if self.last() < target {
+            if !self.list.rank.is_empty() {
+                self.set_block(self.list.ordinal(target) / BLOCK_LEN);
+                return;
+            }
             let next = self.bound + 1;
             let rest = &self.list.bounds[next..];
             if word(&rest[0], 0) >= target {
@@ -348,7 +371,13 @@ impl<'a> Cursor<'a> {
         let start = self.bound * BLOCK_LEN;
         let low = self.pos.saturating_sub(start);
         let len = (self.list.scores.len() - start).min(BLOCK_LEN);
-        let offset = low + posting_position(&self.decoded[low..len], target);
+        let remaining = &self.decoded[low..len];
+        let offset =
+            if !self.list.rank.is_empty() && remaining.get(3).is_some_and(|&doc| doc < target) {
+                self.list.ordinal(target) - start
+            } else {
+                low + posting_position(remaining, target)
+            };
         self.pos = start + offset;
         self.doc = if offset < len {
             self.decoded[offset]
@@ -468,14 +497,58 @@ impl Segment {
                 }
             }
         }
-        Ok(Some(Self {
+        let mut segment = Self {
+            ranks: HashMap::new(),
             bytes,
             keys,
             bounds,
             offsets,
             docs,
             scores,
-        }))
+        };
+        segment.ranks = segment.build_ranks(reader.max_doc())?;
+        Ok(Some(segment))
+    }
+
+    fn build_ranks(&self, max_doc: u32) -> Result<HashMap<usize, Box<[RankWord]>>> {
+        let raw = self.bytes.as_slice();
+        let keys = &raw[self.keys..self.bounds];
+        let words = (max_doc as usize).div_ceil(64);
+        let mut ranks = HashMap::new();
+        for entry in raw[HEADER..self.keys].as_chunks::<TERM>().0 {
+            let first = word(entry, 16);
+            let count = word(entry, 20)
+                .checked_sub(first)
+                .context("invalid scored posting count")?;
+            if (count as usize) < words.max(512) {
+                continue;
+            }
+            let key = keys
+                .get(word(entry, 8) as usize..word(entry, 12) as usize)
+                .context("invalid scored posting term key")?;
+            let list = self.list(key)?;
+            ensure!(
+                list.scores.len() == count as usize,
+                "invalid scored posting list"
+            );
+            let mut cursor = Cursor::new(list);
+            let mut directory = vec![RankWord::default(); words];
+            while cursor.doc != TERMINATED {
+                let slot = directory
+                    .get_mut(cursor.doc as usize / 64)
+                    .context("scored document outside segment")?;
+                slot.present |= 1u64 << (cursor.doc % 64);
+                cursor.advance();
+            }
+            let mut total = 0;
+            for slot in &mut directory {
+                slot.before = total;
+                total += slot.present.count_ones();
+            }
+            ensure!(total == count, "invalid scored document ordinals");
+            ranks.insert(first as usize, directory.into_boxed_slice());
+        }
+        Ok(ranks)
     }
 
     fn list(&self, term: &[u8]) -> Result<List<'_>> {
@@ -513,6 +586,7 @@ impl Segment {
                 };
                 let max = f32::from_bits(word(entry, 28));
                 return Ok(List {
+                    rank: self.ranks.get(&range.start).map_or(&[], |words| &words[..]),
                     docs,
                     offsets,
                     scores,
@@ -541,8 +615,6 @@ impl Segment {
         let mut collector = Collector::new(scratch);
         if len == 1 {
             visit_single(cursors[0], &mut collector);
-        } else if len == 2 {
-            visit_pair(&mut cursors[..2], &mut collector);
         } else if len < terms.len() {
             visit_buffered(&mut cursors[..len], &mut collector);
         } else {
@@ -645,47 +717,6 @@ fn exclusive(cursor: &mut Cursor<'_>, fence: u32, collector: &mut Collector<'_>)
         }
     }
     false
-}
-
-// With two positive contributions, the sum is independent of cursor order.
-fn visit_pair(cursors: &mut [Cursor<'_>], collector: &mut Collector<'_>) {
-    let [left, right] = cursors else {
-        unreachable!()
-    };
-    let (mut left, mut right) = (left, right);
-    loop {
-        if left.doc > right.doc {
-            std::mem::swap(&mut left, &mut right);
-        }
-        if right.doc == TERMINATED {
-            exclusive(left, TERMINATED, collector);
-            return;
-        }
-        if left.list.max + right.list.max <= collector.threshold {
-            return;
-        }
-        if left.doc < right.doc && left.list.max > collector.threshold {
-            exclusive(left, right.doc, collector);
-            continue;
-        }
-        // A lone left posting before the right cursor cannot enter the top k.
-        left.shallow_seek(right.doc);
-        if left.list.max <= collector.threshold
-            && left.upper() + right.upper() <= collector.threshold
-        {
-            let end = left.last().min(right.last());
-            left.seek(end.saturating_add(1));
-        } else if left.doc < right.doc {
-            left.seek(right.doc);
-        } else {
-            let score = left.score() + right.score();
-            if score > collector.threshold {
-                collector.offer(score, left.doc);
-            }
-            left.advance();
-            right.advance();
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -963,18 +994,35 @@ mod tests {
             bounds: &bounds,
             ..List::EMPTY
         };
-        for first in [0, 1, 40, 127, 128, 129, 200, 383, 384, 390] {
-            let mut cursor = Cursor::new(list);
-            cursor.seek(docs[first]);
-            for target in (docs[first]..=docs[docs.len() - 1] + 1).chain([TERMINATED]) {
-                let mut seeker = cursor;
-                seeker.seek(target);
-                let expected = docs.partition_point(|&doc| doc < target);
-                assert_eq!(seeker.pos, expected, "start {first}, target {target}");
-                assert_eq!(
-                    seeker.doc,
-                    docs.get(expected).copied().unwrap_or(TERMINATED)
-                );
+        let mut directory = vec![RankWord::default(); (docs[docs.len() - 1] as usize / 64) + 1];
+        for &doc in &docs {
+            directory[doc as usize / 64].present |= 1u64 << (doc % 64);
+        }
+        let mut before = 0;
+        for word in &mut directory {
+            word.before = before;
+            before += word.present.count_ones();
+        }
+        for list in [
+            list,
+            List {
+                rank: &directory,
+                ..list
+            },
+        ] {
+            for first in [0, 1, 40, 127, 128, 129, 200, 383, 384, 390] {
+                let mut cursor = Cursor::new(list);
+                cursor.seek(docs[first]);
+                for target in (docs[first]..=docs[docs.len() - 1] + 1).chain([TERMINATED]) {
+                    let mut seeker = cursor;
+                    seeker.seek(target);
+                    let expected = docs.partition_point(|&doc| doc < target);
+                    assert_eq!(seeker.pos, expected, "start {first}, target {target}");
+                    assert_eq!(
+                        seeker.doc,
+                        docs.get(expected).copied().unwrap_or(TERMINATED)
+                    );
+                }
             }
         }
     }
