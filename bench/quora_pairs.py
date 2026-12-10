@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.12,<3.13"
+# dependencies = ["numpy==2.5.5", "pyterrier==1.1.2", "pyterrier-pisa==0.4.9"]
+# ///
 """Run three fresh, counterbalanced Brain/PISA pairs on the frozen Quora test set."""
 import argparse
 import csv
