@@ -46,7 +46,7 @@ The loader checks the input bytes and both query lists before returning only
 the requested split. It rejects duplicate IDs and overlap by ID or normalized
 text. Normalization uses NFKC, case folding, and runs of letters or numbers.
 LongMemEval histories can reuse distractor sessions between questions. Every
-question gets its own index scope; LoCoMo indexes one whole conversation at a
+question gets its own index scope. LoCoMo indexes one whole conversation at a
 time. Neither titles nor file IDs encode relevance, and scoring joins ground
 truth only after retrieval. Never index answer strings, evidence selectors,
 answer markers, question type, or synthetic metadata derived from those fields.
