@@ -64,6 +64,7 @@ enum Command {
     },
     /// Find passages ranked by BM25.
     #[command(args_override_self = true, infer_long_args = true)]
+    #[command(group(clap::ArgGroup::new("scored_reader").multiple(true)))]
     Find {
         /// Words to search for
         #[arg(allow_negative_numbers = true)]
@@ -78,11 +79,14 @@ enum Command {
         #[arg(long, conflicts_with = "hybrid")]
         legacy_fts5: bool,
         /// Use the scored BM25 query index
-        #[arg(long, conflicts_with = "legacy_fts5")]
+        #[arg(long, conflicts_with = "legacy_fts5", group = "scored_reader")]
         scored_bm25: bool,
         /// Use observed BM25 score bounds on the scored index
-        #[arg(long, conflicts_with = "legacy_fts5")]
+        #[arg(long, conflicts_with = "legacy_fts5", group = "scored_reader")]
         prune_bm25: bool,
+        /// Compare four stored BM25 scores at once during single-term scans
+        #[arg(long, requires = "scored_reader")]
+        simd_scores: bool,
         /// Combine embedded BM25 and local Potion vectors
         #[arg(long, overrides_with = "no_hybrid")]
         hybrid: bool,
@@ -633,6 +637,7 @@ indexed: {} notes, {} passages",
             fast,
             scored_bm25,
             prune_bm25,
+            simd_scores,
             model_dir,
             ..
         } => {
@@ -654,6 +659,7 @@ indexed: {} notes, {} passages",
                     model_dir.as_deref(),
                     scored_bm25,
                     prune_bm25,
+                    simd_scores,
                 )?;
                 (mode, hits)
             } else if legacy_fts5 || weights != DEFAULT_WEIGHTS {

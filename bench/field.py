@@ -28,7 +28,8 @@ from quora_splits import load_split, qrels as read_qrels
 NATIVE = {"brain": "keyword", "brain-bm25": "bm25", "brain-hybrid": "hybrid"}
 SCORED_BRAIN = {f"{engine}-scored": mode for engine, mode in NATIVE.items()}
 PRUNED_BRAIN = "brain-bm25-pruned"
-SCORED_BRAIN[PRUNED_BRAIN] = "bm25"
+SIMD_BRAIN = "brain-bm25-pruned-simd"
+SCORED_BRAIN.update({PRUNED_BRAIN: "bm25", SIMD_BRAIN: "bm25"})
 NATIVE.update(SCORED_BRAIN)
 HYBRID = {engine for engine, mode in NATIVE.items() if mode == "hybrid"}
 DISK_FLOOR = 15 * 1024**3
@@ -284,7 +285,9 @@ def measure_engine(engine, source, raw, encoded, corpus, args, remove_self, meas
                 return dict(size=size, build_seconds=seconds, before=before, after=after)
             if engine in NATIVE:
                 flags = ["--model", args.model] if engine in HYBRID else []
-                if engine == PRUNED_BRAIN:
+                if engine == SIMD_BRAIN:
+                    flags.extend(["--prune-bm25", "--simd-scores"])
+                elif engine == PRUNED_BRAIN:
                     flags.append("--prune-bm25")
                 elif engine in SCORED_BRAIN:
                     flags.append("--scored-bm25")

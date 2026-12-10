@@ -95,3 +95,35 @@ def test_shared_host_keeps_load_telemetry(field, monkeypatch, tmp_path):
     monkeypatch.setenv("BRAIN_BENCH_SHARED_HOST", "1")
     field.wait_for_load()
     assert field.observe(sensor) == {"load": (9.0, 10.0, 8.0), "temp_c": 98.5}
+
+
+def test_scored_replay_pairs_check_load_before_each_pass(field, monkeypatch, tmp_path):
+    import scored_ab
+
+    commands = {"old": ("control", []), "new": ("candidate", ["--simd-scores"])}
+    queries, hits = [{"id": "1"}], [[[7, 1065353216]]]
+    calls = []
+
+    def replay(binary, index, texts, depth, *flags):
+        calls.append((binary, flags))
+        assert depth == 11
+        return {"hits": hits, "pass": {"before": [1, 2, 3], "after": [1, 2, 3],
+                                       "milliseconds": [float(len(calls))]}}
+
+    monkeypatch.setattr(scored_ab.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(scored_ab, "replay", replay)
+    load = iter(["1 7.9 3", "1 8 3"])
+    monkeypatch.setattr(Path, "read_text", lambda self: next(load))
+    with pytest.raises(RuntimeError, match="five-minute load"):
+        scored_ab.timed_pairs(commands, tmp_path, tmp_path, queries, hits)
+    assert calls == [("control", ("--timing",))]
+
+    calls.clear()
+    monkeypatch.setattr(Path, "read_text", lambda self: "1 2 3")
+    result = scored_ab.timed_pairs(commands, tmp_path, tmp_path, queries, hits)
+    a, b = ("control", ("--timing",)), ("candidate", ("--simd-scores", "--timing"))
+    assert calls == [a, b, b, a, a, b, b, a, a, b]
+    assert result["median"] == {"old": {"p50_ms": 5, "p99_ms": 5},
+                                "new": {"p50_ms": 6, "p99_ms": 6}}
+    with pytest.raises(ValueError, match="score bits differ for query 1"):
+        scored_ab.require_equal(hits, [[[7, 1065353217]]], queries, 11)

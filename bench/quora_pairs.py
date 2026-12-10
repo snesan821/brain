@@ -17,7 +17,7 @@ import tempfile
 import time
 
 from check_exact import verify_run
-from field import PRUNED_BRAIN, cpu_string, quora
+from field import PRUNED_BRAIN, SIMD_BRAIN, cpu_string, quora
 
 ROOT = Path(__file__).resolve().parents[1]
 BRAIN = "brain-bm25-scored"
@@ -57,6 +57,8 @@ def verify_scores(args, output, field, evaluate, expected, env):
         subprocess.run([evaluate, "keyword", corpus, index], env=env, check=True)
         subprocess.run([field, "build-scored", index], env=env, check=True)
         flags = ["--prune-bm25"] if args.prune_bm25 else []
+        if args.simd_scores:
+            flags.append("--simd-scores")
         if args.full_depth:
             flags.append("--full-depth")
         parity = json.loads(subprocess.check_output(
@@ -79,9 +81,12 @@ def run():
     parser.add_argument("--evaluate", type=Path, help="prebuilt evaluate example")
     parser.add_argument("--temperature", type=Path)
     parser.add_argument("--prune-bm25", action="store_true")
+    parser.add_argument("--simd-scores", action="store_true", help="use SIMD on the pruned reader")
     parser.add_argument("--parity-only", action="store_true", help="verify ranks and score bits without timing")
     parser.add_argument("--full-depth", action="store_true", help="compare with the all-matches reference")
     args = parser.parse_args()
+    if args.simd_scores and not args.prune_bm25:
+        parser.error("--simd-scores requires --prune-bm25")
     if args.full_depth and not args.parity_only:
         parser.error("--full-depth requires --parity-only")
     if bool(args.field) != bool(args.evaluate):
@@ -112,7 +117,7 @@ def run():
         binary_hash = hashlib.file_digest(executable, "sha256").hexdigest()
     metadata = dict(checkout=version, field_sha256=binary_hash, cpus=cpu_string(),
                     shared_host=os.getenv("BRAIN_BENCH_SHARED_HOST") == "1",
-                    prune_bm25=args.prune_bm25)
+                    prune_bm25=args.prune_bm25, simd_scores=args.simd_scores)
     (output / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n")
     env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1",
            "NUMBA_NUM_THREADS": "1", "TOKENIZERS_PARALLELISM": "false"}
@@ -121,6 +126,8 @@ def run():
         return
     sensor = args.temperature or package_sensor()
     brain = PRUNED_BRAIN if args.prune_bm25 else BRAIN
+    if args.simd_scores:
+        brain = SIMD_BRAIN
     if args.field:
         version = f"prebuilt-{binary_hash[:12]}"
     with tempfile.TemporaryDirectory(dir=output) as tmp:
