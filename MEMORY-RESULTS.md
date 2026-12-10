@@ -126,17 +126,18 @@ and a Voyage reranker. [Oct 4 2026 run](https://github.com/garrytan/gbrain-evals
 
 ## Reproduce
 
-Run from this repository with Python 3.12 and `uv` available. Use a fresh
-working directory for an independent reproduction.
+Run from this repository with Python 3.12, `uv`, and a built Rust `brain`.
+Use a fresh working directory for an independent reproduction.
 
 ```sh
-scripts/reproduce-memory.sh /tmp/brain-memory-repro
+scripts/reproduce-memory.sh /tmp/brain-memory-repro --headlines rust/target/debug/brain
 ```
 
-The script downloads verified public inputs and model weights to that directory
-and writes the held-out attempt ledger there. Use `--split dev` for tuning.
-For the separate Rust comparison, pass `--rust-bin` with the path to a built
-`brain` executable and select `--config rust-hybrid --config rust-rerank`.
+This command measures LongMemEval-S SQLite BM25, Rust Potion hybrid and
+its reranker, plus all three LoCoMo configurations. Omit `--headlines PATH`
+to run the Python configurations on both benchmarks. The script downloads
+the pinned public inputs and model weights and records its ledger in the
+working directory. Use `--split dev` to score development configurations.
 The Python ranker can also be used from a prepared index via
 `brain_cli.commands.find(settings, query, use_memory=True)`. Run `brain embed`
 against the index before calling that API. [Pinned Rust model, MIT](https://huggingface.co/minishlab/potion-base-8M)
