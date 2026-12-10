@@ -1,5 +1,14 @@
 # Agent-memory retrieval benchmarks
 
+## Verdict
+
+Brain recovered all gold sessions in the top five for **346 of 367**
+LongMemEval-S test questions, up from **340**. The matched gbrain receipt
+has **352** successes. Across eight held-out LoCoMo conversations, scoring
+each turn in its own right alongside neighboring turns raised fractional
+turn recall@5 from **64.80% to 68.45%**.
+[Held-out run ledger](bench/memory-test-runs.jsonl)
+
 ## Calibration protocol, December 9, 2026
 
 The held-out histories and questions retain the original ordering. The
@@ -181,12 +190,41 @@ had at least one unmatchable released turn ID.
 | Python SQLite BM25 | 52.26% | 42.21% | 46.47% | 64.20% | 73.83% |
 | Python BGE hybrid | 63.16% | 50.35% | 55.89% | 75.82% | 77.82% |
 | BGE + query trimming + contextual MiniLM | 72.29% | 58.40% | 64.80% | 73.87% | 80.05% |
+| BGE + MiniLM turn and context blend | 75.90% | 61.93% | 68.45% | 79.41% | 81.12% |
 
-The contextual ranker gained 8.06 percentage points in turn all@5 over the
-BGE baseline. Fractional recall@25 fell 1.95 points. Multi-hop questions
-still had the lowest turn all@5, at 13.75%. SuperLazy's 79.3% fractional
-turn recall@5 uses all ten conversations. The eight-conversation result
-here does not establish a leaderboard rank. [SuperLazy, accessed 2026-12-09](https://www.superlazy.in/research/retrieval-recall), [held-out run ledger](bench/memory-test-runs.jsonl)
+The turn and context blend gained 3.65 percentage points of fractional
+turn recall@5 and 5.54 points at rank 25 over the contextual ranker.
+Multi-hop questions gained 3.87 points of fractional recall@5, from 36.73%
+to 40.60%. SuperLazy's published 79.3% fractional turn recall@5 covers
+1,536 questions from all ten conversations. [SuperLazy, accessed 2026-12-09](https://www.superlazy.in/research/retrieval-recall)
+
+| Pipeline | Fractional turn recall@1 | @5 | @10 | nDCG@10 |
+| --- | ---: | ---: | ---: | ---: |
+| BGE + query trimming + contextual MiniLM | 38.13% | 64.80% | 70.65% | 57.34% |
+| BGE + MiniLM turn and context blend | 43.36% | 68.45% | 74.80% | 61.95% |
+
+### Cost of the calibrated profiles
+
+Retrieval time includes encoding, reranking, and Rust CLI transport where
+applicable. Index time sums work across histories. Wall time covers each
+four-worker XPS run, including setup. The runs overlapped on the shared
+machine. Rust index sizes include SQLite and vector sidecars. LoCoMo's
+sizes represent allocated SQLite pages in its in-memory index.
+
+| Profile | Query median | Query p95 | Index time summed | Index median / largest | Wall time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LongMemEval-S `session-wide-75` | 8,625 ms | 16,892 ms | 674.85 s | 2.67 / 2.79 MiB | 18m 23s |
+| LoCoMo `turn-anchored` | 5,276 ms | 9,244 ms | 186.24 s | 1.60 / 1.68 MiB | 31m 59s |
+
+### Test attempts
+
+| Dataset | Prior completed | Prior interrupted | Calibrated completed | Total attempts |
+| --- | ---: | ---: | ---: | ---: |
+| LongMemEval-S | 3 | 2 | 1 | 6 |
+| LoCoMo | 3 | 0 | 1 | 4 |
+
+Each calibrated profile ran once on its frozen held-out split.
+[All starts and terminal records](bench/memory-test-runs.jsonl)
 
 ## Matched LongMemEval reference
 
@@ -242,6 +280,12 @@ Run from this repository with Python 3.12, `uv`, and a built Rust `brain`.
 Use a fresh working directory for an independent reproduction.
 
 ```sh
+scripts/reproduce-memory.sh "$WORK_DIRECTORY" --benchmark longmemeval-s \
+  --rust-bin rust/target/debug/brain --config session-wide-75
+scripts/reproduce-memory.sh "$WORK_DIRECTORY" --benchmark locomo --config turn-anchored
+```
+
+```sh
 scripts/reproduce-memory.sh /tmp/brain-memory-repro --headlines rust/target/debug/brain
 ```
 
@@ -261,3 +305,20 @@ benchmark report to re-aggregate the archived local LongMemEval-S controls.
 PYTHONPATH=src python3 bench/memory_reference.py "$WORK_DIRECTORY" \
   --local-results "$ARCHIVED_RESULTS"
 ```
+
+Run `bash scripts/test-all.sh` for the Rust and Python suites. With the
+pinned inputs in `WORK_DIRECTORY`, set `MEMORY_BENCHMARK_DATA="$WORK_DIRECTORY"`
+to include both real-data split tests.
+
+## Post-ready summary and chart
+
+On frozen retrieval tests, Brain's LongMemEval-S all-evidence recall@5
+rose from 92.64% to 94.28%, recovering six more complete evidence sets on
+367 questions. On 1,303 held-out LoCoMo questions, fractional turn
+recall@5 rose from 64.80% to 68.45% and recall@25 rose from 73.87% to
+79.41%. Both runs used local CPU inference and calibration-only selection.
+
+Use **Brain retrieval on frozen memory benchmarks** as the chart title.
+Group bars by benchmark and measure, with percent on a 0–100 scale and
+one series for each system. Label the SuperLazy bar with its published
+question count and split. [Chart CSV](bench/memory-retrieval-chart.csv)
