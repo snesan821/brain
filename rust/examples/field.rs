@@ -101,7 +101,8 @@ fn observe(temperature: &Path) -> Result<Host> {
         *value = parts.next().context("incomplete loadavg")?.parse()?;
     }
     ensure!(
-        values[1] < 8.0,
+        values[1] < 8.0
+            || std::env::var_os("BRAIN_BENCH_SHARED_HOST").as_deref() == Some("1".as_ref()),
         "five-minute load is at least 8: {values:?}"
     );
     let temp_c = fs::read_to_string(temperature)?.trim().parse::<f64>()? / 1000.0;

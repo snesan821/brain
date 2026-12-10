@@ -51,7 +51,7 @@ def test_exact_check_rejects_rank_changes_even_at_the_same_ndcg(field):
 
 
 def test_exact_check_rejects_agreement_with_the_wrong_reference(field):
-    from check_exact import compare
+    from check_exact import compare, verify_run
 
     queries = [{"id": "1", "rel": {"2": 1}}]
 
@@ -62,7 +62,10 @@ def test_exact_check_rejects_agreement_with_the_wrong_reference(field):
     reference = run([2, 3, 4])
     ledger = {"brain": compare(reference, reference, queries, "brain")}
     assert compare(reference, reference, queries, "brain", expected=ledger) == ledger["brain"]
+    assert verify_run(reference, queries, "brain", ledger) == ledger["brain"]
     wrong = run([2, 4, 3])
+    with pytest.raises(ValueError, match="committed Quora fingerprint"):
+        verify_run(wrong, queries, "brain", ledger)
     with pytest.raises(ValueError, match="results differ from the committed Quora fingerprint"):
         compare(wrong, wrong, queries, "brain", expected=ledger)
 
@@ -80,3 +83,15 @@ def test_full_msmarco_corpus_streams_from_the_archive(tmp_path, field):
         assert filename == "/dev/stdin"
         assert stream.read() == document
     assert not extracted.exists()
+
+
+def test_shared_host_keeps_load_telemetry(field, monkeypatch, tmp_path):
+    sensor = tmp_path / "temperature"
+    sensor.write_text("98500")
+    monkeypatch.setattr(field.os, "getloadavg", lambda: (9.0, 10.0, 8.0))
+    monkeypatch.delenv("BRAIN_BENCH_SHARED_HOST", raising=False)
+    with pytest.raises(RuntimeError, match="five-minute load"):
+        field.observe(sensor)
+    monkeypatch.setenv("BRAIN_BENCH_SHARED_HOST", "1")
+    field.wait_for_load()
+    assert field.observe(sensor) == {"load": (9.0, 10.0, 8.0), "temp_c": 98.5}
