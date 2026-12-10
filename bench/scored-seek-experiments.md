@@ -51,3 +51,27 @@ Use lane 5,6,13,14 for every timing and treat shared-host results as provisional
 Freeze the selected source before the test split. Compare three engine
 pairs in PISA/Brain, Brain/PISA, PISA/Brain order. Each engine warms once
 and runs three serial passes and three passes each with 8 and 16 clients.
+
+## Direct document-rank lookup
+
+Registered December 9, 2026 before measuring this strategy or running any
+candidate on the test split. The dev cohort has 511 queries with at least
+three analyzed terms. A two-term specialization has limited coverage, so
+also test one independent strategy that can accelerate multi-term pivots.
+
+Start with packed variant 1. At segment open, build a rank directory for
+each term with at least 512 postings and density of at least 1/64 of
+segment documents. Each group of 64 document IDs stores a presence bitmap
+and the posting count before the group. On a seek past the first four
+positions, derive the posting ordinal from the prefix and a population
+count. Use it for block selection on long shallow seeks as well. Keep
+the original WAND comparisons and accumulation order. Include the
+additional resident directory bytes and preparation cost in the report.
+
+Compare the three packed variants and this strategy on the same 512 dev
+queries. Run three sweeps in rotating order, using the median of the three
+dev p50s for selection and rejecting any variant that changes an ordered
+top ten. Break ties by registration order. Freeze the winner before the
+held-out pairs. If a frozen trio has an out-of-band PISA control, retain
+all three pairs and repeat the whole trio after a ten-minute cooldown, up
+to three further trios within the time cap. Report every attempt.
