@@ -1,0 +1,127 @@
+"""Pin corpus bytes, separate development from test, and reserve test runs."""
+
+import hashlib
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+from quora_splits import fingerprint, guard, ledger
+
+DATASETS = {
+    "longmemeval-s": (
+        "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/"
+        "98d7416c24c778c2fee6e6f3006e7a073259d48f/longmemeval_s_cleaned.json?download=true",
+        "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442",
+    ),
+    "locomo": (
+        "https://raw.githubusercontent.com/snap-research/locomo/"
+        "3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376/data/locomo10.json",
+        "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
+    ),
+}
+LOCK = Path(__file__).with_name("memory-splits.json")
+
+
+def digest(value):
+    encoded = json.dumps(value, sort_keys=True, ensure_ascii=False).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def read_data(name, directory):
+    path = directory / f"{name}.json"
+    with path.open("rb") as handle:
+        if hashlib.file_digest(handle, "sha256").hexdigest() != DATASETS[name][1]:
+            raise ValueError(f"{name} input checksum differs from the pinned release")
+        handle.seek(0)
+        return json.load(handle)
+
+
+def split_groups(rows):
+    """Keep connected LongMemEval questions together if they share gold sessions."""
+    parents = {row["question_id"]: row["question_id"] for row in rows}
+    owner = {}
+
+    def root(key):
+        while parents[key] != key:
+            key = parents[key]
+        return key
+
+    for row in rows:
+        keys = {("question", fingerprint(row["question"]))}
+        gold = set(row["answer_session_ids"])
+        for source, turns in zip(row["haystack_session_ids"], row["haystack_sessions"], strict=True):
+            if source in gold:
+                keys.add(("id", source))
+                keys.add(("content", digest([(turn["role"], turn["content"]) for turn in turns])))
+        key = row["question_id"]
+        for match in sorted(keys):
+            left, right = sorted((root(key), root(owner.setdefault(match, key))))
+            parents[right] = left
+    return {key: root(key) for key in parents}
+
+
+def partition(name, data):
+    splits = {"dev": [], "test": []}
+    if name == "longmemeval-s":
+        members = split_groups(data)
+        for row in data:
+            group = members[row["question_id"]]
+            split = "dev" if int(digest(["brain-memory-v1", group]), 16) % 5 == 0 else "test"
+            splits[split].append(row)
+    else:
+        conversations = sorted(data, key=lambda row: hashlib.sha256(
+            ("brain-memory-v1:" + row["sample_id"]).encode()).digest())
+        splits = {"dev": conversations[:2], "test": conversations[2:]}
+    return splits
+
+
+def split_ledger(name, rows):
+    if name == "longmemeval-s":
+        questions = [{"id": row["question_id"], "text": row["question"]} for row in rows]
+    else:
+        questions = [
+            {"id": f"{row['sample_id']}:{index}", "text": item["question"]}
+            for row in rows for index, item in enumerate(row["qa"])
+        ]
+    return ledger(questions)
+
+
+def manifest(name, splits):
+    ledgers = {key: split_ledger(name, rows) for key, rows in splits.items()}
+    guard(ledgers["dev"], ledgers["test"])
+    for split, entries in ledgers.items():
+        if len(entries) != len({entry[0] for entry in entries}):
+            raise ValueError(f"{name} contains duplicate IDs in {split}")
+    return {split: {"queries": len(entries), "sha256": digest(entries)}
+            for split, entries in ledgers.items()}
+
+
+def checked_split(name, directory, split):
+    splits = partition(name, read_data(name, directory))
+    if manifest(name, splits) != json.loads(LOCK.read_text())[name]:
+        raise ValueError(f"{name} split membership or ordering differs from the committed ledger")
+    return splits[split]
+
+
+def log_test(path, specification, status, **details):
+    """Claim a test config before retrieval, even if the run is interrupted."""
+    import fcntl
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        handle.seek(0)
+        history = [json.loads(line) for line in handle if line.strip()]
+        events = [event["status"] for event in history if event["run"] == specification]
+        if status == "started" and events:
+            raise ValueError("test config already attempted in this ledger")
+        if status != "started" and events != ["started"]:
+            raise ValueError("test config has no open attempt in this ledger")
+        event = {
+            "run": specification, "status": status,
+            "time": datetime.now(timezone.utc).isoformat(timespec="seconds"), **details,
+        }
+        handle.write(json.dumps(event, sort_keys=True) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())

@@ -27,3 +27,35 @@ retrieval call, including query encoding in hybrid mode, and exclude one-time
 index loading and quality scoring. Record all three Linux load averages at the
 start and end of each pass. Run only with five-minute load below 8 and without
 another timing job. Report the median across the three runs for each percentile.
+
+# Agent-memory retrieval splits
+
+Use the pinned LongMemEval-S cleaned release and original LoCoMo-10 release.
+The URLs and input SHA-256 digests are in
+[`bench/memory_splits.py`](bench/memory_splits.py). Keep the dataset files,
+questions, retrieved transcripts, and model weights outside git. The
+[split ledger](bench/memory-splits.json) commits the number and ordered SHA-256
+digest of (question ID, normalized question fingerprint) pairs for each split.
+
+| Dataset | Development | Test | Split rule |
+| --- | --- | --- | --- |
+| LongMemEval-S cleaned | One hash bucket of connected question groups | Remaining four buckets | Join questions sharing normalized text, a gold source ID, or an exact gold transcript. SHA-256 of the version label and the group's smallest question ID determines the bucket. |
+| LoCoMo-10 | Conversations 30 and 41 | Remaining eight conversations | Sort whole conversations by SHA-256 of `brain-memory-v1:` followed by their release ID. Use the first two for development. |
+
+The loader checks the input bytes and both query lists before returning only
+the requested split. It rejects duplicate IDs and overlap by ID or normalized
+text. Normalization uses NFKC, case folding, and runs of letters or numbers.
+LongMemEval histories can reuse distractor sessions between questions. Every
+question gets its own index scope; LoCoMo indexes one whole conversation at a
+time. Neither titles nor file IDs encode relevance, and scoring joins ground
+truth only after retrieval. Never index answer strings, evidence selectors,
+answer markers, question type, or synthetic metadata derived from those fields.
+Use only development scores and errors to choose retrieval settings.
+
+Freeze code and configurations before running held-out queries. A persistent
+JSONL ledger records one started event before the first held-out query in each
+configuration and one terminal event if the run completes or reports an error.
+An interrupted run consumes its test attempt. Keep the original ledger for
+subsequent runs of the same experiment. An independent reproduction needs its
+own directory and ledger. Report aggregate results without question texts or
+transcripts.
