@@ -14,10 +14,11 @@ export XDG_CACHE_HOME="$directory/cache"
 export HF_HOME="$XDG_CACHE_HOME/huggingface"
 export HF_HUB_DISABLE_XET=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1
 export OPENBLAS_NUM_THREADS=1
+export LC_TIME=C
 export PYTHONPATH="$root/src"
 if [[ ! -x "$directory/venv/bin/python" ]]; then
     uv --no-cache venv --python 3.12 "$directory/venv"
 fi
 uv --no-cache pip install --python "$directory/venv/bin/python" \
-    fastembed==0.9.1 numpy==2.5.5 onnxruntime==1.32.0 huggingface-hub==1.33.0
+    fastembed==0.9.1 numpy==2.5.5 onnxruntime==1.32.0 huggingface-hub==1.33.0 tokenizers==0.23.3
 exec "$directory/venv/bin/python" "$root/bench/memory.py" "$directory" --fetch --split test "$@"

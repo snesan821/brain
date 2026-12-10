@@ -60,6 +60,41 @@ configuration is reserved before retrieval and logged with aggregate scores.
 [Splits and test protocol](SPLITS.md), [official LongMemEval retrieval scorer](https://github.com/xiaowu0162/LongMemEval/blob/main/src/retrieval/eval_utils.py), [BGE ONNX export, MIT](https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q), [MiniLM, Apache 2.0](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2)
 
 
+## Development
+
+On 233 LoCoMo development questions, BM25 scored 48.07% all@5 by turn,
+baseline hybrid 59.66%, and MiniLM reranking 68.67%. The variant with
+model-scored term removal and same-session neighboring turns reached 69.96%.
+The context is used for reranking. Returned IDs still identify individual
+turns. LongMemEval development BM25 scored 82.52% all@5 over 103 answerable
+questions. These figures came from development runs before the held-out
+configuration was fixed.
+
+The alternative ranker fuses passage BM25 and dense similarity, keeps the
+best spans per note, and gives a bounded bonus for matching names, dates,
+and relative time expressions. The MiniLM cross encoder scores at most two
+passages from each of 24 candidate notes. The LoCoMo variant also includes
+the adjacent turns in cross-encoder input. Rust Potion uses the existing
+native retrieval path and a separate cross-encoder arm.
+
+## Held-out results
+
+### LongMemEval-S
+
+367 answerable questions were scored. The 22 abstention cases were excluded.
+
+| Retrieval pipeline | Session any@5 | Session all@5 | Fractional session recall@5 | Session all@10 |
+| --- | ---: | ---: | ---: | ---: |
+| Python SQLite BM25 | 95.37% | 83.11% | 90.19% | 89.92% |
+| Rust Potion hybrid | 97.28% | 88.83% | 93.80% | 95.10% |
+| Rust Potion hybrid + MiniLM | 98.09% | 92.64% | 95.86% | 96.73% |
+| gbrain A2, matched public receipt | 100.00% | 95.91% | 98.38% | — |
+
+The local Rust hybrid with MiniLM gained 9.54 percentage points of all@5
+over Python BM25. It closed the multi-session gap from 67.78% to 87.78% and
+the temporal gap from 77.08% to 86.46%. Its all@5 was 3.27 points below the
+matched gbrain receipt.
+
 ## Matched LongMemEval reference
 
 Re-aggregating gbrain's same-release A2 receipt on the 367 held-out,
