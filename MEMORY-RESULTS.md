@@ -98,6 +98,11 @@ over Python BM25. It closed the multi-session gap from 67.78% to 87.78% and
 the temporal gap from 77.08% to 86.46%. Its all@5 was 3.27 points below the
 matched gbrain receipt.
 
+The Python BGE hybrid and BGE + MiniLM runs reached the four-hour CPU
+cutoff at 22:42 MST. Both attempts are logged as interrupted and have no
+complete scores. The Rust Potion hybrid and its reranker completed on the
+full held-out split. [Held-out run ledger](bench/memory-test-runs.jsonl)
+
 ### LoCoMo-10
 
 1,303 questions from eight held-out conversations were scored. The protocol
