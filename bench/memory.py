@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import importlib.metadata
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -11,12 +12,14 @@ import subprocess
 import sys
 import textwrap
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, datetime
 from math import log2
+from multiprocessing import get_context
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from types import SimpleNamespace
 from urllib.request import urlopen
 
@@ -27,23 +30,31 @@ from memory_splits import DATASETS, checked_split, digest, log_tests
 ROOT = Path(__file__).resolve().parents[1]
 CUTOFFS = (1, 5, 10, 25)
 DEPTH = max(CUTOFFS)
+LONGMEMEVAL_WORKERS = 4
 POOL = max(64, DEPTH * 3)
 MODEL_SNAPSHOTS = {
     "encoder": ("Qdrant/bge-small-en-v1.5-onnx-Q", "aa8f8b060edb00e03bfdd08813a2949946c8ba55",
                 "model_optimized.onnx"),
     "reranker": ("Xenova/ms-marco-MiniLM-L-6-v2", "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
                  "onnx/model.onnx"),
+    "potion": ("minishlab/potion-base-8M", "bf8b056651a2c21b8d2565580b8569da283cab23",
+               "model.safetensors"),
 }
 WRAP = textwrap.TextWrapper(width=1200, break_on_hyphens=False)
 CONFIGS = {
     "bm25": {"mode": "bm25"},
     "hybrid": {"mode": "hybrid"},
+    "rust-hybrid": {"mode": "rust-hybrid"},
+    "rust-rerank": {"mode": "rust-hybrid", "rerank": 0.5},
     "fusion": {"mode": "fusion", "dense_weight": 0.7},
     "rerank": {"mode": "fusion", "dense_weight": 0.7, "rerank": 0.5},
     "focus": {"mode": "fusion", "dense_weight": 0.8, "focus": True},
     "focus-rerank": {"mode": "fusion", "dense_weight": 0.8, "focus": True, "rerank": 0.5},
     "context-rerank": {"mode": "fusion", "dense_weight": 0.8, "focus": True, "rerank": 0.5,
                        "context": True},
+    "context-bm25": {"mode": "fusion", "dense_weight": 0.7, "rerank": 0.5, "context": True},
+    "context-prompt": {"mode": "fusion", "dense_weight": 0.7, "rerank": 0.5, "context": True,
+                       "prompt": True},
 }
 
 
@@ -111,6 +122,13 @@ def note_name(index):
     return "note" + "".join(chr(97 + index // 26**power % 26) for power in (2, 1, 0)) + ".md"
 
 
+def document_lines(document):
+    return [
+        line for turn in document.turns for part in WRAP.wrap(" ".join(turn.split()))
+        for line in (part, "")
+    ]
+
+
 def index_documents(db, documents):
     db.row_factory = sqlite3.Row
     for statement in store.SCHEMA:
@@ -119,11 +137,8 @@ def index_documents(db, documents):
     attributes = SimpleNamespace(st_mtime_ns=0, st_ctime_ns=0, st_size=0)
     for index, document in enumerate(documents):
         file = note_name(index)
-        lines = [
-            line for turn in document.turns for part in WRAP.wrap(" ".join(turn.split()))
-            for line in (part, "")
-        ]
-        store.add_note(db, file, file, attributes, lines, DEFAULT_PARSE, source_date=document.date.isoformat())
+        store.add_note(db, file, file, attributes, document_lines(document), DEFAULT_PARSE,
+                       source_date=document.date.isoformat())
         mapping[file] = document
     return mapping
 
@@ -150,6 +165,7 @@ def ranks(db, configs, question, backend, reranker, dates, contexts):
     lexical = search.lexical(db, question.text, POOL) if modes & {"bm25", "hybrid"} else []
     dense = hybrid.semantic(db, question.text, memory.CANDIDATES if "fusion" in modes else POOL,
                             backend=backend) if modes != {"bm25"} else []
+    prompted = None
     rewritten = {}
     groups = {}
     for name, config in configs.items():
@@ -164,9 +180,14 @@ def ranks(db, configs, question, backend, reranker, dates, contexts):
                 query = memory.focus_query(question.text, backend) if focused else memory.rewrite(question.text)
                 rewritten[focused] = search.lexical(db, query, memory.CANDIDATES)
             weight = config["dense_weight"]
-            key = (focused, weight)
+            use_prompt = config.get("prompt", False)
+            if use_prompt and prompted is None:
+                prompted = hybrid.semantic(db, memory.QUERY_PREFIX + question.text, memory.CANDIDATES,
+                                           backend=backend)
+            key = (focused, weight, use_prompt)
             if key not in groups:
-                groups[key] = memory.merge(rewritten[focused], dense, question.text, as_of=question.as_of,
+                groups[key] = memory.merge(rewritten[focused], prompted if use_prompt else dense,
+                                           question.text, as_of=question.as_of,
                                            dates=dates, dense_weight=weight)
             if "rerank" in config:
                 yield name, memory.rerank(groups[key], question.text, reranker, weight=config["rerank"],
@@ -212,6 +233,11 @@ class Score:
         self.groups["overall"].append(scored)
         self.groups[question.label].append(scored)
 
+    def extend(self, other):
+        self.incomplete_gold += other.incomplete_gold
+        for label, rows in other.groups.items():
+            self.groups[label].extend(rows)
+
     def result(self):
         groups = {}
         for label, group in self.groups.items():
@@ -254,14 +280,23 @@ def model_snapshot(kind):
     )
 
 
-def load_models(configs):
-    backend = None
-    if any(config["mode"] != "bm25" for config in configs.values()):
-        numpy, encoder = hybrid.load_encoder(model_path=model_snapshot("encoder"))
-        backend = numpy, EncoderCache(encoder)
-    reranker = None
+def assets(configs):
+    kinds = []
+    if any(config["mode"] in ("hybrid", "fusion") for config in configs.values()):
+        kinds.append("encoder")
+    if any(config["mode"] == "rust-hybrid" for config in configs.values()):
+        kinds.append("potion")
     if any("rerank" in config for config in configs.values()):
-        reranker = memory.load_reranker(model_path=model_snapshot("reranker"))
+        kinds.append("reranker")
+    return {kind: model_snapshot(kind) for kind in kinds}
+
+
+def load_models(paths):
+    backend = None
+    if "encoder" in paths:
+        numpy, encoder = hybrid.load_encoder(model_path=paths["encoder"])
+        backend = numpy, EncoderCache(encoder)
+    reranker = memory.load_reranker(model_path=paths["reranker"]) if "reranker" in paths else None
     return backend, reranker
 
 
@@ -275,36 +310,94 @@ def adjacent_turns(mapping):
     }
 
 
-def evaluate(name, rows, configs, backend, reranker):
+def rust_scores(paths, documents, questions, configs, scores, reranker):
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("BRAIN_")}
+    environment["RAYON_NUM_THREADS"] = "2"
+    with TemporaryDirectory(prefix="index-", dir=paths["scratch"]) as directory:
+        root = Path(directory)
+        notes = root / "notes"
+        notes.mkdir()
+        config = root / "brain.toml"
+        config.write_text("", encoding="utf-8")
+        environment["XDG_CONFIG_HOME"] = str(root)
+        mapping = {note_name(index): document for index, document in enumerate(documents)}
+        for name, document in mapping.items():
+            (notes / name).write_text("\n".join(document_lines(document)), encoding="utf-8")
+        args = [paths["binary"], "--corpus", notes, "--db", root / "index.sqlite3", "--config", config, "--json"]
+        dates = {file: item.date for file, item in mapping.items()}
+        for command in ("index", "embed"):
+            options = ["--model-dir", paths["potion"]] if command == "embed" else []
+            subprocess.run([*args, command, *options], check=True, stdout=subprocess.DEVNULL, env=environment)
+        for question in questions:
+            output = subprocess.check_output([
+                *args, "find", "--hybrid", "--model-dir", paths["potion"], "--limit", str(POOL), "--", question.text,
+            ], text=True, env=environment)
+            ranking = json.loads(output)
+            if ranking["mode"] != "potion-hybrid":
+                raise ValueError("Rust binary did not use Potion hybrid retrieval")
+            hits = ranking["hits"]
+            for name, config in configs.items():
+                results = hits
+                if "rerank" in config:
+                    groups = memory.merge([], hits, question.text, as_of=question.as_of, dates=dates, dense_weight=1)
+                    results = memory.rerank(groups, question.text, reranker, weight=config["rerank"])
+                scores[name].add(question, mapping, results)
+
+
+def score_rows(name, rows, configs, paths):
+    backend, reranker = load_models(paths)
     cases = longmemeval_cases(rows) if name == "longmemeval-s" else locomo_cases(rows)
     scores = {config: Score() for config in configs}
+    rust_configs = {key: config for key, config in configs.items() if config["mode"] == "rust-hybrid"}
+    python_configs = {key: config for key, config in configs.items() if key not in rust_configs}
     total = len(rows) if name == "longmemeval-s" else sum(len(row["qa"]) for row in rows)
     scored = 0
     for count, (documents, questions) in enumerate(cases, 1):
-        if count % 20 == 0:
-            print(f"{name}: processed {count - 1} of {len(rows)} histories", file=sys.stderr)
+        if count % 10 == 0:
+            print(f"{name}: processed {count - 1} of {len(rows)} assigned histories", file=sys.stderr)
         if not questions:
             continue
         scored += len(questions)
+        if rust_configs:
+            rust_scores(paths, documents, questions, rust_configs, scores, reranker)
+        if not python_configs:
+            continue
         with closing(sqlite3.connect(":memory:")) as db:
             mapping = index_documents(db, documents)
             if backend is not None:
                 hybrid.embed(db, backend=backend)
             dates = {file: item.date for file, item in mapping.items()}
             contexts = adjacent_turns(mapping) if name == "locomo" and any(
-                config.get("context") for config in configs.values()
+                config.get("context") for config in python_configs.values()
             ) else None
             for question in questions:
-                for config, hits in ranks(db, configs, question, backend, reranker, dates, contexts):
+                for config, hits in ranks(db, python_configs, question, backend, reranker, dates, contexts):
                     scores[config].add(question, mapping, hits)
-    results = {key: score.result() for key, score in scores.items()}
-    for result in results.values():
-        result["excluded_questions"] = total - scored
-    return results
+    return scores, total - scored
+
+
+def evaluate(name, rows, configs, paths):
+    if name == "longmemeval-s" and paths:
+        # Fixed shards keep embedding batches independent of worker scheduling.
+        with ProcessPoolExecutor(max_workers=LONGMEMEVAL_WORKERS, mp_context=get_context("spawn")) as pool:
+            futures = [
+                pool.submit(score_rows, name, rows[start::LONGMEMEVAL_WORKERS], configs, paths)
+                for start in range(LONGMEMEVAL_WORKERS)
+            ]
+            parts = [future.result() for future in futures]
+    else:
+        parts = [score_rows(name, rows, configs, paths)]
+    scores = {key: Score() for key in configs}
+    for part, _ in parts:
+        for key, score in part.items():
+            scores[key].extend(score)
+    excluded = sum(count for _, count in parts)
+    return {key: {**score.result(), "excluded_questions": excluded} for key, score in scores.items()}
 
 
 def implementation():
-    files = sorted((ROOT / "src" / "brain_cli").glob("*.py"))
+    source = ROOT / "src" / "brain_cli"
+    files = [*sorted(source.glob("*.py")), source / "query_unicode.txt"]
     files.extend(ROOT / "bench" / name for name in (
         "memory.py", "memory_splits.py", "memory-splits.json", "quora_splits.py"
     ))
@@ -312,7 +405,11 @@ def implementation():
 
 
 def run(name, args):
-    configs = {key: CONFIGS[key] for key in dict.fromkeys(args.config or CONFIGS)}
+    selected = "context-rerank" if name == "locomo" else "rerank"
+    defaults = ("bm25", "hybrid", selected)
+    configs = {key: CONFIGS[key] for key in dict.fromkeys(args.config or defaults)}
+    if any(config["mode"] == "rust-hybrid" for config in configs.values()) and args.rust_bin is None:
+        raise ValueError("Rust profiles require --rust-bin pointing to a built brain executable")
     if args.fetch:
         fetch_data(name, args.directory)
     rows = checked_split(name, args.directory, args.split)
@@ -324,9 +421,12 @@ def run(name, args):
         }
         for key, config in configs.items()
     }
-    backend, reranker = load_models(configs)
+    paths = assets(configs)
+    if "potion" in paths:
+        paths["binary"] = str(args.rust_bin.resolve(strict=True))
+        paths["scratch"] = str(args.directory.resolve())
     if args.split == "dev":
-        return evaluate(name, rows, configs, backend, reranker)
+        return evaluate(name, rows, configs, paths)
 
     status = subprocess.check_output(
         ["git", "status", "--porcelain", "--", "bench", "src/brain_cli"], cwd=ROOT, text=True
@@ -335,13 +435,16 @@ def run(name, args):
         raise ValueError("commit the benchmark and search code before held-out evaluation")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     versions = {"python": sys.version.split()[0], "sqlite": sqlite3.sqlite_version}
-    if backend:
+    if "encoder" in paths or "reranker" in paths:
         for package in ("fastembed", "numpy", "onnxruntime", "huggingface-hub"):
             versions[package] = importlib.metadata.version(package)
+    if "binary" in paths:
+        with Path(paths["binary"]).open("rb") as handle:
+            versions["rust_bin_sha256"] = hashlib.file_digest(handle, "sha256").hexdigest()
     log_tests(ledger, [(spec, {"config": key, "revision": revision, "versions": versions})
                        for key, spec in specs.items()], "started")
     try:
-        results = evaluate(name, rows, configs, backend, reranker)
+        results = evaluate(name, rows, configs, paths)
     except BaseException as error:
         log_tests(ledger, [(spec, {"config": key, "error": type(error).__name__})
                            for key, spec in specs.items()], "failed")
@@ -355,6 +458,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="directory with the pinned benchmark files")
     parser.add_argument("--benchmark", action="append", choices=DATASETS)
+    parser.add_argument("--rust-bin", type=Path, help="path to the built Rust brain executable")
     parser.add_argument("--fetch", action="store_true", help="download missing public inputs")
     parser.add_argument("--split", default="dev", choices=("dev", "test"))
     parser.add_argument("--config", action="append", choices=CONFIGS)

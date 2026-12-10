@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
-    echo "Usage: $0 WORK_DIRECTORY [--split dev|test] [--benchmark NAME] [--config NAME]" >&2
+    echo "Usage: $0 WORK_DIRECTORY [--split dev|test] [--benchmark NAME] [--config NAME] [--rust-bin PATH]" >&2
     exit 2
 fi
 

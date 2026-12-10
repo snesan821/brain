@@ -59,3 +59,9 @@ An interrupted run consumes its test attempt. Keep the original ledger for
 subsequent runs of the same experiment. An independent reproduction needs its
 own directory and ledger. Report aggregate results without question texts or
 transcripts.
+
+The default held-out configurations are BM25, Python BGE hybrid, and the
+MiniLM reranker. LongMemEval uses the reranker on isolated passages. LoCoMo
+uses the development-selected variant with embedded query trimming and
+neighboring turns from the same session. The Rust Potion hybrid and its
+reranker can be measured as additional predeclared configurations.

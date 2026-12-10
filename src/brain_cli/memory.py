@@ -10,6 +10,7 @@ RERANKER = "Xenova/ms-marco-MiniLM-L-6-v2"
 CANDIDATES = 200
 DENSE_WEIGHT = 0.7
 RERANK_WEIGHT = 0.5
+QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 QUESTION_WORDS = set(
     "a about am an and are as at be been can could did do does for from had has have how i "
     "in is it me my of on or our should that the their them there they this to was we were what "
