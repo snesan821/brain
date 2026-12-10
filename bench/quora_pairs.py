@@ -57,6 +57,8 @@ def verify_scores(args, output, field, evaluate, expected, env):
         subprocess.run([evaluate, "keyword", corpus, index], env=env, check=True)
         subprocess.run([field, "build-scored", index], env=env, check=True)
         flags = ["--prune-bm25"] if args.prune_bm25 else []
+        if args.full_depth:
+            flags.append("--full-depth")
         parity = json.loads(subprocess.check_output(
             [evaluate, "verify-scores", index, raw, "--rankings", ranks, *flags], env=env,
         ))
@@ -78,7 +80,10 @@ def run():
     parser.add_argument("--temperature", type=Path)
     parser.add_argument("--prune-bm25", action="store_true")
     parser.add_argument("--parity-only", action="store_true", help="verify ranks and score bits without timing")
+    parser.add_argument("--full-depth", action="store_true", help="compare with the all-matches reference")
     args = parser.parse_args()
+    if args.full_depth and not args.parity_only:
+        parser.error("--full-depth requires --parity-only")
     if bool(args.field) != bool(args.evaluate):
         parser.error("--field and --evaluate must be supplied together")
     if not args.parity_only and package_version("pyterrier-pisa") != "0.4.9":

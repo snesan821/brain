@@ -16,6 +16,7 @@ use clap::{Parser, Subcommand};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use tantivy::Index;
 
 #[derive(Parser)]
 struct Args {
@@ -38,6 +39,9 @@ enum Task {
         /// Write the ordered top 11 document IDs per query.
         #[arg(long)]
         rankings: Option<PathBuf>,
+        /// Compare top-11 IDs and bits with a reference that returns every match.
+        #[arg(long)]
+        full_depth: bool,
     },
     Vectors {
         snapshot: PathBuf,
@@ -111,13 +115,33 @@ fn prepare_keyword(input: &Path, index: &Path) -> Result<()> {
     builder.commit()
 }
 
-fn verify_scores(index: &Path, queries: &Path, prune: bool, rankings: Option<&Path>) -> Result<()> {
+fn verify_scores(
+    index: &Path,
+    queries: &Path,
+    prune: bool,
+    rankings: Option<&Path>,
+    full_depth: bool,
+) -> Result<()> {
     let queries: Vec<String> = serde_json::from_reader(BufReader::new(File::open(queries)?))?;
     let reference = Keyword::open(index)?;
     let scored = Keyword::open_scored_bm25(index)?;
     let pruned = prune
         .then(|| Keyword::open_pruned_bm25(index))
         .transpose()?;
+    let full_pool = if full_depth {
+        // With room for every document, the reference collector never raises its cutoff.
+        let segments = Index::open_in_dir(index)?.searchable_segment_metas()?;
+        Some(
+            segments
+                .iter()
+                .map(|segment| segment.max_doc() as usize)
+                .sum::<usize>(),
+        )
+    } else {
+        None
+    };
+    let mut full_ids = 0;
+    let mut full_bits = 0;
     let mut ranks = Vec::new();
     let limits = [11, Fusion::default().candidates];
     for (i, query) in queries.iter().enumerate() {
@@ -138,18 +162,32 @@ fn verify_scores(index: &Path, queries: &Path, prune: bool, rankings: Option<&Pa
                     i + 1
                 );
             }
-            if limit == 11 && rankings.is_some() {
-                ranks.push(actual.into_iter().map(|hit| hit.id).collect::<Vec<_>>());
+            if limit == 11 {
+                if let Some(pool) = full_pool {
+                    let exhaustive = reference.search_with(query, pool, Lexical::BM25)?;
+                    let top = exhaustive.iter().take(limit);
+                    full_ids +=
+                        usize::from(actual.iter().map(|h| h.id).eq(top.clone().map(|h| h.id)));
+                    full_bits += usize::from(actual.iter().map(bits).eq(top.map(bits)));
+                }
+                if rankings.is_some() {
+                    ranks.push(actual.into_iter().map(|hit| hit.id).collect::<Vec<_>>());
+                }
             }
         }
     }
     if let Some(path) = rankings {
         serde_json::to_writer(File::create(path)?, &ranks)?;
     }
-    println!(
-        "{}",
-        json!({"identical_queries": queries.len(), "limits": limits, "pruned": prune})
-    );
+    let mut result = json!({"identical_queries": queries.len(), "limits": limits, "pruned": prune});
+    if let Some(pool) = full_pool {
+        result["full_depth"] = json!({
+            "pool": pool,
+            "same_top_11_ids": full_ids,
+            "same_top_11_ids_and_bits": full_bits,
+        });
+    }
+    println!("{result}");
     Ok(())
 }
 
@@ -410,7 +448,14 @@ fn main() -> Result<()> {
             queries,
             prune_bm25,
             rankings,
-        } => verify_scores(&index, &queries, prune_bm25, rankings.as_deref()),
+            full_depth,
+        } => verify_scores(
+            &index,
+            &queries,
+            prune_bm25,
+            rankings.as_deref(),
+            full_depth,
+        ),
         Task::Recall { model } => recall(&model),
         Task::Keyword { input, index } => prepare_keyword(&input, &index),
         Task::Vectors {
