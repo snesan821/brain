@@ -44,6 +44,9 @@ per session, with passages bounded by dialogue turns. LoCoMo uses one note per
 turn, including the release's image captions where supplied. The adapted text
 contains speaker labels. Session timestamps are available to the new ranker.
 The source maps used to score turn or session IDs stay outside the index.
+LongMemEval-M is unmeasured because the pinned file is 2.74 GB and exceeds
+the run's 1 GB scratch target. The oracle variant already contains only
+evidence sessions. [Pinned dataset files, accessed 2026-12-09](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/tree/98d7416c24c778c2fee6e6f3006e7a073259d48f), [official variant descriptions](https://github.com/xiaowu0162/LongMemEval#-dataset-format)
 
 All metrics are macro-averaged over questions. Any@k credits one or more
 relevant IDs. All@k requires every relevant ID. Fractional recall@k counts the
@@ -94,6 +97,24 @@ The local Rust hybrid with MiniLM gained 9.54 percentage points of all@5
 over Python BM25. It closed the multi-session gap from 67.78% to 87.78% and
 the temporal gap from 77.08% to 86.46%. Its all@5 was 3.27 points below the
 matched gbrain receipt.
+
+### LoCoMo-10
+
+1,303 questions from eight held-out conversations were scored. The protocol
+excluded 385 adversarial or evidence-free questions. Nine scored questions
+had at least one unmatchable released turn ID.
+
+| Retrieval pipeline | Turn any@5 | Turn all@5 | Fractional turn recall@5 | Fractional turn recall@25 | Session all@5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Python SQLite BM25 | 52.26% | 42.21% | 46.47% | 64.20% | 73.83% |
+| Python BGE hybrid | 63.16% | 50.35% | 55.89% | 75.82% | 77.82% |
+| BGE + query trimming + contextual MiniLM | 72.29% | 58.40% | 64.80% | 73.87% | 80.05% |
+
+The contextual ranker gained 8.06 percentage points in turn all@5 over the
+BGE baseline. Fractional recall@25 fell 1.95 points. Multi-hop questions
+still had the lowest turn all@5, at 13.75%. SuperLazy's 79.3% fractional
+turn recall@5 uses all ten conversations. The eight-conversation result
+here does not establish a leaderboard rank. [SuperLazy, accessed 2026-12-09](https://www.superlazy.in/research/retrieval-recall), [held-out run ledger](bench/memory-test-runs.jsonl)
 
 ## Matched LongMemEval reference
 
