@@ -215,15 +215,9 @@ struct RankWord {
     before: u32,
 }
 
-struct DenseTerm {
-    words: Box<[RankWord]>,
-    // Pruned readers retain the IDs already decoded to build the rank directory.
-    docs: Box<[u32]>,
-}
-
 pub(super) struct Segment {
-    ranks: HashMap<usize, DenseTerm>,
-    observed: Option<Maxima>,
+    ranks: HashMap<usize, Box<[RankWord]>>,
+    observed: Option<Pruning>,
     bytes: OwnedBytes,
     keys: usize,
     bounds: usize,
@@ -232,7 +226,8 @@ pub(super) struct Segment {
     scores: usize,
 }
 
-struct Maxima {
+struct Pruning {
+    docs: Vec<u32>,
     terms: Vec<f32>,
     blocks: Vec<f32>,
 }
@@ -264,6 +259,7 @@ impl List<'_> {
     };
 
     // Number of postings strictly before target, also the insertion ordinal.
+    #[inline(always)]
     fn ordinal(&self, target: u32) -> usize {
         let Some(word) = self.rank.get(target as usize / 64) else {
             return self.scores.len();
@@ -318,6 +314,7 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    #[inline(never)]
     fn load(&mut self, index: usize) {
         if !self.list.cached_docs.is_empty() || self.decoded_block == index {
             return;
@@ -375,7 +372,7 @@ impl<'a> Cursor<'a> {
             .unwrap_or(f32::INFINITY)
     }
 
-    #[inline]
+    #[inline(always)]
     fn shallow_seek(&mut self, target: u32) {
         if self.last() < target {
             if !self.list.rank.is_empty() {
@@ -399,25 +396,69 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    // A shallow seek can leave the bound ahead of the posting. Never
+    // search below either position, even when the next pivot is earlier.
+    #[inline(always)]
+    fn seek_cached(&mut self, target: u32) {
+        let start = self.pos.max(self.bound * BLOCK_LEN);
+        let docs = self.list.cached_docs;
+        let pos = if !self.list.rank.is_empty() {
+            self.list.ordinal(target).max(start)
+        } else {
+            start + Self::cached_offset(&docs[start..], target)
+        };
+        self.set_position(pos, target);
+    }
+
+    // Short skips usually end in the next four IDs. Bound the linear work
+    // on longer sparse jumps before switching to binary search.
+    #[inline(always)]
+    fn cached_offset(docs: &[u32], target: u32) -> usize {
+        let mut p = 0;
+        while let Some(group) = docs[p..].first_chunk::<4>() {
+            if group[3] >= target {
+                return p + prefix_len(group, target);
+            }
+            p += 4;
+            if p >= 16 {
+                break;
+            }
+        }
+        p + docs[p..].partition_point(|&d| d < target)
+    }
+
+    #[inline(always)]
+    fn set_position(&mut self, pos: usize, target: u32) {
+        self.pos = pos;
+        self.doc = self
+            .list
+            .cached_docs
+            .get(pos)
+            .copied()
+            .unwrap_or(TERMINATED);
+        if self.last < target {
+            self.set_block(pos / BLOCK_LEN);
+        }
+    }
+
+    #[inline(always)]
+    fn skip_cached(&mut self, target: u32) {
+        // A rejected block always moves strictly past the current document.
+        let start = self.pos + 1;
+        if let Some(group) = self.list.cached_docs[start..].first_chunk::<4>()
+            && group[3] >= target
+            && self.bound == self.pos / BLOCK_LEN
+        {
+            self.set_position(start + prefix_len(group, target), target);
+        } else {
+            self.seek_cached(target);
+        }
+    }
+
     #[inline]
     fn seek(&mut self, target: u32) {
         if !self.list.cached_docs.is_empty() {
-            // A previous shallow seek can leave the bound ahead of the posting.
-            let pos = self
-                .list
-                .ordinal(target)
-                .max(self.bound * BLOCK_LEN)
-                .max(self.pos);
-            if self.last < target {
-                self.set_block(pos / BLOCK_LEN);
-            }
-            self.pos = pos;
-            self.doc = self
-                .list
-                .cached_docs
-                .get(pos)
-                .copied()
-                .unwrap_or(TERMINATED);
+            self.seek_cached(target);
             return;
         }
         self.shallow_seek(target);
@@ -440,11 +481,18 @@ impl<'a> Cursor<'a> {
         };
     }
 
-    #[inline]
+    #[inline(always)]
     fn advance(&mut self) {
         self.pos += 1;
         if self.pos == self.list.scores.len() {
             self.doc = TERMINATED;
+            return;
+        }
+        if !self.list.cached_docs.is_empty() {
+            self.doc = self.list.cached_docs[self.pos];
+            if self.bound != self.pos / BLOCK_LEN {
+                self.set_block(self.pos / BLOCK_LEN);
+            }
             return;
         }
         let offset = self.pos % BLOCK_LEN;
@@ -461,14 +509,20 @@ impl<'a> Cursor<'a> {
     }
 }
 
+// The fourth ID is known to reach the target.
+#[inline(always)]
+fn prefix_len(group: &[u32; 4], target: u32) -> usize {
+    usize::from(group[0] < target) + usize::from(group[1] < target) + usize::from(group[2] < target)
+}
+
 #[inline]
 fn posting_position(block: &[u32], target: u32) -> usize {
     if block.first().is_some_and(|doc| *doc >= target) {
         return 0;
     }
-    let passed = if let Some([_, second, third, fourth]) = block.first_chunk::<4>() {
-        if *fourth >= target {
-            return 1 + usize::from(*second < target) + usize::from(*third < target);
+    let passed = if let Some(group) = block.first_chunk::<4>() {
+        if group[3] >= target {
+            return prefix_len(group, target);
         }
         4
     } else {
@@ -565,101 +619,84 @@ impl Segment {
             docs,
             scores,
         };
-        segment.ranks = segment.build_ranks(reader.max_doc(), prune)?;
-        if prune {
-            segment.observed = Some(segment.measure_maxima()?);
-        }
+        segment.prepare(reader.max_doc(), prune)?;
         Ok(Some(segment))
     }
 
-    fn build_ranks(
-        &self,
-        max_doc: u32,
-        cache_docs: bool,
-    ) -> Result<HashMap<usize, DenseTerm>> {
+    fn prepare(&mut self, max_doc: u32, prune: bool) -> Result<()> {
         let raw = self.bytes.as_slice();
-        let keys = &raw[self.keys..self.bounds];
+        let entries = raw[HEADER..self.keys].as_chunks::<TERM>().0;
         let words = (max_doc as usize).div_ceil(64);
         let mut ranks = HashMap::new();
-        for entry in raw[HEADER..self.keys].as_chunks::<TERM>().0 {
-            let first = word(entry, 16);
-            let count = word(entry, 20)
-                .checked_sub(first)
-                .context("invalid scored posting count")?;
-            if (count as usize) < words.max(512) {
-                continue;
-            }
-            let key = keys
-                .get(word(entry, 8) as usize..word(entry, 12) as usize)
-                .context("invalid scored posting term key")?;
-            let list = self.list(key)?;
-            ensure!(
-                list.scores.len() == count as usize,
-                "invalid scored posting list"
-            );
-            let mut cursor = Cursor::new(list);
-            let mut directory = vec![RankWord::default(); words];
-            let mut docs = Vec::with_capacity(if cache_docs { count as usize } else { 0 });
-            while cursor.doc != TERMINATED {
-                let slot = directory
-                    .get_mut(cursor.doc as usize / 64)
-                    .context("scored document outside segment")?;
-                slot.present |= 1u64 << (cursor.doc % 64);
-                if cache_docs {
-                    docs.push(cursor.doc);
-                }
-                cursor.advance();
-            }
-            let mut total = 0;
-            for slot in &mut directory {
-                slot.before = total;
-                total += slot.present.count_ones();
-            }
-            ensure!(total == count, "invalid scored document ordinals");
-            ranks.insert(
-                first as usize,
-                DenseTerm {
-                    words: directory.into_boxed_slice(),
-                    docs: docs.into_boxed_slice(),
-                },
-            );
-        }
-        Ok(ranks)
-    }
-
-    fn measure_maxima(&self) -> Result<Maxima> {
-        let raw = self.bytes.as_slice();
-        let scores = raw[self.scores..].as_chunks::<4>().0;
-        let mut maxima = Maxima {
-            terms: Vec::with_capacity((self.keys - HEADER) / TERM),
+        // Align IDs with the existing score ordinals. The pruned reader visits
+        // every block once at open, sharing its decode with the dense ranks.
+        let mut observed = prune.then(|| Pruning {
+            terms: Vec::with_capacity(entries.len()),
             blocks: vec![0.0; (self.offsets - self.bounds) / BOUND],
-        };
-        for entry in raw[HEADER..self.keys].as_chunks::<TERM>().0 {
+            docs: vec![0; (raw.len() - self.scores) / 4],
+        });
+        for (ordinal, entry) in entries.iter().enumerate() {
             let start = word(entry, 16) as usize;
             let end = word(entry, 20) as usize;
-            let scores = scores
-                .get(start..end)
-                .context("invalid scored posting list")?;
-            let first = word(entry, 24) as usize;
-            let blocks = maxima
-                .blocks
-                .get_mut(first..first + scores.len() / BLOCK_LEN + 1)
-                .context("invalid scored block bounds")?;
-            let mut max: f32 = 0.0;
-            for (block, scores) in blocks.iter_mut().zip(scores.chunks(BLOCK_LEN)) {
-                // Nonnegative BM25 scores have the same IEEE-754 bit and numeric order.
-                let bits = scores
-                    .iter()
-                    .copied()
-                    .map(u32::from_le_bytes)
-                    .max()
-                    .unwrap();
-                *block = f32::from_bits(bits);
-                max = max.max(*block);
+            let count = end
+                .checked_sub(start)
+                .context("invalid scored posting count")?;
+            let dense = count >= words.max(512);
+            if !dense && !prune {
+                continue;
             }
-            maxima.terms.push(max);
+            ensure!(count != 0, "invalid scored posting list");
+            ensure!(
+                word(entry, 8) <= word(entry, 12)
+                    && word(entry, 12) as usize <= self.bounds - self.keys,
+                "invalid scored posting term key"
+            );
+            let list = self.postings(ordinal, entry)?;
+            let mut cursor = Cursor::new(list);
+            let mut directory = vec![RankWord::default(); if dense { words } else { 0 }];
+            let mut max = 0.0f32;
+            for (i, scores) in list.scores.chunks(BLOCK_LEN).enumerate() {
+                cursor.load(i);
+                let docs = &cursor.decoded[..scores.len()];
+                if let Some(cache) = &mut observed {
+                    let offset = start + i * BLOCK_LEN;
+                    cache.docs[offset..offset + docs.len()].copy_from_slice(docs);
+                    // Nonnegative BM25 scores have the same IEEE-754 bit and numeric order.
+                    let bits = scores
+                        .iter()
+                        .copied()
+                        .map(u32::from_le_bytes)
+                        .max()
+                        .unwrap();
+                    let upper = f32::from_bits(bits);
+                    cache.blocks[word(entry, 24) as usize + i] = upper;
+                    max = max.max(upper);
+                }
+                if dense {
+                    for &doc in docs {
+                        let slot = directory
+                            .get_mut(doc as usize / 64)
+                            .context("scored document outside segment")?;
+                        slot.present |= 1u64 << (doc % 64);
+                    }
+                }
+            }
+            if let Some(cache) = &mut observed {
+                cache.terms.push(max);
+            }
+            if dense {
+                let mut total = 0;
+                for slot in &mut directory {
+                    slot.before = total;
+                    total += slot.present.count_ones();
+                }
+                ensure!(total as usize == count, "invalid scored document ordinals");
+                ranks.insert(start, directory.into_boxed_slice());
+            }
         }
-        Ok(maxima)
+        self.ranks = ranks;
+        self.observed = observed;
+        Ok(())
     }
 
     fn list(&self, term: &[u8]) -> Result<List<'_>> {
@@ -668,10 +705,6 @@ impl Segment {
         let entries = raw[HEADER..self.keys].as_chunks::<TERM>().0;
         let first = entries.partition_point(|entry| wide(entry, 0) < hash);
         let keys = &raw[self.keys..self.bounds];
-        let bounds = raw[self.bounds..self.offsets].as_chunks::<BOUND>().0;
-        let offsets = raw[self.offsets..self.docs].as_chunks::<4>().0;
-        let docs = &raw[self.docs..self.scores];
-        let scores = raw[self.scores..].as_chunks::<4>().0;
         for (ordinal, entry) in entries.iter().enumerate().skip(first) {
             if wide(entry, 0) != hash {
                 break;
@@ -680,43 +713,52 @@ impl Segment {
                 .get(word(entry, 8) as usize..word(entry, 12) as usize)
                 .context("invalid scored posting term key")?;
             if key == term {
-                let range = word(entry, 16) as usize..word(entry, 20) as usize;
-                let scores = scores
-                    .get(range.clone())
-                    .context("invalid scored posting list")?;
-                let first = word(entry, 24) as usize;
-                let blocks = scores.len() / BLOCK_LEN + 1;
-                let bounds = bounds
-                    .get(first..)
-                    .and_then(|tail| tail.get(..blocks))
-                    .context("invalid scored block bounds")?;
-                let (docs, offsets) = if offsets.is_empty() {
-                    (&docs[range.start * 4..range.end * 4], &[][..])
-                } else {
-                    (docs, &offsets[first..=first + blocks])
-                };
-                let max = f32::from_bits(word(entry, 28));
-                let dense = self.ranks.get(&range.start);
-                return Ok(List {
-                    rank: dense.map_or(&[], |d| &d.words),
-                    cached_docs: dense.map_or(&[], |d| &d.docs),
-                    docs,
-                    offsets,
-                    scores,
-                    bounds,
-                    max,
-                    observed_max: self
-                        .observed
-                        .as_ref()
-                        .map_or(f32::INFINITY, |m| m.terms[ordinal]),
-                    observed_blocks: self
-                        .observed
-                        .as_ref()
-                        .map_or(&[], |m| &m.blocks[first..first + blocks]),
-                });
+                return self.postings(ordinal, entry);
             }
         }
         Ok(List::EMPTY)
+    }
+
+    fn postings(&self, ordinal: usize, entry: &[u8; TERM]) -> Result<List<'_>> {
+        let raw = self.bytes.as_slice();
+        let bounds = raw[self.bounds..self.offsets].as_chunks::<BOUND>().0;
+        let offsets = raw[self.offsets..self.docs].as_chunks::<4>().0;
+        let docs = &raw[self.docs..self.scores];
+        let scores = raw[self.scores..].as_chunks::<4>().0;
+        let range = word(entry, 16) as usize..word(entry, 20) as usize;
+        let scores = scores
+            .get(range.clone())
+            .context("invalid scored posting list")?;
+        let first = word(entry, 24) as usize;
+        let blocks = scores.len() / BLOCK_LEN + 1;
+        let bounds = bounds
+            .get(first..)
+            .and_then(|tail| tail.get(..blocks))
+            .context("invalid scored block bounds")?;
+        let (docs, offsets) = if offsets.is_empty() {
+            (&docs[range.start * 4..range.end * 4], &[][..])
+        } else {
+            (docs, &offsets[first..=first + blocks])
+        };
+        let max = f32::from_bits(word(entry, 28));
+        let dense = self.ranks.get(&range.start);
+        Ok(List {
+            rank: dense.map_or(&[], Box::as_ref),
+            cached_docs: self.observed.as_ref().map_or(&[], |m| &m.docs[range]),
+            docs,
+            offsets,
+            scores,
+            bounds,
+            max,
+            observed_max: self
+                .observed
+                .as_ref()
+                .map_or(f32::INFINITY, |m| m.terms[ordinal]),
+            observed_blocks: self
+                .observed
+                .as_ref()
+                .map_or(&[], |m| &m.blocks[first..first + blocks]),
+        })
     }
 
     pub(super) fn retrieve<'a>(
@@ -864,6 +906,7 @@ fn visit_buffered(cursors: &mut [Cursor<'_>], collector: &mut Collector<'_>) {
     }
 }
 
+#[inline(never)]
 fn exclusive<const SIMD: bool>(
     cursor: &mut Cursor<'_>,
     fence: u32,
@@ -931,7 +974,82 @@ impl Head {
     }
 }
 
+// Bounds for the sorted prefix before the WAND pivot. A snapshot can
+// be extended through the pivot and its ties without altering the prefix.
+#[derive(Clone, Copy)]
+struct Prefix {
+    upper: f32,
+    last: u32,
+    strongest: usize,
+    max: f32,
+}
+
+impl Prefix {
+    const EMPTY: Self = Self {
+        upper: 0.0,
+        last: TERMINATED,
+        strongest: 0,
+        max: 0.0,
+    };
+
+    #[inline(always)]
+    fn include(&mut self, i: usize, head: Head) {
+        self.upper += head.upper;
+        self.last = self.last.min(head.last);
+        // WAND picks the rightmost head on ties.
+        if head.max >= self.max {
+            self.strongest = i;
+            self.max = head.max;
+        }
+    }
+
+    #[inline]
+    fn refresh(&mut self, heads: &mut [Head], cursors: &mut [Cursor<'_>], target: u32) {
+        self.upper = 0.0;
+        self.last = TERMINATED;
+        for head in heads {
+            if head.last < target {
+                let cursor = &mut cursors[head.cursor];
+                cursor.shallow_seek(target);
+                head.refresh(cursor);
+            }
+            self.upper += head.upper;
+            self.last = self.last.min(head.last);
+        }
+    }
+}
+
 fn visit_wand<const SIMD: bool>(cursors: &mut [Cursor<'_>], collector: &mut Collector<'_>) {
+    // All lists come from the same segment and share its preparation mode.
+    let cached = cursors
+        .first()
+        .is_some_and(|c| !c.list.cached_docs.is_empty());
+    if cached {
+        #[cfg(target_arch = "x86_64")]
+        if is_x86_feature_detected!("popcnt") {
+            // The feature check covers the dense rank probes in this traversal.
+            return unsafe { visit_popcnt::<SIMD>(cursors, collector) };
+        }
+        wand::<SIMD, true>(cursors, collector);
+    } else {
+        wand::<SIMD, false>(cursors, collector);
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "popcnt")]
+unsafe fn visit_popcnt<const SIMD: bool>(
+    cursors: &mut [Cursor<'_>],
+    collector: &mut Collector<'_>,
+) {
+    wand::<SIMD, true>(cursors, collector);
+}
+
+#[inline(always)]
+fn wand<const SIMD: bool, const CACHED: bool>(
+    cursors: &mut [Cursor<'_>],
+    collector: &mut Collector<'_>,
+) {
     let mut order = [Head {
         cursor: 0,
         last: TERMINATED,
@@ -950,104 +1068,121 @@ fn visit_wand<const SIMD: bool>(cursors: &mut [Cursor<'_>], collector: &mut Coll
         };
     }
     sort_docs(&mut order[..len]);
-    loop {
-        let mut limit = 0.0;
-        let Some(first) = order[..len].iter().position(|head| {
-            limit += head.max;
-            limit > collector.threshold
-        }) else {
-            return;
-        };
-        let target = order[first].doc;
-        if target == TERMINATED {
-            return;
-        }
-        let mut count = first + 1;
-        while count < len && order[count].doc == target {
-            count += 1;
-        }
-        let fence = if count < len {
-            order[count].doc
-        } else {
-            TERMINATED
-        };
-        if count == 1 {
-            let cursor = &mut cursors[order[0].cursor];
-            let ended = exclusive::<SIMD>(cursor, fence, collector);
-            order[0].refresh(cursor);
+    'pivot: loop {
+        // The heads before first cannot beat the cutoff by themselves.
+        // Accumulate both bounds in head order, including every rounded add.
+        let mut prefix_max = 0.0;
+        let mut prefix = Prefix::EMPTY;
+        let mut first = 0;
+        loop {
+            if first == len {
+                return;
+            }
+            let head = order[first];
+            let sum = prefix_max + head.max;
+            if sum <= collector.threshold {
+                prefix_max = sum;
+                prefix.include(first, head);
+                first += 1;
+                continue;
+            }
+            let target = head.doc;
+            if target == TERMINATED {
+                return;
+            }
+            let mut count = first + 1;
+            let mut fence = if count < len {
+                order[count].doc
+            } else {
+                TERMINATED
+            };
+            if count == 1 && fence != target {
+                let cursor = &mut cursors[head.cursor];
+                let ended = exclusive::<SIMD>(cursor, fence, collector);
+                order[0].refresh(cursor);
+                if ended {
+                    len = remove_stopped(&mut order[..len]);
+                    sort_docs(&mut order[..len]);
+                } else {
+                    reposition(&mut order[..len], 0);
+                }
+                continue 'pivot;
+            }
+
+            if prefix.last < target {
+                prefix.refresh(&mut order[..first], cursors, target);
+            }
+            let mut bounds = prefix;
+            bounds.include(first, head);
+            while fence == target {
+                bounds.include(count, order[count]);
+                count += 1;
+                fence = if count < len {
+                    order[count].doc
+                } else {
+                    TERMINATED
+                };
+            }
+            if bounds.upper <= collector.threshold {
+                let next = fence.min(bounds.last + 1);
+                let strongest_index = bounds.strongest;
+                let item = &mut order[strongest_index];
+                let cursor = &mut cursors[item.cursor];
+                if CACHED {
+                    cursor.skip_cached(next);
+                } else {
+                    cursor.seek(next);
+                }
+                item.refresh(cursor);
+                reposition(&mut order[..len], strongest_index);
+                // Moving a head right from the pivot or later cannot change
+                // the prefix, and no offer changed the cutoff. Keep both sums.
+                if strongest_index >= first {
+                    continue;
+                }
+                continue 'pivot;
+            }
+
+            for j in (0..first).rev() {
+                let head = &mut order[j];
+                let cursor = &mut cursors[head.cursor];
+                if CACHED {
+                    cursor.seek_cached(target);
+                } else {
+                    cursor.seek(target);
+                }
+                head.refresh(cursor);
+                if head.doc != target {
+                    if head.doc == TERMINATED {
+                        len -= 1;
+                        order[j] = order[len];
+                    }
+                    reposition(&mut order[..len], j);
+                    continue 'pivot;
+                }
+            }
+
+            let mut score = 0.0;
+            let mut ended = false;
+            for head in &mut order[..count] {
+                let cursor = &mut cursors[head.cursor];
+                score += cursor.score();
+                cursor.advance();
+                head.refresh(cursor);
+                ended |= head.doc == TERMINATED;
+            }
+            if score > collector.threshold {
+                collector.offer(score, target);
+            }
             if ended {
                 len = remove_stopped(&mut order[..len]);
                 sort_docs(&mut order[..len]);
             } else {
-                reposition(&mut order[..len], 0);
-            }
-            continue;
-        }
-
-        let mut cap = 0.0;
-        for head in &mut order[..count] {
-            if head.last < target {
-                let cursor = &mut cursors[head.cursor];
-                cursor.shallow_seek(target);
-                head.refresh(cursor);
-            }
-            cap += head.upper;
-        }
-        if cap <= collector.threshold {
-            let mut next = fence;
-            let mut strongest = count - 1;
-            for (j, head) in order[..count].iter().enumerate().rev() {
-                let end = head.last;
-                if end != TERMINATED {
-                    next = next.min(end + 1);
-                }
-                if head.max > order[strongest].max {
-                    strongest = j;
+                for j in (0..count).rev() {
+                    reposition(&mut order[..len], j);
                 }
             }
-            let head = &mut order[strongest];
-            let cursor = &mut cursors[head.cursor];
-            cursor.seek(next);
-            head.refresh(cursor);
-            reposition(&mut order[..len], strongest);
-            continue;
-        }
-
-        let missed = (0..first).rev().find(|&j| {
-            let head = &mut order[j];
-            let cursor = &mut cursors[head.cursor];
-            cursor.seek(target);
-            head.refresh(cursor);
-            head.doc != target
-        });
-        if let Some(j) = missed {
-            if order[j].doc == TERMINATED {
-                len -= 1;
-                order[j] = order[len];
-            }
-            reposition(&mut order[..len], j);
-            continue;
-        }
-
-        let mut score = 0.0;
-        let mut ended = false;
-        for head in &mut order[..count] {
-            let cursor = &mut cursors[head.cursor];
-            score += cursor.score();
-            cursor.advance();
-            head.refresh(cursor);
-            ended |= head.doc == TERMINATED;
-        }
-        if score > collector.threshold {
-            collector.offer(score, target);
-        }
-        if ended {
-            len = remove_stopped(&mut order[..len]);
-            sort_docs(&mut order[..len]);
-        } else {
-            for j in (0..count).rev() {
-                reposition(&mut order[..len], j);
-            }
+            continue 'pivot;
         }
     }
 }
@@ -1283,6 +1418,10 @@ mod tests {
                 ..list
             },
             List {
+                cached_docs: &docs,
+                ..list
+            },
+            List {
                 rank: &directory,
                 cached_docs: &docs,
                 ..list
@@ -1293,7 +1432,10 @@ mod tests {
             cursor.shallow_seek(docs[2 * BLOCK_LEN]);
             assert_eq!(cursor.doc, docs[0]);
             cursor.seek(docs[1]);
-            assert_eq!((cursor.pos, cursor.doc), (2 * BLOCK_LEN, docs[2 * BLOCK_LEN]));
+            assert_eq!(
+                (cursor.pos, cursor.doc),
+                (2 * BLOCK_LEN, docs[2 * BLOCK_LEN])
+            );
             cursor.advance();
             assert_eq!(cursor.doc, docs[2 * BLOCK_LEN + 1]);
 
@@ -1305,6 +1447,14 @@ mod tests {
                     seeker.seek(target);
                     let expected = docs.partition_point(|&doc| doc < target);
                     assert_eq!(seeker.pos, expected, "start {first}, target {target}");
+                    if !list.cached_docs.is_empty() && target > cursor.doc {
+                        let mut skipped = cursor;
+                        skipped.skip_cached(target);
+                        assert_eq!(
+                            (skipped.pos, skipped.doc, skipped.bound),
+                            (expected, seeker.doc, expected / BLOCK_LEN)
+                        );
+                    }
                     assert_eq!(
                         seeker.doc,
                         docs.get(expected).copied().unwrap_or(TERMINATED)
@@ -1498,17 +1648,21 @@ mod tests {
         }
         builder.commit()?;
         super::super::build_scored_bm25(directory.path())?;
-        let keyword = super::super::Keyword::open_scored_bm25(directory.path())?;
-        let segment = &keyword.scored.as_ref().unwrap()[0];
-        for query in ["deer", "deer goat crow deer", "deer goat crow absent"] {
-            let terms = super::super::terms(query);
-            let mut scratch = [(0.0, 0); 20];
-            for simd_scores in [false, true] {
-                ALLOCATIONS.with(|count| count.set(Some(0)));
-                let result = segment.retrieve(&terms, &mut scratch, simd_scores);
-                let count = ALLOCATIONS.with(|count| count.replace(None));
-                assert_eq!(count, Some(0), "{query}");
-                assert_eq!(result?.len(), 10);
+        for keyword in [
+            super::super::Keyword::open_scored_bm25(directory.path())?,
+            super::super::Keyword::open_pruned_bm25(directory.path())?,
+        ] {
+            let segment = &keyword.scored.as_ref().unwrap()[0];
+            for query in ["deer", "deer goat crow deer", "deer goat crow absent"] {
+                let terms = super::super::terms(query);
+                let mut scratch = [(0.0, 0); 20];
+                for simd_scores in [false, true] {
+                    ALLOCATIONS.with(|count| count.set(Some(0)));
+                    let result = segment.retrieve(&terms, &mut scratch, simd_scores);
+                    let count = ALLOCATIONS.with(|count| count.replace(None));
+                    assert_eq!(count, Some(0), "{query}");
+                    assert_eq!(result?.len(), 10);
+                }
             }
         }
         Ok(())

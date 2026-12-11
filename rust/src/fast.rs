@@ -613,6 +613,51 @@ mod tests {
     }
 
     #[test]
+    fn pruned_pivots_preserve_scores_across_sparse_and_dense_blocks() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let builder = Builder::create(directory.path())?;
+        // Equal-frequency sparse lists cross multiple blocks and periodically
+        // share a document with the dense prefix. Reverse the external IDs.
+        for doc in 0..8192 {
+            let mut text = String::from("deer ");
+            for (term, period, offset) in [
+                ("hare ", 3, 0),
+                ("goat ", 5, 0),
+                ("bear ", 7, 1),
+                ("finch ", 32, 0),
+                ("raven ", 32, 3),
+                ("fox ", 29, 0),
+            ] {
+                if doc % period == offset {
+                    text.push_str(term);
+                }
+            }
+            builder.add(8192 - doc, &text)?;
+        }
+        builder.commit()?;
+        build_scored_bm25(directory.path())?;
+        let reference = Keyword::open(directory.path())?;
+        let pruned = Keyword::open_pruned_bm25(directory.path())?.with_simd_scores(true);
+        for query in [
+            "raven finch fox",
+            "hare deer bear goat raven finch fox",
+            "raven goat bear raven deer finch",
+            "hare finch raven fox unknown",
+        ] {
+            for limit in [1, 11, 32] {
+                let bits = |hit: &Ranked| (hit.id, hit.score.to_bits());
+                let expected = reference.search_with(query, limit, Lexical::BM25)?;
+                let actual = pruned.search_with(query, limit, Lexical::BM25)?;
+                assert!(
+                    actual.iter().map(bits).eq(expected.iter().map(bits)),
+                    "{query} at {limit}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn scored_index_preserves_bm25_and_keyword_scores() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let mut builder = Builder::create(directory.path())?;
