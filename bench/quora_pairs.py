@@ -24,6 +24,12 @@ BRAIN = "brain-bm25-scored"
 BAND = (0.2106, 0.2574)
 
 
+def pin_cpus():
+    # Respect a four-CPU taskset supplied by the caller for both engines.
+    if len(os.sched_getaffinity(0)) != 4:
+        os.sched_setaffinity(0, {5, 6, 13, 14})
+
+
 def package_sensor():
     for label in sorted(Path("/sys/class/hwmon").glob("hwmon*/temp*_label")):
         if label.read_text().strip() == "Package id 0":
@@ -111,7 +117,7 @@ def run():
     print(f"Results in {output}", flush=True)
     version = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"],
                                       text=True).strip()
-    os.sched_setaffinity(0, {5, 6, 13, 14})
+    pin_cpus()
     expected = json.loads((ROOT / "bench/quora-exact.json").read_text())
     with field.open("rb") as executable:
         binary_hash = hashlib.file_digest(executable, "sha256").hexdigest()

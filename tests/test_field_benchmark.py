@@ -97,6 +97,19 @@ def test_shared_host_keeps_load_telemetry(field, monkeypatch, tmp_path):
     assert field.observe(sensor) == {"load": (9.0, 10.0, 8.0), "temp_c": 98.5}
 
 
+def test_quora_pairs_respect_four_cpu_taskset(field, monkeypatch):
+    import quora_pairs
+
+    calls = []
+    monkeypatch.setattr(field.os, "sched_setaffinity", lambda pid, cpus: calls.append((pid, cpus)), raising=False)
+    monkeypatch.setattr(field.os, "sched_getaffinity", lambda pid: {3, 4, 11, 12}, raising=False)
+    quora_pairs.pin_cpus()
+    assert calls == []
+    monkeypatch.setattr(field.os, "sched_getaffinity", lambda pid: set(range(16)))
+    quora_pairs.pin_cpus()
+    assert calls == [(0, {5, 6, 13, 14})]
+
+
 def test_scored_replay_pairs_check_load_before_each_pass(field, monkeypatch, tmp_path):
     import scored_ab
 
