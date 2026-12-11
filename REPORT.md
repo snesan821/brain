@@ -1,54 +1,70 @@
-# Exact BM25 retrieval on BEIR Quora
+# Exact BM25 search on BEIR Quora
 
-On December 9, 2026, Brain reached **0.299 ms serial p50** on the XPS. PISA reached **0.227 ms**. The gap fell from 0.143 ms in the earlier pruning benchmark to **0.072 ms** in this run, a 49.5% reduction across sessions. PISA retained the serial lead in all three pairs. Brain delivered **5,918 queries/s at 16 clients**, 77.9% more than PISA. [Earlier pruning benchmark](bench/quora-pruning-verification.json)
+On December 11, 2026, Brain's warm serial median fell **14.1%**, from 0.304121 to **0.261343 ms** on the XPS. PISA won all three serial comparisons at **0.229179 ms**. Brain won all three throughput comparisons, serving **7,265 queries/s** at 16 clients, 2.18 times PISA's rate. The remaining median gap is **32.2 µs**.
 
-## Paired release results
+The pruned reader trades memory and startup time for faster repeated searches. It uses **10.53 MiB** more document IDs on this corpus. With one query per fresh benchmark process, median elapsed time increased from **13.55 to 21.94 ms**.
 
-| Engine | p50 ms | p95 ms | p99 ms | QPS at 16 clients | NDCG@10 |
+## Paired measurements
+
+Each row uses the median of three pair-level medians. The controls ran alongside the corresponding Brain build. The baseline uses the same pruned BM25 and SIMD flags as the optimized reader.
+
+| Release build or control | p50 ms | p95 ms | p99 ms | Queries/s at 16 clients | nDCG@10 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Brain pruned BM25 with SIMD | 0.298920 | 1.302114 | 2.153835 | 5,918 | 0.803577 |
-| PISA | 0.226787 | 0.949931 | 1.492907 | 3,327 | 0.804363 |
+| Brain baseline `e9fa28e` | 0.304121 | 1.300845 | 2.202581 | 5,730 | 0.803577 |
+| PISA with baseline | 0.226783 | 0.958207 | 1.460150 | 3,299 | 0.804363 |
+| Brain optimized `ffa6482` | 0.261343 | 1.049850 | 1.722932 | 7,265 | 0.803577 |
+| PISA with optimized reader | 0.229179 | 0.976936 | 1.493320 | 3,328 | 0.804363 |
 
-The three counterbalanced pairs began at 23:49 MST, with both engines pinned to CPUs 5, 6, 13 and 14. Five-minute load across measured serial passes ranged from 7.13 to 7.79. All three PISA p50 controls (0.234715, 0.226787 and 0.222877 ms) fell inside the registered band. Each table entry is the median of the three pair-level medians. [Per-pass timings and host telemetry](bench/field-quora-pruned-simd.csv)
+Brain's p95 fell 19.3%, p99 fell 21.8%, and throughput rose 26.8%. The median gap to the paired control narrowed by 58.4%. The [previous release measurements](bench/quora-pruned-simd-verification.json) on a different CPU set were 0.298920 ms for Brain and 0.226787 ms for PISA.
 
-The Brain snapshot contains 522,931 passages and occupies 107,658,660 bytes. For every frozen query, the release build matched the embedded reader's ordered passage IDs and float32 score bits at both depths. Removing the query's own passage reproduced all 1,000 frozen top tens. The PISA top-ten fingerprint also matched its earlier control in every pair.
+| Reader | First engine | Brain p50 ms | PISA p50 ms | Brain queries/s | PISA queries/s | Five-minute load |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Baseline | PISA | 0.283567 | 0.216537 | 5,957 | 3,299 | 2.35–2.40 |
+| Baseline | Brain | 0.324573 | 0.226938 | 5,218 | 3,237 | 2.33–2.34 |
+| Baseline | PISA | 0.304121 | 0.226783 | 5,730 | 3,332 | 2.28–2.32 |
+| Optimized | PISA | 0.257858 | 0.228942 | 7,574 | 3,335 | 2.72–2.82 |
+| Optimized | Brain | 0.266389 | 0.231301 | 7,265 | 3,269 | 2.78–2.81 |
+| Optimized | PISA | 0.261343 | 0.229179 | 7,236 | 3,328 | 2.75–2.76 |
 
-## Query profile
+The registered PISA p50 band was 0.2106–0.2574 ms. The first baseline trio exceeded it at 0.336114, 0.263205 and 0.271418 ms. The harness kept all three records and repeated the entire trio after ten minutes. All six pairs shown above qualified. The [baseline passes](research/brain-speed-9/baseline.csv) include both attempts. The [optimized passes](research/brain-speed-9/candidate.csv) include the single qualifying attempt. Both files include 1, 8 and 16 clients, temperatures and loads.
 
-An untimed replay of the 512 calibration queries at depth 11 compared the combined reader at `f077d70` with the optimized reader at `98b7588`. Counters covered each segment's retrieval call, excluding index construction and reader initialization. Hardware performance counters were restricted on this XPS.
+## Why the reader is faster
 
-| Operations over 512 queries | Combined reader | Optimized reader |
-| --- | ---: | ---: |
-| Query-time document block decodes | 474,318 | 37,069 |
-| Decodes for terms with rank directories | 437,249 | 0 |
-| Cursor accesses to check or advance a pivot's shallow bound | 21,895,562 | 711,332 |
-| WAND pivot iterations | 6,220,827 | 6,220,827 |
-| Collector offers | 80,855 | 80,855 |
-| Collector partitions during offers | 6,588 | 6,588 |
+[Elastic's block-max MAXSCORE discussion](https://www.elastic.co/search-labs/blog/more-skipping-with-bm-maxscore) (December 6, 2023) describes separating terms that can generate candidates from terms needed only for scoring. [Venturini's abc index](https://arxiv.org/abs/2611.28555) (November 21, 2026) combines block maxima, term-at-a-time evaluation, packing and document reordering for learned sparse retrieval. Brain's reference has an additional constraint. Changing the order of floating-point additions or the timing of collector updates can change a score bit or the order of tied passages.
 
-Dense posting lists already have a bitmap that maps a document ID to its posting ordinal. The pruned reader retains the IDs decoded while building that bitmap. A seek reads the ID at the ordinal directly and respects the current posting and shallow block positions. On this snapshot, 52 dense lists retain 1,436,535 IDs for **5,746,140 bytes** of additional ID storage per open pruned reader. The rest of the postings continue to decode on demand.
+The [scored reader](rust/src/fast/scored.rs) reuses work within a single document-ordered WAND traversal. The heads before the pivot have a combined maximum at or below the cutoff. Brain remembers their summed term maxima, ordered sum of block bounds, earliest block end and rightmost strongest term. If a block rejection moves the pivot or a later tied head to the right, the earlier heads stay in order and the collector has received no offer. Their sums remain valid. Crossing a block end refreshes the shallow bounds. Moving an earlier head, aligning the lists or scoring a candidate restarts the prefix scan.
 
-The WAND loop keeps each current block end and score bound with its sorted head. It still checks the heads and sums bounds in the original order. It follows a head to its cursor only when the target crosses the cached block end during that scan. SIMD filters groups of four stored scores inside eligible single-term ranges and rechecks the cutoff after each collector offer. All 512 calibration result lists also matched bit for bit. [Per-query operation counts](bench/quora-pruned-simd-profile.csv)
+The pruned reader decodes IDs once into an array indexed by the same ordinals as the stored scores. A rejected candidate must move forward, so the reader probes its next four IDs together. Longer jumps use dense bitmap ranks or a bounded scan followed by binary search. Dense ranks use hardware population counts when available. Ordinary scored readers still decode packed blocks on demand. Neither path stores query answers.
 
-## Calibration comparisons
+An untimed depth-11 replay of the [512 calibration queries](SPLITS.md) found 3,964,565 block rejections. **3,531,269** retained the prefix, avoiding **9,040,358** repeated head visits. **3,749,605** skips landed within the four-ID probe. Five alternating release comparisons on calibration gave **0.284934 vs 0.248946 ms** p50 and **2.524295 vs 1.943230 ms** p99. [Calibration passes](research/brain-speed-9/calibration.csv) and [operation counts and fingerprints](research/brain-speed-9/verification.json)
 
-Five alternating pairs on the 512 calibration queries isolated the effect of the query-path changes. Median p50 fell from 0.332038 ms for pruning plus SIMD alone to 0.281844 ms with retained dense IDs and cached bounds (15.1%). Median p95 fell from 1.546265 to 1.310234 ms. These auxiliary replays used identical optimized compiler settings for both readers and checked every ordered ID and score bit.
+The main remaining opportunity is alignment. Of 2,695,649 alignment seeks, 1,734,983 missed the pivot. A miss moves an earlier head, invalidating the prefix. Further work could test whether the unchanged portion before that head can be retained without extra work on the common rejection path.
 
-Three further calibration experiments tested the remaining seeks. Reading the successor from a 64-document bitmap gave 0.300511 ms p50 against a 0.298938 ms control. Extending rank directories to terms at densities of 1/128 and 1/256 gave 0.291629 and 0.293138 ms against 0.284343 ms. Storing posting ordinals every 256 or 1,024 documents for medium-frequency terms gave 0.314994 and 0.318961 ms against 0.283971 ms. Each comparison preserved exact calibration results. The release retains the original 1/64 density threshold and reads the successor from the dense ID array. [Calibration passes in run order](bench/quora-pruned-simd-calibration.csv)
+## Memory and first query
 
-## Reproduce
+The 522,931-passage snapshot still occupies 107,658,660 bytes on disk. The baseline retained 1,436,535 IDs for 52 dense terms. Retaining all 4,197,102 IDs costs 16,788,408 bytes, an increase of 11,042,268 bytes per open pruned reader. The increase scales with the number of previously uncached postings.
 
-From the checkout, supply the directory containing the frozen `quora/corpus.jsonl` and qrels. The first command checks IDs, score bits and top-ten quality. The second uses the pinned PISA adapter, CPUs 5, 6, 13 and 14, and three counterbalanced engine pairs. The registered PISA serial p50 band is 0.2106–0.2574 ms.
+The [first-query check](research/brain-speed-9/first-query.csv) alternated ten pairs of fresh `evaluate scored-replay` processes after one warm-up pair. Each used the same scored snapshot and first calibration query at depth 11. The timer included process startup, index opening, retrieval, output and exit. The OS page cache stayed warm. This check uses the Rust benchmark executable and measures a different workload from resident retrieval.
+
+## Accuracy and reproducibility
+
+Both releases matched the embedded reader's ordered IDs and float32 score bits on **1,000/1,000 queries at each of depths 11 and 32**. They also matched each other and the [frozen score digests](bench/quora-simd-scores.json). Removing self-matches reproduced every [reference top ten](bench/quora-exact.json). Brain retained nDCG@10 of 0.8035769573. PISA kept its own [control fingerprint](bench/quora-pruning-verification.json) and nDCG@10 of 0.8043631933 across all pairs. The adapters use different scoring implementations.
+
+Each engine warmed once on the frozen test split, then made three passes per client count in the same order. Serial measurements cover a single in-process search with the reader already open. Brain analyzes raw query text. The pinned Python PISA adapter passes encoded terms to its one-thread block-max MAXSCORE retriever. Each search requests 11 results before self-removal. Throughput uses wall time across all clients sharing CPUs 3, 4, 11 and 12. The load gate was active throughout.
+
+Set `DATA` to the parent of the original BEIR `quora/` directory. The harness verifies input hashes, split membership and order. Use the same harness for both releases, passing each release's own prebuilt `field` and `evaluate` executables. The example builds the checked-out release.
 
 ```sh
-PATH="$HOME/.cargo/bin:$PATH" python3 bench/quora_pairs.py "$DATA" --prune-bm25 --simd-scores --parity-only
-PATH="$HOME/.cargo/bin:$PATH" env -u BRAIN_BENCH_SHARED_HOST uv run bench/quora_pairs.py "$DATA" --prune-bm25 --simd-scores
+export PATH="$HOME/.cargo/bin:$PATH"
+cargo build --locked --release --manifest-path rust/Cargo.toml --example field --example evaluate
+BIN=rust/target/release/examples
+taskset -c 3,4,11,12 env -u BRAIN_BENCH_SHARED_HOST uv run bench/quora_pairs.py "$DATA" \
+  --field "$BIN/field" --evaluate "$BIN/evaluate" --prune-bm25 --simd-scores
 ```
 
-For the Rust CLI, build the scored snapshot with `brain index --scored-bm25`, then run `brain find --prune-bm25 --simd-scores QUERY`. The frozen experiment measures warm BM25 retrieval with index loading outside the query timer.
+The baseline passed 28 Rust and 208 Python tests. The optimized checkout passed **29 Rust and 209 Python tests**, including mixed posting densities, repeated terms, ties, allocation checks, CLI parity and MCP. Cargo uses the manifest under `rust/`. Install the Python test and MCP extras before running the suites.
 
-## Verification
-
-The optimized reader passed 28 Rust tests and 208 Python tests, including the Rust/Python CLI integration and the MCP tests. Both the merged and optimized readers passed the untimed held-out comparison against the embedded and scalar scored readers. The optimized reader also reproduced the independent depth-specific SHA-256 digests of all ordered (ID, score-bit) pairs from the SIMD benchmark. [Exact ranking and score fingerprints](bench/quora-pruned-simd-verification.json)
-
-This experiment covers exact lexical retrieval on the frozen BEIR Quora split. The separate LongMemEval and LoCoMo agent-memory acceptance criteria remain unchecked here.
+```sh
+uv sync --extra test --extra mcp
+(cd rust && cargo test) && uv run pytest -q
+```
