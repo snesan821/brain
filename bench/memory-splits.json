@@ -1,0 +1,32 @@
+{
+  "locomo": {
+    "calibration": {
+      "queries": 298,
+      "sessions": 51,
+      "sha256": "3c25c9b60d4438aae99451ffd4c5ff814c20dfc401b14ae47146253d61a9e9ee"
+    },
+    "dev": {
+      "queries": 298,
+      "sha256": "f88c5560bd00a0e8890fc750c259479e6683851978c86805dd960f5c337ffd47"
+    },
+    "test": {
+      "queries": 1688,
+      "sha256": "f7744596fb3eba67d2aeb8e4e3079f38115cfb605e702ed70f2103af3d4ccb83"
+    }
+  },
+  "longmemeval-s": {
+    "calibration": {
+      "queries": 56,
+      "sessions": 1801,
+      "sha256": "5464debf8350ea627804fcd5ca646d12c24194d01dc9308d8eaf4da43a4b6e72"
+    },
+    "dev": {
+      "queries": 111,
+      "sha256": "9114f4acb69d25436e03364395d22c12e5d7ff909011c0683cb38c21088962c4"
+    },
+    "test": {
+      "queries": 389,
+      "sha256": "90bc73d4992ec5000be19859ec46297b138c05c0051d45a6c1f671235186a7e7"
+    }
+  }
+}

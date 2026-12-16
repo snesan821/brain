@@ -18,10 +18,13 @@ INPUTS = {
 }
 
 
-def fingerprint(text):
+def normalized_text(text):
     normalized = unicodedata.normalize("NFKC", text).casefold()
-    words = re.findall(r"[^\W_]+", normalized)
-    return hashlib.sha256(" ".join(words).encode()).hexdigest()
+    return " ".join(re.findall(r"[^\W_]+", normalized))
+
+
+def fingerprint(text):
+    return hashlib.sha256(normalized_text(text).encode()).hexdigest()
 
 
 def ledger(rows):

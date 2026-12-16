@@ -6,10 +6,14 @@ from . import hybrid, search, store
 from .settings import BrainError, read_layer, resolve, resolve_settings, toml_string, user_config_path
 
 
-def find(settings, query, limit=None, use_hybrid=None):
+def find(settings, query, limit=None, use_hybrid=None, *, use_memory=False):
     limit = settings.search_limit if limit is None else limit
     use_hybrid = settings.hybrid if use_hybrid is None else use_hybrid
     with store.database(settings) as db:
+        if use_memory:
+            from . import memory
+
+            return {"query": query, "mode": "memory", "hits": memory.retrieve(db, query, limit, settings.weights)}
         if use_hybrid:
             pool = max(64, limit * 3)
             lexical_hits = search.lexical(db, query, pool, weights=settings.weights)
