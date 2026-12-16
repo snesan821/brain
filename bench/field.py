@@ -27,6 +27,9 @@ from quora_splits import load_split, qrels as read_qrels
 
 NATIVE = {"brain": "keyword", "brain-bm25": "bm25", "brain-hybrid": "hybrid"}
 SCORED_BRAIN = {f"{engine}-scored": mode for engine, mode in NATIVE.items()}
+PRUNED_BRAIN = "brain-bm25-pruned"
+SIMD_BRAIN = "brain-bm25-pruned-simd"
+SCORED_BRAIN.update({PRUNED_BRAIN: "bm25", SIMD_BRAIN: "bm25"})
 NATIVE.update(SCORED_BRAIN)
 HYBRID = {engine for engine, mode in NATIVE.items() if mode == "hybrid"}
 DISK_FLOOR = 15 * 1024**3
@@ -43,9 +46,13 @@ def disk(path, needed=0):
         raise RuntimeError(f"available disk minus {needed} bytes would fall below 15 GiB")
 
 
+def shared_host():
+    return os.environ.get("BRAIN_BENCH_SHARED_HOST") == "1"
+
+
 def wait_for_load():
     deadline = time.monotonic() + 1800
-    while os.getloadavg()[1] >= 8:
+    while os.getloadavg()[1] >= 8 and not shared_host():
         if time.monotonic() >= deadline:
             raise RuntimeError("five-minute load did not drop below 8 within 30 minutes")
         time.sleep(1)
@@ -53,7 +60,7 @@ def wait_for_load():
 
 def observe(sensor):
     load = os.getloadavg()
-    if load[1] >= 8:
+    if load[1] >= 8 and not shared_host():
         raise RuntimeError(f"five-minute load is at least 8: {load}")
     return {"load": load, "temp_c": int(sensor.read_text()) / 1000}
 
@@ -62,15 +69,15 @@ def command(*args):
     return subprocess.check_output(list(map(str, args)))
 
 
-def quora(args):
-    data = args.data.resolve()
+def quora(data, work, split):
+    data = data.resolve()
     if not (data / "q1000.json").exists():
         quora_dir = data / "quora"
         relevant = read_qrels(quora_dir / "qrels/test.tsv")
         texts = {row["_id"]: row["text"] for row in rows(quora_dir / "queries.jsonl")}
         ids = sorted(relevant, key=int)
         random.Random(42).shuffle(ids)
-        data = args.work / "quora-input"
+        data = work / "quora-input"
         data.mkdir(exist_ok=True)
         link = data / "quora"
         if link.is_symlink():
@@ -80,7 +87,7 @@ def quora(args):
             json.dumps([dict(id=i, text=texts[i], rel=relevant[i]) for i in ids[:1000]]),
             encoding="utf-8",
         )
-    queries = load_split(data, args.split, verify_corpus=True)
+    queries = load_split(data, split, verify_corpus=True)
     return "BEIR Quora", data / "quora/corpus.jsonl", queries, True
 
 
@@ -278,7 +285,11 @@ def measure_engine(engine, source, raw, encoded, corpus, args, remove_self, meas
                 return dict(size=size, build_seconds=seconds, before=before, after=after)
             if engine in NATIVE:
                 flags = ["--model", args.model] if engine in HYBRID else []
-                if engine in SCORED_BRAIN:
+                if engine == SIMD_BRAIN:
+                    flags.extend(["--prune-bm25", "--simd-scores"])
+                elif engine == PRUNED_BRAIN:
+                    flags.append("--prune-bm25")
+                elif engine in SCORED_BRAIN:
                     flags.append("--scored-bm25")
                 result = json.loads(command(args.field, "search", NATIVE[engine], directory, raw,
                                             args.temperature, "--remove-self",
@@ -412,10 +423,14 @@ def main():
     args.work.mkdir(parents=True, exist_ok=True)
     if args.msmarco and (HYBRID.intersection(args.engines) or args.split != "test"):
         parser.error("MS MARCO supports lexical test runs")
-    lockpath = Path(tempfile.gettempdir()) / "brain-retrieval-benchmark.lock"
+    # Shared-host jobs have assigned, disjoint CPU lanes. Quiet runs use one host lock.
+    lane = f"-{cpu_string()}" if shared_host() else ""
+    lockpath = Path(tempfile.gettempdir()) / f"brain-retrieval-benchmark{lane}.lock"
     with lockpath.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        dataset, corpus, queries, remove_self = msmarco(args) if args.msmarco else quora(args)
+        dataset, corpus, queries, remove_self = (
+            msmarco(args) if args.msmarco else quora(args.data, args.work, args.split)
+        )
         source, raw, encoded = encode_inputs(
             args, corpus, queries, native_only=all(engine in NATIVE for engine in args.engines),
         )

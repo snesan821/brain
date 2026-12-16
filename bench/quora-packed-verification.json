@@ -1,0 +1,220 @@
+{
+  "calibration_reference_sha256": "0dfc476b6046e0e843a5d21b0ec5802226551b4ad90955cd79a68b6ca4803e5b",
+  "calibration_queries": 512,
+  "selected_variant": "packed-rank",
+  "selected_source": "2a8561b",
+  "calibration": [
+    {
+      "session": "dev-1-packed-scalar",
+      "source": "21d3c51",
+      "identical": 512,
+      "rankings_sha256": "0dfc476b6046e0e843a5d21b0ec5802226551b4ad90955cd79a68b6ca4803e5b"
+    },
+    {
+      "session": "dev-2-packed-scalar",
+      "source": "21d3c51",
+      "identical": 512,
+      "rankings_sha256": "0dfc476b6046e0e843a5d21b0ec5802226551b4ad90955cd79a68b6ca4803e5b"
+    },
+    {
+      "session": "dev-3-packed-scalar",
+      "source": "21d3c51",
+      "identical": 512,
+      "rankings_sha256": "0dfc476b6046e0e843a5d21b0ec5802226551b4ad90955cd79a68b6ca4803e5b"
+    },
+    {
+      "session": "dev-1-packed-simd",
+      "source": "b19453d",
+      "identical": 512,
+      "rankings_sha256": "0dfc476b6046e0e843a5d21b0ec5802226551b4ad90955cd79a68b6ca4803e5b"
+    },
+    {
+      "session": "dev-2-packed-simd",
+      "source": "b19453d",
+      "identical": 512,
+      "rankings_sha256": "0dfc476b6046e0e843a5d21b0ec5802226551b4ad90955cd79a68b6ca4803e5b"
+    },
+    {
+      "session": "dev-3-packed-simd",
+      "source": "b19453d",
+      "identical": 512,
+      "rankings_sha256": "0dfc476b6046e0e843a5d21b0ec5802226551b4ad90955cd79a68b6ca4803e5b"
+    },
+    {
+      "session": "dev-1-packed-pair",
+      "source": "61ba6df",
+      "identical": 512,
+      "rankings_sha256": "0dfc476b6046e0e843a5d21b0ec5802226551b4ad90955cd79a68b6ca4803e5b"
+    },
+    {
+      "session": "dev-2-packed-pair",
+      "source": "61ba6df",
+      "identical": 512,
+      "rankings_sha256": "0dfc476b6046e0e843a5d21b0ec5802226551b4ad90955cd79a68b6ca4803e5b"
+    },
+    {
+      "session": "dev-3-packed-pair",
+      "source": "61ba6df",
+      "identical": 512,
+      "rankings_sha256": "0dfc476b6046e0e843a5d21b0ec5802226551b4ad90955cd79a68b6ca4803e5b"
+    },
+    {
+      "session": "dev-1-packed-rank",
+      "source": "2a8561b",
+      "identical": 512,
+      "rankings_sha256": "0dfc476b6046e0e843a5d21b0ec5802226551b4ad90955cd79a68b6ca4803e5b"
+    },
+    {
+      "session": "dev-2-packed-rank",
+      "source": "2a8561b",
+      "identical": 512,
+      "rankings_sha256": "0dfc476b6046e0e843a5d21b0ec5802226551b4ad90955cd79a68b6ca4803e5b"
+    },
+    {
+      "session": "dev-3-packed-rank",
+      "source": "2a8561b",
+      "identical": 512,
+      "rankings_sha256": "0dfc476b6046e0e843a5d21b0ec5802226551b4ad90955cd79a68b6ca4803e5b"
+    }
+  ],
+  "rank_directory": {
+    "eligible_lists": 52,
+    "rank_array_bytes": 6798272,
+    "dense_postings": 1436535,
+    "total_postings": 4197102,
+    "open_samples": {
+      "packed-scalar": [
+        {
+          "elapsed_ms": 36.309743,
+          "peak_rss_kib": 12120
+        },
+        {
+          "elapsed_ms": 19.829875,
+          "peak_rss_kib": 12080
+        },
+        {
+          "elapsed_ms": 18.758822,
+          "peak_rss_kib": 12276
+        },
+        {
+          "elapsed_ms": 14.450752,
+          "peak_rss_kib": 12192
+        },
+        {
+          "elapsed_ms": 17.180162,
+          "peak_rss_kib": 12340
+        },
+        {
+          "elapsed_ms": 7.029358,
+          "peak_rss_kib": 12460
+        },
+        {
+          "elapsed_ms": 6.846731,
+          "peak_rss_kib": 12148
+        }
+      ],
+      "packed-rank": [
+        {
+          "elapsed_ms": 87.575882,
+          "peak_rss_kib": 23564
+        },
+        {
+          "elapsed_ms": 99.266643,
+          "peak_rss_kib": 23524
+        },
+        {
+          "elapsed_ms": 31.905782,
+          "peak_rss_kib": 23452
+        },
+        {
+          "elapsed_ms": 25.851231,
+          "peak_rss_kib": 23592
+        },
+        {
+          "elapsed_ms": 25.123965,
+          "peak_rss_kib": 23372
+        },
+        {
+          "elapsed_ms": 21.122729,
+          "peak_rss_kib": 23384
+        },
+        {
+          "elapsed_ms": 27.084507,
+          "peak_rss_kib": 23656
+        }
+      ]
+    },
+    "term_bound_incidences": 3652,
+    "term_actual_over_upper_p50": 0.7808290226807058,
+    "block_bound_incidences": 835153,
+    "block_actual_over_upper_p50": 1.0,
+    "block_bound_loose_fraction": 0.0
+  },
+  "compatibility_score_parity": {
+    "scored-v1": {
+      "identical_queries": 1000,
+      "limits": [
+        11,
+        32
+      ]
+    },
+    "scored-v2": {
+      "identical_queries": 1000,
+      "limits": [
+        11,
+        32
+      ]
+    }
+  },
+  "heldout_environment": {
+    "checkout": "74067aa",
+    "field_sha256": "c435d00f47f88015b939dee4042299a3e03ee2991575c586f1187e7cb6eb2e42",
+    "cpus": "5,6,13,14",
+    "shared_host": true,
+    "cpu": "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz",
+    "linux_release": "7.0.0-44-generic",
+    "python": "3.12.3",
+    "python_packages": {
+      "numpy": "2.5.5",
+      "pyterrier": "1.1.2",
+      "pyterrier-pisa": "0.4.9"
+    },
+    "cargo": "cargo 1.99.0 (5f94df478 2026-08-27)",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "evaluate_sha256": "db5f2f7ef84ea3499a73e69b097217ace773786e089f1a321775f812e797b4f7"
+  },
+  "heldout": {
+    "pairs": 12,
+    "reference": {
+      "identical": 1000,
+      "ndcg_at_10": "0.803577",
+      "queries": 1000,
+      "rankings_sha256": "47a129733218f646782d6b0d98278120188d6a7df9c3f11b19ae6f76f2325e42"
+    },
+    "matching_fingerprint_pairs": 12,
+    "score_pool": {
+      "identical_queries": 1000,
+      "limits": [
+        11,
+        32
+      ]
+    },
+    "pisa_rankings_sha256": [
+      "bab197c8dc450105c770a93ac49ad5529c90ea9bbd4df84b6ad01d571418ada3"
+    ],
+    "in_band_controls": 0,
+    "lower_brain_p50": 0,
+    "higher_brain_qps16": 12
+  },
+  "tests": {
+    "cargo_passed": 23,
+    "pytest_passed": 206,
+    "fixture_queries": 40,
+    "fixture_note_counts": [
+      30,
+      10000
+    ],
+    "legacy_scored_snapshot": true,
+    "directory_relative_opens_traced": true
+  }
+}

@@ -16,6 +16,7 @@ use clap::{Parser, Subcommand};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use tantivy::Index;
 
 #[derive(Parser)]
 struct Args {
@@ -28,6 +29,35 @@ enum Task {
     Keyword {
         input: PathBuf,
         index: PathBuf,
+    },
+    /// Compare warm BM25 IDs and exact score bits at retrieval and hybrid pool depths.
+    VerifyScores {
+        index: PathBuf,
+        queries: PathBuf,
+        #[arg(long)]
+        prune_bm25: bool,
+        #[arg(long)]
+        simd_scores: bool,
+        /// Write the ordered top 11 document IDs per query.
+        #[arg(long)]
+        rankings: Option<PathBuf>,
+        /// Compare top-11 IDs and bits with a reference that returns every match.
+        #[arg(long)]
+        full_depth: bool,
+    },
+    /// Replay one scored BM25 query at a time, preserving ordered IDs and f32 score bits.
+    ScoredReplay {
+        index: PathBuf,
+        queries: PathBuf,
+        #[arg(long, default_value_t = 11, value_parser = clap::value_parser!(u16).range(1..=1000))]
+        limit: u16,
+        #[arg(long)]
+        simd_scores: bool,
+        #[arg(long)]
+        prune_bm25: bool,
+        /// Warm the reader, then time one complete pass under the host load gate.
+        #[arg(long)]
+        timing: bool,
     },
     Vectors {
         snapshot: PathBuf,
@@ -99,6 +129,83 @@ fn prepare_keyword(input: &Path, index: &Path) -> Result<()> {
         builder.add(row.id.value()?, text.trim())?;
     }
     builder.commit()
+}
+
+fn verify_scores(
+    index: &Path,
+    queries: &Path,
+    prune: bool,
+    simd: bool,
+    rankings: Option<&Path>,
+    full_depth: bool,
+) -> Result<()> {
+    let queries: Vec<String> = serde_json::from_reader(BufReader::new(File::open(queries)?))?;
+    let reference = Keyword::open(index)?;
+    let scored = Keyword::open_scored_bm25(index)?.with_simd_scores(simd && !prune);
+    let pruned = prune
+        .then(|| Keyword::open_pruned_bm25(index).map(|reader| reader.with_simd_scores(simd)))
+        .transpose()?;
+    let full_pool = if full_depth {
+        // With room for every document, the reference collector never raises its cutoff.
+        let segments = Index::open_in_dir(index)?.searchable_segment_metas()?;
+        Some(
+            segments
+                .iter()
+                .map(|segment| segment.max_doc() as usize)
+                .sum::<usize>(),
+        )
+    } else {
+        None
+    };
+    let mut full_ids = 0;
+    let mut full_bits = 0;
+    let mut ranks = Vec::new();
+    let limits = [11, Fusion::default().candidates];
+    for (i, query) in queries.iter().enumerate() {
+        for limit in limits {
+            let expected = reference.search_with(query, limit, Lexical::BM25)?;
+            let actual = scored.search_with(query, limit, Lexical::BM25)?;
+            let bits = |hit: &Ranked| (hit.id, hit.score.to_bits());
+            ensure!(
+                actual.iter().map(bits).eq(expected.iter().map(bits)),
+                "Scored BM25 IDs or score bits differ for query {} at depth {limit}",
+                i + 1
+            );
+            if let Some(pruned) = &pruned {
+                let candidate = pruned.search_with(query, limit, Lexical::BM25)?;
+                ensure!(
+                    candidate.iter().map(bits).eq(actual.iter().map(bits)),
+                    "Pruned BM25 IDs or score bits differ for query {} at depth {limit}",
+                    i + 1
+                );
+            }
+            if limit == 11 {
+                if let Some(pool) = full_pool {
+                    let exhaustive = reference.search_with(query, pool, Lexical::BM25)?;
+                    let top = exhaustive.iter().take(limit);
+                    full_ids +=
+                        usize::from(actual.iter().map(|h| h.id).eq(top.clone().map(|h| h.id)));
+                    full_bits += usize::from(actual.iter().map(bits).eq(top.map(bits)));
+                }
+                if rankings.is_some() {
+                    ranks.push(actual.into_iter().map(|hit| hit.id).collect::<Vec<_>>());
+                }
+            }
+        }
+    }
+    if let Some(path) = rankings {
+        serde_json::to_writer(File::create(path)?, &ranks)?;
+    }
+    let mut result = json!({"identical_queries": queries.len(), "limits": limits, "pruned": prune, "simd_scores": simd});
+    if let Some(pool) = full_pool {
+        result["full_depth"] = json!({
+            "pool": pool,
+            "same_top_11_ids": full_ids,
+            "same_top_11_ids_and_bits": full_bits,
+        });
+    }
+    println!("{result}");
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -353,6 +460,52 @@ fn recall(model: &Path) -> Result<()> {
 
 fn main() -> Result<()> {
     match Args::parse().command {
+        Task::VerifyScores {
+            index,
+            queries,
+            prune_bm25,
+            simd_scores,
+            rankings,
+            full_depth,
+        } => verify_scores(
+            &index,
+            &queries,
+            prune_bm25,
+            simd_scores,
+            rankings.as_deref(),
+            full_depth,
+        ),
+        Task::ScoredReplay {
+            index,
+            queries,
+            limit,
+            timing,
+            prune_bm25,
+            simd_scores,
+        } => {
+            let queries: Vec<String> =
+                serde_json::from_reader(BufReader::new(File::open(queries)?))?;
+            ensure!(!queries.is_empty(), "empty query list");
+            let keyword = if prune_bm25 {
+                Keyword::open_pruned_bm25(&index)
+            } else {
+                Keyword::open_scored_bm25(&index)
+            }?
+            .with_simd_scores(simd_scores);
+            let search = |text: &str| keyword.search_with(text, usize::from(limit), Lexical::BM25);
+            let hits = queries
+                .iter()
+                .map(|text| {
+                    Ok(search(text)?
+                        .into_iter()
+                        .map(|hit| (hit.id, hit.score.to_bits()))
+                        .collect::<Vec<_>>())
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let pass = timing.then(|| timed_pass(&queries, search)).transpose()?;
+            serde_json::to_writer(io::stdout().lock(), &json!({ "hits": hits, "pass": pass }))?;
+            Ok(())
+        }
         Task::Recall { model } => recall(&model),
         Task::Keyword { input, index } => prepare_keyword(&input, &index),
         Task::Vectors {

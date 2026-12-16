@@ -193,9 +193,10 @@ pub fn has_mapped_rerank(directory: &Path) -> bool {
 pub fn has_scored_bm25(directory: &Path) -> bool {
     Index::open_in_dir(directory).is_ok_and(|index| {
         index.searchable_segment_ids().is_ok_and(|segments| {
-            segments
-                .into_iter()
-                .all(|segment| directory.join(scored::name(segment)).is_file())
+            segments.into_iter().all(|segment| {
+                directory.join(scored::name(segment)).is_file()
+                    || directory.join(scored::legacy_name(segment)).is_file()
+            })
         })
     })
 }
@@ -212,6 +213,7 @@ pub struct Keyword {
     body: Field,
     rerank_tokens: Vec<RerankTokens>,
     scored: Option<Vec<scored::Segment>>,
+    simd_scores: bool,
 }
 
 /// Build the scored posting lists for an immutable keyword snapshot.
@@ -230,14 +232,19 @@ pub fn build_scored_bm25(directory: &Path) -> Result<()> {
 
 impl Keyword {
     pub fn open(directory: &Path) -> Result<Self> {
-        Self::open_with_backend(directory, false)
+        Self::open_with_backend(directory, false, false)
     }
 
     pub fn open_scored_bm25(directory: &Path) -> Result<Self> {
-        Self::open_with_backend(directory, true)
+        Self::open_with_backend(directory, true, false)
     }
 
-    fn open_with_backend(directory: &Path, scored_bm25: bool) -> Result<Self> {
+    /// Use observed score bounds to skip postings in single-term ranges.
+    pub fn open_pruned_bm25(directory: &Path) -> Result<Self> {
+        Self::open_with_backend(directory, true, true)
+    }
+
+    fn open_with_backend(directory: &Path, scored_bm25: bool, prune: bool) -> Result<Self> {
         let index = Index::open_in_dir(directory)?;
         let body = index.schema().get_field(TEXT)?;
         let reader: IndexReader = index
@@ -257,7 +264,7 @@ impl Keyword {
                     .segment_readers()
                     .iter()
                     .map(|reader| {
-                        scored::Segment::open(&directory, reader)?
+                        scored::Segment::open(&directory, reader, prune)?
                             .context("scored BM25 index missing")
                     })
                     .collect::<Result<_>>()?,
@@ -284,7 +291,14 @@ impl Keyword {
             body,
             rerank_tokens,
             scored,
+            simd_scores: false,
         })
+    }
+
+    /// Compare four stored scores at once in single-term ranges of the scored index.
+    pub fn with_simd_scores(mut self, enabled: bool) -> Self {
+        self.simd_scores = enabled;
+        self
     }
 
     fn bm25(&self, terms: &[String], pool: usize) -> Result<Vec<scored::Hit>> {
@@ -299,7 +313,7 @@ impl Keyword {
             };
             let mut top: Vec<scored::Hit> = Vec::with_capacity(pool);
             for (segment, reader) in segments.iter().enumerate() {
-                for &(score, doc) in reader.retrieve(terms, scratch)? {
+                for &(score, doc) in reader.retrieve(terms, scratch, self.simd_scores)? {
                     let address = tantivy::DocAddress::new(segment as u32, doc);
                     let index = top.partition_point(|&hit| {
                         hit.0 > score || (hit.0 == score && hit.1 < address)
@@ -599,6 +613,51 @@ mod tests {
     }
 
     #[test]
+    fn pruned_pivots_preserve_scores_across_sparse_and_dense_blocks() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let builder = Builder::create(directory.path())?;
+        // Equal-frequency sparse lists cross multiple blocks and periodically
+        // share a document with the dense prefix. Reverse the external IDs.
+        for doc in 0..8192 {
+            let mut text = String::from("deer ");
+            for (term, period, offset) in [
+                ("hare ", 3, 0),
+                ("goat ", 5, 0),
+                ("bear ", 7, 1),
+                ("finch ", 32, 0),
+                ("raven ", 32, 3),
+                ("fox ", 29, 0),
+            ] {
+                if doc % period == offset {
+                    text.push_str(term);
+                }
+            }
+            builder.add(8192 - doc, &text)?;
+        }
+        builder.commit()?;
+        build_scored_bm25(directory.path())?;
+        let reference = Keyword::open(directory.path())?;
+        let pruned = Keyword::open_pruned_bm25(directory.path())?.with_simd_scores(true);
+        for query in [
+            "raven finch fox",
+            "hare deer bear goat raven finch fox",
+            "raven goat bear raven deer finch",
+            "hare finch raven fox unknown",
+        ] {
+            for limit in [1, 11, 32] {
+                let bits = |hit: &Ranked| (hit.id, hit.score.to_bits());
+                let expected = reference.search_with(query, limit, Lexical::BM25)?;
+                let actual = pruned.search_with(query, limit, Lexical::BM25)?;
+                assert!(
+                    actual.iter().map(bits).eq(expected.iter().map(bits)),
+                    "{query} at {limit}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn scored_index_preserves_bm25_and_keyword_scores() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let mut builder = Builder::create(directory.path())?;
@@ -628,6 +687,9 @@ mod tests {
         let reference = Keyword::open(directory.path())?;
         assert_eq!(reference.searcher.segment_readers().len(), 2);
         let scored = Keyword::open_scored_bm25(directory.path())?;
+        let pruned = Keyword::open_pruned_bm25(directory.path())?;
+        let simd = Keyword::open_scored_bm25(directory.path())?.with_simd_scores(true);
+        let combined = Keyword::open_pruned_bm25(directory.path())?.with_simd_scores(true);
         for query in [
             "",
             "the",
@@ -642,17 +704,24 @@ mod tests {
         ] {
             for limit in [0, 1, 10, 24, 65, 200] {
                 for config in [Lexical::BM25, Lexical::default()] {
-                    assert_eq!(
-                        scored.search_with(query, limit, config)?,
-                        reference.search_with(query, limit, config)?,
-                        "{query} at {limit}",
-                    );
+                    let expected = reference.search_with(query, limit, config)?;
+                    let bits = |hit: &Ranked| (hit.id, hit.score.to_bits());
+                    for engine in [&scored, &pruned, &simd, &combined] {
+                        let result = engine.search_with(query, limit, config)?;
+                        assert!(
+                            result.iter().map(bits).eq(expected.iter().map(bits)),
+                            "{query} at {limit}",
+                        );
+                    }
                 }
             }
         }
         let segment = &reference.searcher.segment_readers()[0];
         let path = directory.path().join(scored::name(segment.segment_id()));
         drop(scored);
+        drop(pruned);
+        drop(simd);
+        drop(combined);
         std::fs::OpenOptions::new()
             .write(true)
             .open(path)?
