@@ -1,89 +1,71 @@
 #!/usr/bin/env python3
-"""Check the cited BEIR Quora results in the README against their report rows."""
+"""Compare the README benchmark table with the committed Quora and memory reports."""
 
 import argparse
+import csv
+import json
 from decimal import Decimal
 from pathlib import Path
-import re
-
 
 ROOT = Path(__file__).resolve().parents[1]
-TABLE = re.compile(r"^<!-- quora-results -->\n(.*?)\n<!-- /quora-results -->$", re.M | re.S)
-CITE = re.compile(r"<!-- ([\w.-]+\.md):([1-9][0-9]*) -->$")
-NUMBER = re.compile(r"[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
-METRICS = ("p50 (ms)", "QPS", "NDCG@10")
-REPORT_COLUMNS = (("p50 (ms)", "p50 ms"), ("QPS@16", "QPS @16"), ("NDCG@10",))
 
 
-def cells(line):
-    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+def table_row(report, prefix):
+    matches = [line for line in report.splitlines() if line.startswith(f"| {prefix}")]
+    if len(matches) != 1:
+        raise ValueError(f"expected one report row for {prefix}")
+    return [cell.strip() for cell in matches[0].strip("|").split("|")]
 
 
-def value(cell):
-    cell = cell.strip("*")
-    return Decimal(cell.replace(",", "")) if NUMBER.fullmatch(cell) else None
+def expected_rows(inputs):
+    speed = (inputs / "REPORT.md").read_text(encoding="utf-8")
+    brain = table_row(speed, "Brain optimized ")
+    pisa = table_row(speed, "PISA with optimized reader ")
+    source = "[Dec 11, 2026 · XPS](REPORT.md)"
+    for label, column in (("warm median", 1), ("warm p99", 3)):
+        yield (f"Quora · {label}", f"{Decimal(brain[column]):.3f} ms",
+               f"PISA {Decimal(pisa[column]):.3f} ms", source)
+    yield "Quora · queries/s with 16 clients", brain[4], f"PISA {pisa[4]}", source
+    verification = inputs / "research/brain-speed-9/verification.json"
+    parity = json.loads(verification.read_text(encoding="utf-8"))["reference_comparison"]
+    matches = f"{parity['identical']:,}/{parity['queries']:,}"
+    yield "Quora · exact rankings", matches, "Brain reference reader", source
+
+    with (inputs / "bench/memory-retrieval-chart.csv").open(encoding="utf-8", newline="") as data:
+        scores = {(r["benchmark"], r["system"]): Decimal(r["percent"])
+                  for r in csv.DictReader(data) if r["measure"].endswith("@5")}
+    for dataset, label, rival, anchor in (
+        ("LongMemEval-S", "all required sessions in top 5", "gbrain A2", "longmemeval-s"),
+        ("LoCoMo", "fractional turn recall@5", "SuperLazy", "locomo-10"),
+    ):
+        score = scores[dataset, "Brain calibrated"]
+        comparison = scores[dataset, rival].normalize()
+        yield (f"{dataset} · {label}", f"{score}%", f"{rival} {comparison}%",
+               f"[Dec 10, 2026 UTC · XPS](MEMORY-RESULTS.md#{anchor})")
 
 
 def check(readme, inputs):
-    tables = TABLE.findall(readme.read_text(encoding="utf-8"))
-    if len(tables) != 1:
-        return ["expected one table between the quora-results markers"]
-    header, separator, *rows = tables[0].splitlines()
-    if cells(header) != ["Engine", *METRICS] or not re.fullmatch(r"[| :\-]+", separator):
-        return ["invalid Quora table header or separator"]
-    if not rows:
-        return ["the Quora table has no results"]
-
-    errors = []
-    reports = {}
-    for row in rows:
-        engine, *numbers = cells(row)
-        cite = CITE.search(engine)
-        label = engine.split("<!--", 1)[0].strip()
-        if not cite or not row.startswith("|") or not row.endswith("|") or len(numbers) != len(METRICS):
-            errors.append(f"{label}: expected three metric values and a report filename:line citation ({row})")
-            continue
-
-        filename, line = cite.groups()
-        source = f"{filename}:{line}"
-        try:
-            if filename not in reports:
-                reports[filename] = (inputs / filename).read_text(encoding="utf-8").splitlines()
-            before = reports[filename][:int(line) - 1]
-            report_row = cells(reports[filename][int(line) - 1])
-            report_header = next(
-                cells(candidate) for candidate in reversed(before)
-                if candidate.startswith("|") and "NDCG@10" in candidate
-            )
-            indexes = [next(i for i, name in enumerate(report_header) if name in aliases)
-                       for aliases in REPORT_COLUMNS]
-            expected = [report_row[i] for i in indexes]
-        except (OSError, UnicodeError, IndexError, StopIteration) as error:
-            detail = str(error) or "missing result row or metric columns"
-            errors.append(f"{label}: cannot verify {', '.join(numbers)} at {source}: {detail}")
-            continue
-
-        for metric, reported, original in zip(METRICS, numbers, expected, strict=True):
-            if value(reported) is None or value(reported) != value(original):
-                errors.append(f"{label}, {metric}: README has {reported!r}; {source} has {original!r}")
-        for number in re.findall(r"(?<![\w])\d[\d,.]*(?![\w])", label):
-            errors.append(f"{label}: number {number!r} outside the metric columns has no citation at {source}")
-    return errors
+    section = readme.read_text(encoding="utf-8").split("## Benchmarks\n", 1)[1]
+    rows = [line for line in section.splitlines() if line.startswith("|")]
+    if rows[:2] != ["| Benchmark | Brain | Comparison | Brain run and report |", "| --- | ---: | ---: | --- |"]:
+        raise ValueError("invalid benchmark header or separator")
+    expected = ["| " + " | ".join(row) + " |" for row in expected_rows(inputs)]
+    if rows[2:] != expected:
+        raise ValueError("expected benchmark rows:\n" + "\n".join(expected))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--readme", type=Path, default=ROOT / "README.md")
-    parser.add_argument("--inputs", type=Path, default=ROOT / "inputs")
+    parser.add_argument("--inputs", type=Path, default=ROOT)
     args = parser.parse_args()
     try:
-        errors = check(args.readme, args.inputs)
-    except (OSError, UnicodeError, ValueError) as error:
-        errors = [str(error)]
-    print("README-NUMBERS: FAIL" if errors else "README-NUMBERS: PASS")
-    for error in errors:
-        print(f"  {error}")
-    return int(bool(errors))
+        check(args.readme, args.inputs)
+    except (OSError, ValueError, KeyError, IndexError, ArithmeticError) as error:
+        print(f"README-NUMBERS: FAIL — {error}")
+        return 1
+    print("README-NUMBERS: PASS")
+    return 0
 
 
 if __name__ == "__main__":

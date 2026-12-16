@@ -1,12 +1,32 @@
 """Regression checks for the public install and benchmark instructions."""
 
+import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_readme_numbers_match_reports_and_reject_changed_results(tmp_path):
+    check = [sys.executable, str(ROOT / "scripts/check-readme-numbers.py")]
+    subprocess.run(check, check=True)
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    changed = tmp_path / "README.md"
+    for number in ("0.261", "1.493", "7,265", "1,000/1,000", "95.91%", "68.45%"):
+        assert number in readme
+        changed.write_text(readme.replace(number, "0"), encoding="utf-8")
+        result = subprocess.run([*check, "--readme", changed], capture_output=True, text=True)
+        assert result.returncode == 1
+        assert "README-NUMBERS: FAIL" in result.stdout
+
+
+def cli_benchmarks():
+    assert "[CLI measurements](benchmarks/RESULTS-cli.md)" in (ROOT / "README.md").read_text(encoding="utf-8")
+    return (ROOT / "benchmarks/RESULTS-cli.md").read_text(encoding="utf-8").split("## Benchmarks\n", 1)[1]
+
+
 def test_benchmark_reports_workloads_and_variance():
-    section = (ROOT / "README.md").read_text(encoding="utf-8").split("## Benchmarks\n", 1)[1]
+    section = cli_benchmarks()
     rows = [line.strip("|").split("|") for line in section.splitlines() if line.startswith("|")]
     header = [cell.strip().lower() for cell in rows[0]]
     count = header.index("result count")
@@ -30,13 +50,13 @@ def test_install_explains_replacing_shadowed_binary():
 
 
 def test_readme_links_the_measured_embedded_search_comparison():
-    section = (ROOT / "README.md").read_text(encoding="utf-8").split("## Benchmarks\n", 1)[1]
+    section = cli_benchmarks()
     assert "Rust `brain find --legacy-fts5`" in section
     assert "embedded BM25" in section
     assert (
         "[On the 522,931-passage BEIR Quora corpus with 1,000 held-out queries on an Intel Core i7-11800H, "
         "Brain BM25 returned warm, single-threaded top-10 results at 0.376 ms p50 (NDCG@10 0.803577); "
-        "PISA was the fastest measured rival at 0.234 ms p50.](REPORT.md)"
+        "PISA was the fastest measured rival at 0.234 ms p50.](https://github.com/snesan821/brain/blob/e7ff2e31d692e78692840cdd9c526c1f3de7cbdc/REPORT.md)"
     ) in section
 
 

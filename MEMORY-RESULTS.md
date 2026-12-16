@@ -150,6 +150,8 @@ native retrieval path and a separate cross-encoder arm.
 
 ## Held-out results
 
+The [run ledger](bench/memory-test-runs.jsonl) records both calibrated XPS runs as completed on December 10, 2026 UTC.
+
 ### LongMemEval-S
 
 367 answerable questions were scored. The 22 abstention cases were excluded.
