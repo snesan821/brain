@@ -1185,7 +1185,7 @@ def during_vacuum(harness, language, corpus, db, action):
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     # The CLI runs at a lower priority, so on a busy machine VACUUM slows down more than this watcher,
     # which then still sees the temporary file. It indexes 2000 notes before VACUUM starts.
-    os.setpriority(os.PRIO_PROCESS, process.pid, 10)
+    os.setpriority(os.PRIO_PROCESS, process.pid, max(10, os.nice(0)))  # a niced run may not go lower
     fds, acted = Path(f"/proc/{process.pid}/fd"), False
     while not acted and process.poll() is None:
         try:
