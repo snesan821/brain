@@ -600,7 +600,7 @@ impl Segment {
                     ensure!(
                         u32::from_le_bytes(pair[1]) <= word(raw, 28)
                             && if len == BLOCK_LEN {
-                                size <= len * 4 && size % (BLOCK_LEN / 8) == 0
+                                size <= len * 4 && size.is_multiple_of(BLOCK_LEN / 8)
                             } else {
                                 size == len * 4
                             },

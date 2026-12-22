@@ -247,6 +247,7 @@ pub fn search_default(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn search(
     db: &Connection,
     settings: &Settings,
