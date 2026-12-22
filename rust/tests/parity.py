@@ -14,7 +14,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "benchmarks"))
+sys.path.insert(0, str(ROOT / "src"))
 from bench import generate_notes
+from brain_cli.store import COMPACTING, OUTDATED, REDACTION_VERSION
 
 QUERIES = (
     "greenhouse irrigation", "kiln ventilation", "map archive", "waterwheel bearings",
@@ -1006,14 +1008,20 @@ def redaction(harness):
             payload = harness.equal("--corpus", corpus, "--db", db, *command)
             text = json.dumps(payload)
             assert not any(secret in text for secret in secrets), (language, command)
-    # An index written before redaction: no redaction mark, unredacted text. Hits are redacted on
-    # the way out, and the next index run rebuilds every note and overwrites the old text.
+    # An index written before redaction or under older rules: both CLIs refuse to read it, and the next
+    # index run rebuilds every note and overwrites the old text.
     for language, db in databases.items():
         with sqlite3.connect(db) as connection:
             connection.execute("DELETE FROM meta WHERE key IN ('parse_fingerprint', 'redaction')")
             connection.execute("UPDATE chunks SET text = text || ' ' || ?", (key,))
-        payload = harness.equal("--corpus", corpus, "--db", db, "find", "kiln", "-n", "50")
-        assert key not in json.dumps(payload)
+        for mark in (None, "1", "pending"):
+            if mark:
+                with sqlite3.connect(db) as connection:
+                    connection.execute("INSERT OR REPLACE INTO meta VALUES ('redaction', ?)", (mark,))
+            for reader in databases:
+                for command in commands:
+                    refused = harness.invoke(reader, "--corpus", corpus, "--db", db, *command, code=1)
+                    assert (refused.stdout, refused.stderr) == (b"", f"brain: {OUTDATED}\n".encode()), (reader, command)
         rebuilt = harness.payload(language, "--corpus", corpus, "--db", db, "index")
         assert (rebuilt["added"], rebuilt["unchanged"], rebuilt["notes"]) == (2, 0, 2), rebuilt
         assert key.lower().encode() not in db.read_bytes().lower()
@@ -1144,7 +1152,7 @@ def upgrade_scrub(harness):
             assert harness.payload(language, "--corpus", corpus, "--db", db, "index")["added"] == 41
             assert key_traces(db, keys[:5]) == 0
             with sqlite3.connect(db) as connection:
-                assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("1",)
+                assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == (REDACTION_VERSION,)
                 schemas[language] = connection.execute("SELECT type, name, sql FROM sqlite_schema ORDER BY name").fetchall()
     assert fresh["Rust"] == fresh["Python"]
     shared_schema = set(schemas["Python"])
@@ -1234,12 +1242,12 @@ def interrupted_compaction(harness):
         if mode == "lock":
             assert code == 1 and (b"could not compact the index" in stderr or b"database is locked" in stderr), stderr
         with sqlite3.connect(db) as connection:
-            assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("pending",)
+            assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == (COMPACTING,)
         redone = harness.payload(language, "--corpus", corpus, "--db", db, "index")
         assert (redone["added"], redone["notes"]) == (2000, 2000), redone
         assert key_traces(db, keys) == 0, (language, mode)
         with sqlite3.connect(db) as connection:
-            assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("1",)
+            assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == (REDACTION_VERSION,)
         return f"{language} {mode}: redone, 0 keys" + (f" (caught on try {tries + 1})" if tries else "")
 
     results = [attempt(language, "kill") for language in ("Rust", "Python")]

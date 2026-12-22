@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
@@ -47,11 +48,12 @@ def test_hits_and_the_index_file_hold_no_keys(vault):
     assert not any(secret.lower().encode() in data for secret in (*KEYS, "MIIE0"))
 
 
-def test_older_indexes_are_redacted_on_output_and_rebuilt_by_index(vault):
+def test_older_indexes_are_refused_and_rebuilt_by_index(vault):
     with sqlite3.connect(vault.database) as connection:
         connection.execute("DELETE FROM meta WHERE key = 'redaction'")
         connection.execute("UPDATE chunks SET text = text || ' ' || ?", (KEYS[0],))
-    assert KEYS[0] not in json.dumps(commands.find(vault, "kiln", limit=50))
+    with pytest.raises(BrainError, match="run brain index"):
+        commands.find(vault, "kiln", limit=50)
     counts = store.index(vault)
     assert (counts["added"], counts["unchanged"]) == (1, 0)
     assert KEYS[0].lower().encode() not in vault.database.read_bytes().lower()
@@ -141,15 +143,16 @@ def test_upgrading_an_old_index_leaves_no_key_in_the_file(vault, tmp_path, count
 
 def test_a_write_by_an_older_tool_after_the_upgrade_is_redone(vault):
     with closing(sqlite3.connect(vault.database)) as connection:
-        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("1",)
+        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == (store.REDACTION_VERSION,)
     keys = [old_key(number) for number in range(5)]
     old_write(vault.database, keys)
     with closing(sqlite3.connect(vault.database)) as connection:
         assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() is None
-    assert KEYS[0] not in json.dumps(commands.find(vault, "kiln", limit=50))
+    with pytest.raises(BrainError, match="run brain index"):
+        commands.find(vault, "kiln", limit=50)
     assert store.index(vault)["added"] == 1 and traces(vault.database, keys) == 0
     with closing(sqlite3.connect(vault.database)) as connection:
-        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("1",)
+        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == (store.REDACTION_VERSION,)
     assert store.index(vault)["unchanged"] == 1
 
 
@@ -185,11 +188,11 @@ def test_a_compaction_blocked_by_a_reader_is_redone(vault, monkeypatch):
             reader.kill()
             reader.wait()
     with closing(sqlite3.connect(vault.database)) as connection:
-        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("pending",)
+        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == (store.COMPACTING,)
     monkeypatch.setattr(store, "compact", compact)
     assert store.index(vault)["added"] == 1 and traces(vault.database, keys) == 0
     with closing(sqlite3.connect(vault.database)) as connection:
-        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("1",)
+        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == (store.REDACTION_VERSION,)
 
 
 def test_index_runs_leave_the_trigger_in_place(vault):
@@ -205,7 +208,7 @@ def test_this_release_keeps_its_own_mark(vault):
     counts = store.index(vault)
     assert (counts["added"], counts["unchanged"]) == (1, 1)
     with closing(sqlite3.connect(vault.database)) as connection:
-        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == ("1",)
+        assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == (store.REDACTION_VERSION,)
 
 
 def test_block_lines_each_count_and_blank_means_spaces_or_tabs():
@@ -267,3 +270,88 @@ def test_pgp_and_encrypted_pem_blocks_keep_their_header_blank_line(tmp_path):
     assert b"lqvybg0" not in settings.database.read_bytes().lower()
     assert b"miiepq0" not in settings.database.read_bytes().lower()
     assert not re.search("lQVY|MIIEpq", json.dumps(commands.find(settings, "kiln", limit=50)))
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RUST = ROOT / "rust" / "target" / "debug" / "brain"
+# Lines a PGP key block holds after its blank line. Releases up to 73b83f9 stopped hiding the block there.
+KEY_LINES = [f"lQVY{number:04}kilnABCDEFGHabcdefgh0123456789" for number in range(28)]
+
+
+@pytest.fixture(params=["9d09a38", "73b83f9"])
+def old_release(request, tmp_path):
+    """The source of a real earlier release: one from before redaction, one whose weaker rules wrote mark 1."""
+    archive = subprocess.run(["git", "archive", request.param, "src"], cwd=ROOT, capture_output=True)
+    if archive.returncode:
+        pytest.skip("needs the repository's history")
+    folder = tmp_path / "old"
+    folder.mkdir()
+    subprocess.run(["tar", "x", "-C", folder], input=archive.stdout, check=True)
+    return folder / "src"
+
+
+def brain(command, settings, *args, source=ROOT / "src"):
+    return subprocess.run([*command, "--corpus", settings.corpus, "--db", settings.database, *args],
+                          env={**os.environ, "PYTHONPATH": str(source)}, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("language", ["python", "rust"])
+def test_an_index_from_an_old_release_is_never_read_and_always_rebuilt(tmp_path, old_release, language):
+    command = [sys.executable, "-m", "brain_cli"] if language == "python" else [RUST]
+    if language == "rust" and not RUST.is_file():
+        pytest.skip("build the Rust CLI with cargo test first")
+    corpus = tmp_path / "notes"
+    corpus.mkdir()
+    (corpus / "2026-12-01.md").write_text("\n".join(["# Kiln", "", "kiln", *["filler"] * 8, "```", PGP_BEGIN, "Version: x", "",
+                                                     *KEY_LINES, PGP_END, "```"]) + "\n", encoding="utf-8")
+    settings = Settings(corpus.resolve(), tmp_path / "index.sqlite3")
+    assert brain([sys.executable, "-m", "brain_cli"], settings, "index", source=old_release).returncode == 0
+    with closing(sqlite3.connect(settings.database)) as connection:
+        assert "lQVY0020" in "".join(row[0] for row in connection.execute("SELECT text FROM chunks"))
+    everything = " ".join(["kiln", *KEY_LINES])
+    reads = [("find", everything), ("ask", everything), ("why", everything), ("recent", "--days", "9999"), ("stats",),
+             ("find", "--legacy-fts5", everything)]
+    if language == "python":
+        reads.append(("embed",))
+    for arguments in reads:
+        for flags in ((), ("--json",)):
+            result = brain(command, settings, *flags, *arguments)
+            assert (result.returncode, result.stdout) == (1, ""), arguments
+            assert result.stderr == f"brain: {store.OUTDATED}\n" and "run brain index" in store.OUTDATED
+    assert '"added": 1' in brain(command, settings, "--json", "index").stdout  # an ordinary run, not --rebuild
+    result = brain(command, settings, "find", "-n", "50", everything)
+    assert result.returncode == 0 and "[redacted]" in result.stdout and "lQVY" not in result.stdout
+    assert b"lqvy00" not in settings.database.read_bytes().lower()
+
+
+def test_mcp_tools_refuse_an_old_index_until_sync(vault):
+    from types import SimpleNamespace
+
+    from brain_cli import mcp_server
+
+    with closing(sqlite3.connect(vault.database, isolation_level=None)) as connection:
+        connection.execute("UPDATE meta SET value = '1' WHERE key = 'redaction'")
+    server = mcp_server.Brain(vault)
+    server.ready.set()
+
+    def call(name, **arguments):
+        return mcp_server.answer(server, name, arguments, lambda _: SimpleNamespace(iter_errors=lambda _: iter(())))
+
+    calls = [("search", {"query": "kiln"}), ("ask", {"query": "kiln"}), ("why", {"query": "kiln"}), ("recent", {}),
+             ("read_note", {"file": "vault.md"}), ("stats", {})]
+    if "recall" in server.specs:
+        calls.append(("recall", {"request": "kiln", "open": ["vault.md:1"]}))
+    for name, arguments in calls:
+        assert call(name, **arguments) == (f"brain: {store.OUTDATED}", None, True), name
+    assert not call("sync")[2]
+    assert not any(call(name, **arguments)[2] for name, arguments in calls[:6])
+
+
+def test_a_compaction_never_vouches_for_text_an_older_release_wrote_meanwhile(vault):
+    """Releases with mark 1 also wrote "pending" while they compacted. That word must not become this release's mark."""
+    with closing(sqlite3.connect(vault.database, isolation_level=None)) as connection:
+        connection.execute("UPDATE meta SET value = 'pending' WHERE key = 'redaction'")
+    store.compact(vault)
+    with pytest.raises(BrainError, match="run brain index"):
+        commands.stats(vault)
+    assert store.index(vault)["added"] == 1

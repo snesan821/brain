@@ -94,7 +94,9 @@ def test_index_scrub_removes_the_old_snapshot(rust_index, writer):
     previous = snapshot_path(settings)
     with sqlite3.connect(settings.database) as db:
         db.execute("DELETE FROM meta WHERE key = 'redaction'")
-    assert run_rust(settings, "find", "tomato").stderr == HINT
+    with pytest.raises(subprocess.CalledProcessError) as refused:
+        run_rust(settings, "find", "tomato")
+    assert refused.value.stderr == f"brain: {store.OUTDATED}\n"
     if writer == "python":
         store.index(settings)
     else:

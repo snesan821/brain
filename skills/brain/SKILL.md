@@ -15,6 +15,7 @@ brain keeps a full-text index of a folder of Markdown notes and returns passages
 - Otherwise use the command line with `--json`. Run `brain stats --json` first.
   - `index missing`: run `brain index`.
   - `settings changed; run brain index --rebuild`: run exactly that.
+  - `this index was written by an older release ...`: run `brain index`, or call `sync`.
   - `brain: command not found`: ask the user before installing. The install is `uv tool install 'brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain'`, then `brain init ~/notes` with the folder the user names.
 - `brain config` shows the notes folder in use and where every setting came from.
 

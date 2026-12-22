@@ -94,6 +94,9 @@ def database(settings, *, write=False, create=False, check_parse=True):
             # Indexes from before parse settings existed were built with the defaults.
             if check_parse and (metadata(db, "parse_fingerprint") or DEFAULT_FINGERPRINT) != settings.parse.fingerprint:
                 raise BrainError(SETTINGS_CHANGED)
+            # Nothing is read from text that an older release's rules let through; index() rebuilds it.
+            if not create and metadata(db, "redaction") not in (REDACTION_VERSION, COMPACTING):
+                raise BrainError(OUTDATED)
             yield db
             db.commit()
         except BaseException:
@@ -290,10 +293,14 @@ class Changed(Exception):
 
 
 # Stored in the index once its text is redacted and the file compacted; an index without it, or
-# with COMPACTING, is rebuilt by the next index run.
-REDACTION_VERSION = "1"
+# with COMPACTING, is rebuilt by the next index run. Raise it, here and in rust/src/store.rs, with
+# every change to the rules in redact.py: an index with another mark holds text from other rules.
+REDACTION_VERSION = "2"
 # Set by a rebuild that still has to compact the file; compact() replaces it once VACUUM is done.
-COMPACTING = "pending"
+# Its text follows the current rules, so it can be searched. The word names the version because
+# releases with version 1 wrote a plain "pending", which compact() must not take for its own.
+COMPACTING = f"{REDACTION_VERSION} pending"
+OUTDATED = "this index was written by an older release and may show keys; run brain index to rebuild it"
 BUSY_SECONDS = 30
 # Any tool that inserts a passage clears the mark. This release drops the trigger for its own
 # inserts and creates it again before it commits, so the trigger only ever fires for an older tool,

@@ -27,11 +27,16 @@ use crate::{
 };
 
 /// Stored in the index once its text is redacted and the file compacted; an index without it, or
-/// with COMPACTING, is rebuilt by the next index run.
-const REDACTION_VERSION: &str = "1";
+/// with COMPACTING, is rebuilt by the next index run. Raise it, here and in
+/// src/brain_cli/store.py, with every change to the rules in redact.rs: an index with another mark
+/// holds text from other rules.
+const REDACTION_VERSION: &str = "2";
 /// Set by a rebuild that still has to compact the file; compact() replaces it once VACUUM is done.
-#[cfg(unix)]
-const COMPACTING: &str = "pending";
+/// Its text follows the current rules, so it can be searched. The word names the version because
+/// releases with version 1 wrote a plain "pending", which compact() must not take for its own.
+const COMPACTING: &str = "2 pending";
+const OUTDATED: &str =
+    "this index was written by an older release and may show keys; run brain index to rebuild it";
 /// Any tool that inserts a passage clears the mark. This release drops the trigger for its own
 /// inserts and creates it again before it commits, so the trigger only ever fires for an older
 /// tool, which never sets the mark.
@@ -190,6 +195,15 @@ pub fn database<T>(
             != settings.parse.fingerprint()
     {
         bail!(SETTINGS_CHANGED);
+    }
+    // Nothing is read from text that an older release's rules let through; index() rebuilds it.
+    if !create
+        && !matches!(
+            metadata(&tx, "redaction")?.as_deref(),
+            Some(REDACTION_VERSION | COMPACTING)
+        )
+    {
+        bail!(OUTDATED);
     }
     let result = run(&tx)?;
     tx.commit()?;
