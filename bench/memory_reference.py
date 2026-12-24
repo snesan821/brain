@@ -78,7 +78,7 @@ def main():
     parser.add_argument("directory", type=Path, help="directory with the pinned LongMemEval-S dataset")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--receipt", type=Path, help="read the pinned gbrain receipt from a local file")
-    source.add_argument("--local-results", type=Path, help="directory with the archived XPS control results")
+    source.add_argument("--local-results", type=Path, help="directory with the archived local control results")
     args = parser.parse_args()
     test = checked_split("longmemeval-s", args.directory, "test")
     if args.local_results:

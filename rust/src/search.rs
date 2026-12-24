@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::{borrow::Cow, collections::HashSet};
 
 use crate::{query_unicode, redact};
 use chrono::{Days, Local, NaiveDate};
@@ -48,14 +48,14 @@ pub struct Hit {
 }
 
 fn hit(row: &Row<'_>, rank: Option<f64>) -> rusqlite::Result<Hit> {
-    let file: String = row.get(0)?;
+    // The index holds redacted text and headings; this is a second look. Paths are stored as they are.
+    let file = redact::redact_path(&row.get::<_, String>(0)?).into_owned();
     let line = row.get(1)?;
     let cite = format!("{file}:{line}");
     Ok(Hit {
         file,
         line,
         end: row.get(2)?,
-        // Indexes built by 0.2 or later hold redacted text already; this covers older ones.
         heading: redact::redact_text(&row.get::<_, String>(3)?).into_owned(),
         date: row.get(4)?,
         decision: row.get(5)?,
@@ -123,7 +123,7 @@ pub fn materialize(
 
 #[derive(Serialize)]
 pub struct Recent<'a> {
-    query: Option<&'a str>,
+    query: Option<Cow<'a, str>>,
     since: String,
     through: String,
     pub hits: Vec<Hit>,
@@ -144,7 +144,7 @@ pub fn recent<'a>(
     let through = today.to_string();
     let since = since.to_string();
     let mut result = Recent {
-        query,
+        query: query.map(redact::redact_text),
         since,
         through,
         hits: Vec::new(),

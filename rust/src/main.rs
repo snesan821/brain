@@ -11,6 +11,7 @@ mod snapshot;
 mod store;
 
 use std::{
+    borrow::Cow,
     fs,
     io::{self, Write},
     process::ExitCode,
@@ -285,14 +286,14 @@ fn json(out: &mut impl Write, command: &'static str, payload: impl Serialize) ->
 
 #[derive(Serialize)]
 struct Find<'a> {
-    query: &'a str,
+    query: Cow<'a, str>,
     mode: &'static str,
     hits: Vec<Hit>,
 }
 
 #[derive(Serialize)]
 struct Evidence<'a> {
-    query: &'a str,
+    query: Cow<'a, str>,
     hits: &'a [Hit],
 }
 
@@ -348,7 +349,7 @@ fn run_demo<'a>(paths: &Paths, query: &'a str, limit: u16) -> Result<Find<'a>> {
         Ok(search::lexical(db, query, limit, false, settings.weights)?)
     })?;
     Ok(Find {
-        query,
+        query: redact::redact_text(query),
         mode: "bm25",
         hits,
     })
@@ -488,8 +489,8 @@ corpus = {}
     let index = store::index(&settings, false)?;
     snapshot::build(&settings, None, false)?;
     Ok(Init {
-        corpus: target.to_string_lossy().into_owned(),
-        config: path.to_string_lossy().into_owned(),
+        corpus: redact::redact_text(&target.to_string_lossy()).into_owned(),
+        config: redact::redact_text(&path.to_string_lossy()).into_owned(),
         created_corpus,
         created_config,
         index,
@@ -570,7 +571,8 @@ indexed: {} notes, {} passages",
     }
     let settings = Settings::load(cli.paths, flags)?;
     if matches!(cli.command, Command::Config) {
-        let report = serde_json::to_value(&settings.report)?;
+        let mut report = serde_json::to_value(&settings.report)?;
+        redact::redact_all(&mut report);
         if cli.json {
             return json(out, "config", report);
         }
@@ -678,7 +680,7 @@ indexed: {} notes, {} passages",
                     out,
                     "find",
                     Find {
-                        query: &query,
+                        query: redact::redact_text(&query),
                         mode,
                         hits,
                     },
@@ -703,7 +705,7 @@ indexed: {} notes, {} passages",
                 Ok(display_hits(out, &hits, if why { None } else { latest })?)
             } else {
                 let evidence = Evidence {
-                    query: &query,
+                    query: redact::redact_text(&query),
                     hits: &hits,
                 };
                 if why {
@@ -751,7 +753,7 @@ fn main() -> ExitCode {
     match run(cli, &mut stdout).and_then(|()| Ok(stdout.flush()?)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("brain: {error:#}");
+            eprintln!("brain: {}", redact::redact_text(&format!("{error:#}")));
             if error.downcast_ref::<ConfigError>().is_some() {
                 ExitCode::from(2)
             } else {

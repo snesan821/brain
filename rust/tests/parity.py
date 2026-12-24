@@ -3,13 +3,18 @@
 import hashlib
 import json
 import os
+import random
 import re
+import shutil
+import signal
 import sqlite3
 import stat
 import subprocess
 import sys
 import tempfile
 import threading
+import time
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -187,7 +192,7 @@ def interoperability(harness):
     db = next((Path(env["XDG_DATA_HOME"]) / "brain").glob("index-*.sqlite3"))
     with sqlite3.connect(db) as connection:
         connection.execute(
-            "INSERT INTO vectors SELECT id, 'BAAI/bge-small-en-v1.5', x'00000000' FROM chunks"
+            "INSERT INTO vectors SELECT id, 'mixedbread-ai/mxbai-edge-colbert-v0-32m', x'00000000' FROM chunks"
         )
     assert harness.payload("Rust", "index", env=env)["unchanged"] == 3
     assert harness.equal("stats", env=env)["embeddings"]["pending"] == 0
@@ -960,7 +965,7 @@ def redaction(harness):
     key = "gh" + "p_" + "Q7" * 18
     aws = "AK" + "IA" + "Q" * 16
     openai = "sk-" + "proj-" + "a1B2" * 6
-    edge = "gh" + "p_" + "Z9" * 18  # not at a word edge, so it stays
+    edge = "sk-" + "Z9y8" * 9  # not at a word edge, so it stays
     accent = "\N{LATIN SMALL LETTER E WITH ACUTE}"
     begin, end = "-----" + "BEGIN" + " RSA PRIVATE KEY-----", "-----" + "END" + " RSA PRIVATE KEY-----"
     pgp_begin = "-----" + "BEGIN" + " PGP PRIVATE KEY BLOCK-----"
@@ -1027,6 +1032,63 @@ def redaction(harness):
         assert key.lower().encode() not in db.read_bytes().lower()
         assert harness.payload(language, "--corpus", corpus, "--db", db, "index")["unchanged"] == 2
     print(f"redaction: {len(secrets)} key shapes kept out of both indexes; identical chunks and hits; legacy rebuild")
+
+
+def redaction_rules(harness):
+    """Both CLIs hide the same parts of random text full of keys, passwords, line breaks and near misses, and mask
+    keys in file names, warnings, errors and settings the same way."""
+    pieces = [
+        "password", "Password", "pass", "PW", "api key", "API-KEY", "client_secret", "token", "tokens", "Bearer", "com", "1",
+        "is", "was", "changed to", "now", "for", "the", "kiln", "to", " ", " ", " ", "  ", "\t", "\n", "\n", "\n> ", "\n   ",
+        "\n\n", ":", ": ", " = ", "=", "|", " -> ", " - ", "*", "**", "_", "`", '"', "'", "(", ")", ".", ",", "!", "\\", "\\\n",
+        "sk-", "sk-proj-", "AIza", "hf_", "gh" + "p_", "github_pat_", "glpat-", "xoxb-", "AK" + "IA", "sk_live_", "g", "h", "p_",
+        "aB3xY9", "QWERTYUI", "OPASDFGH", "abcdefghij", "x1Y2z3W4v5", "0123456789abcdef", "-", "\u00e9", "\u017f", "\u212a",
+        "\U0001f9ea", "\u00a0", "\x0b", "\x1c", "\u2028", "hunter2x", "Tr0ub4dor&3", "2026-12-05", "v1.2.3", "16-character",
+        "https://", "postgres://bob:", "@db/x", "note.md", "${X_1}", "<x1>", "[redacted]", "Version: x", "MIIEkilnABCDEFGH0123",
+        "-----" + "BEGIN" + " RSA PRIVATE KEY-----", "-----" + "END" + " RSA PRIVATE KEY-----", "```", "- ", "# ",
+        "\u2014-" + "BEGIN" + " PRIVATE KEY\u2014-", "-----" + "BEGIN" + " RSA", "PRIVATE KEY-----", "\n\n", "\n\n", "=Ab12", "1. ",
+        "MIIEkilnABCDEFGH0123\n\n",
+    ]
+    choose = random.Random(1222)
+    corpus = harness.workspace / "notes"
+    (corpus / ("AK" + "IA" + "Q" * 16)).mkdir(parents=True)
+    texts = ["".join(choose.choices(pieces, k=choose.randint(1, 24))) for _ in range(30_000)]
+    for number in range(0, len(texts), 10):
+        (corpus / f"{number:05}.md").write_text("\n\n".join(texts[number:number + 10]) + "\n", encoding="utf-8")
+    keys = ["gh" + "p_" + "Q7" * 18, "gh" + "p_" + "Q8" * 18, "AK" + "IA" + "Q" * 16]
+    for name in (f"{keys[0]}.md", f"{keys[1]}.md", f"{keys[2]}/note.md"):
+        (corpus / name).write_text(f"# Password: {keys[0]}\n\n2026-12-01 marker password is Kiln2026x\n", encoding="utf-8")
+    rows, outputs = {}, {}
+    for language in ("Rust", "Python"):
+        db = harness.workspace / f"{language}.sqlite3"
+        flags = ("--corpus", corpus, "--db", db)
+        harness.payload(language, *flags, "index")
+        with sqlite3.connect(db) as connection:
+            rows[language] = connection.execute("SELECT path, line, end, heading, date, decision, text FROM chunks"
+                                                " JOIN notes ON notes.id = note ORDER BY path, line").fetchall()
+        shown = [harness.equal(*flags, *command) for command in (
+            ("find", "marker"), ("ask", "marker"), ("why", "marker"), ("recent", "marker", "--days", "99999"),
+            ("find", f"password is Kiln2026x {keys[0]}"), ("recent", keys[0]))]
+        assert len({hit["cite"] for hit in shown[0]["hits"]}) == 3
+        assert all(hit["file"].startswith("[redacted-") for hit in shown[0]["hits"])
+        plain = harness.invoke(language, *flags, "find", "marker").stdout.decode()
+        os.link(corpus / f"{keys[0]}.md", harness.workspace / "link")
+        warned = harness.invoke(language, *flags, "index").stderr
+        os.unlink(harness.workspace / "link")
+        folder = harness.workspace / keys[0]
+        folder.mkdir(exist_ok=True)
+        settings = harness.payload(language, "--corpus", folder, "config")
+        missing = harness.invoke(language, "--config", f"{keys[0]}.toml", "config", code=1).stderr
+        env = {"XDG_CONFIG_HOME": str(harness.workspace / language)}
+        created = harness.payload(language, "init", folder / "new", "--db", db.with_suffix(".new"), env=env)
+        outputs[language] = shown, warned, missing, {**created, "config": None, "created_corpus": None}
+        everything = json.dumps([shown, plain, settings, created]) + (warned + missing).decode()
+        assert b"skipping note" in warned and "Kiln2026x" not in everything
+        assert not any(key in everything for key in keys), (language, everything)
+    assert rows["Rust"] == rows["Python"]
+    assert outputs["Rust"] == outputs["Python"], outputs
+    hidden = sum(row[-1].count("[redacted]") for row in rows["Rust"])
+    print(f"redaction_rules: {len(texts)} random texts, {hidden} replacements, identical passages; keys in paths masked")
 
 
 def hard_links(harness):
@@ -1176,25 +1238,56 @@ def compaction_target(harness, language, name):
     return corpus, db, keys
 
 
-def during_vacuum(harness, language, corpus, db, action):
-    """Index, run action once the CLI holds VACUUM's temporary file, and return the finished process."""
+@cache
+def tracer():
+    """The path of a strace that may trace here and can delay system calls, or None."""
+    path = shutil.which("strace")
+    probe = [path, "-qq", "-o", "/dev/null", "-e", "trace=fcntl", "-e", "inject=fcntl:delay_enter=1", "true"]
+    return path if path and subprocess.run(probe, capture_output=True).returncode == 0 else None
+
+
+def during_vacuum(harness, language, corpus, db, action=None):
+    """Index and get in the way of VACUUM. Return whether that happened, the exit code and stderr.
+
+    With an action, run it once the CLI holds VACUUM's temporary file. Without one, take a read lock as
+    soon as the index says that it still has to be compacted, and keep it until the CLI gives up.
+
+    Between that mark and VACUUM's own lock lie microseconds, and a watcher on a busy machine sleeps
+    longer. strace therefore holds the CLI for a while before every lock it takes on the index or gives back, so the
+    moment lasts at least 0.3 seconds, whatever else runs. Without strace the watcher needs luck and more tries.
+    """
     scratch = harness.workspace / f"{db.stem}-tmp"
     scratch.mkdir(exist_ok=True)
-    process = subprocess.Popen([*harness.commands[language], "--json", "--corpus", str(corpus), "--db", str(db), "index"],
-                               env={**harness.env, "SQLITE_TMPDIR": str(scratch)}, cwd=harness.workspace,
+    command = [*harness.commands[language], "--json", "--corpus", str(corpus), "--db", str(db), "index"]
+    if slow := tracer():
+        command = [slow, "-f", "-qq", "-o", "/dev/null", "-P", str(db), "-e", "trace=fcntl", "-e", "inject=fcntl:delay_enter=100000", *command]
+    process = subprocess.Popen(command, env={**harness.env, "SQLITE_TMPDIR": str(scratch)}, cwd=harness.workspace,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    # The CLI runs at a lower priority, so on a busy machine VACUUM slows down more than this watcher,
-    # which then still sees the temporary file. It indexes 2000 notes before VACUUM starts.
     os.setpriority(os.PRIO_PROCESS, process.pid, max(10, os.nice(0)))  # a niced run may not go lower
-    fds, acted = Path(f"/proc/{process.pid}/fd"), False
+    acted = False
+    reader = sqlite3.connect(db, timeout=0, isolation_level=None)
     while not acted and process.poll() is None:
         try:
-            acted = any(os.readlink(fd).startswith(str(scratch)) for fd in fds.iterdir())
+            if action is None:
+                reader.execute("BEGIN")
+                acted = reader.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == (COMPACTING,)
+                if not acted:
+                    reader.execute("ROLLBACK")
+            else:
+                children = Path(f"/proc/{process.pid}/task/{process.pid}/children").read_text().split() if slow else [process.pid]
+                for pid in children:
+                    if any(os.readlink(fd).startswith(str(scratch)) for fd in Path(f"/proc/{pid}/fd").iterdir()):
+                        acted = True
+                        action(int(pid))
+        except sqlite3.OperationalError:  # the CLI is writing right now
+            if reader.in_transaction:
+                reader.execute("ROLLBACK")
         except OSError:  # an fd closed while it was listed
             continue
-        if acted:
-            action(process)
-    stdout, stderr = process.communicate(timeout=120)
+        if slow and not acted:
+            time.sleep(0.002)  # leaves the processor to the CLI
+    stdout, stderr = process.communicate(timeout=180)
+    reader.close()
     return acted, process.returncode, stderr
 
 
@@ -1204,45 +1297,28 @@ def interrupted_compaction(harness):
         print("interrupted_compaction: skipped (needs /proc)")
         return
 
-    def kill(process):
-        process.kill()
-
-    def hold(db):
-        reader = sqlite3.connect(db, timeout=0, isolation_level=None)
-
-        def action(process):
-            while process.poll() is None:
-                try:
-                    reader.execute("BEGIN")
-                    reader.execute("SELECT count(*) FROM meta").fetchone()
-                    return
-                except sqlite3.OperationalError:
-                    if reader.in_transaction:
-                        reader.execute("ROLLBACK")
-        return reader, action
+    def kill(pid):
+        os.kill(pid, signal.SIGKILL)
 
     def attempt(language, mode):
-        # On a busy machine a try can miss VACUUM: the watcher sees the temporary file too late, or
-        # VACUUM finishes before the kill lands or the reader holds the index, and the CLI exits 0.
-        # Such a try is run again. Only a try that stopped VACUUM counts, so a CLI that never fails
-        # the way it should still fails below.
-        for tries in range(12):
+        # Without strace a try can miss VACUUM: the watcher sees the temporary file too late, or VACUUM
+        # finishes before the kill lands or the reader holds the index. A reader that comes after VACUUM
+        # blocks what Rust does next, its search snapshot, so exit code 1 alone does not show that VACUUM
+        # was stopped. Only the mark does. Such a try is run again; a CLI that never fails the way it
+        # should still fails below.
+        for tries in range(3 if tracer() else 40):
             corpus, db, keys = compaction_target(harness, language, f"{language}-{mode}-{tries}")
-            if mode == "kill":
-                acted, code, stderr = during_vacuum(harness, language, corpus, db, kill)
-                stopped = acted and code == -9
-            else:
-                reader, action = hold(db)
-                acted, code, stderr = during_vacuum(harness, language, corpus, db, action)
-                reader.close()
-                stopped = acted and code != 0
+            acted, code, stderr = during_vacuum(harness, language, corpus, db, kill if mode == "kill" else None)
+            with sqlite3.connect(db) as connection:
+                mark = connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone()
+            if mark == (REDACTION_VERSION,):
+                assert key_traces(db, keys) == 0, (language, mode, "marked as compacted, but not clean")
+            stopped = acted and code == (-9 if mode == "kill" else 1) and mark == (COMPACTING,)
             if stopped:
                 break
-        assert stopped, (language, mode, acted, code, stderr, "no try stopped VACUUM")
+        assert stopped, (language, mode, acted, code, mark, stderr, "no try stopped VACUUM")
         if mode == "lock":
-            assert code == 1 and (b"could not compact the index" in stderr or b"database is locked" in stderr), stderr
-        with sqlite3.connect(db) as connection:
-            assert connection.execute("SELECT value FROM meta WHERE key = 'redaction'").fetchone() == (COMPACTING,)
+            assert b"could not compact the index" in stderr or b"database is locked" in stderr, stderr
         redone = harness.payload(language, "--corpus", corpus, "--db", db, "index")
         assert (redone["added"], redone["notes"]) == (2000, 2000), redone
         assert key_traces(db, keys) == 0, (language, mode)
@@ -1386,6 +1462,7 @@ REGRESSIONS = {
     "parse_settings": parse_settings,
     "init_command": init_command,
     "redaction": redaction,
+    "redaction_rules": redaction_rules,
     "hard_links": hard_links,
     "empty_arguments": empty_arguments,
     "upgrade_scrub": upgrade_scrub,

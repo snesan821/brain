@@ -92,6 +92,10 @@ def test_index_scrub_removes_the_old_snapshot(rust_index, writer):
     _, settings = rust_index
     run_rust(settings, "index")
     previous = snapshot_path(settings)
+    orphan = previous.with_name(previous.name[:-12] + "Killed123456")  # what a run that was killed leaves
+    shutil.copytree(previous, orphan)
+    other = previous.with_name(".brain-fast-0123456789abcdef-Another12345")  # of another index in the folder
+    other.mkdir()
     with sqlite3.connect(settings.database) as db:
         db.execute("DELETE FROM meta WHERE key = 'redaction'")
     with pytest.raises(subprocess.CalledProcessError) as refused:
@@ -101,5 +105,5 @@ def test_index_scrub_removes_the_old_snapshot(rust_index, writer):
         store.index(settings)
     else:
         run_rust(settings, "index", "--legacy-fts5")
-    assert not previous.exists()
+    assert not previous.exists() and not orphan.exists() and other.is_dir()
     assert run_rust(settings, "find", "tomato").stderr == HINT

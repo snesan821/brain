@@ -4,10 +4,13 @@ import re
 from collections import defaultdict
 from datetime import date
 from math import exp
+from pathlib import Path
 
 from .query_unicode import words
 
 RERANKER = "Xenova/ms-marco-MiniLM-L-6-v2"
+RERANKER_REVISION = "a09144355adeed5f58c8ed011d209bf8ee5a1fec"
+RERANKER_FILES = ["*.json", "vocab.txt", "onnx/model.onnx"]
 CANDIDATES = 200
 DENSE_WEIGHT = 0.7
 RERANK_WEIGHT = 0.5
@@ -129,16 +132,31 @@ def merge(lexical, dense, query, *, as_of=None, dates=None, dense_weight=DENSE_W
     return sorted(files.values(), key=lambda passages: (-passages[0]["score"], passages[0]["file"]))
 
 
+def install_reranker():
+    """Download the reranker. python -m brain_cli.memory runs this, and nothing else here uses the network."""
+    from huggingface_hub import snapshot_download
+
+    from .settings import model_cache_dir
+
+    return snapshot_download(RERANKER, revision=RERANKER_REVISION, cache_dir=model_cache_dir(), token=False,
+                             allow_patterns=RERANKER_FILES, ignore_patterns=["onnx/*.json"])
+
+
 def load_reranker(*, model_path=None):
     from .settings import BrainError, model_cache_dir
 
+    folder = model_path or model_cache_dir() / f"models--{RERANKER.replace('/', '--')}/snapshots/{RERANKER_REVISION}"
     try:
         from fastembed.rerank.cross_encoder import TextCrossEncoder
-
-        kwargs = {"specific_model_path": str(model_path)} if model_path else {}
-        return TextCrossEncoder(RERANKER, threads=2, cache_dir=str(model_cache_dir()), **kwargs)
+    except ImportError as error:
+        raise BrainError("install the rerank extra first: uv tool install --force "
+                         "'brain-notes-cli[hybrid,rerank] @ git+https://github.com/snesan821/brain'") from error
+    if not (Path(folder) / "onnx/model.onnx").is_file():
+        raise BrainError("the reranker is not installed; run python -m brain_cli.memory to download it")
+    try:
+        return TextCrossEncoder(RERANKER, threads=2, cache_dir=str(model_cache_dir()), specific_model_path=str(folder))
     except Exception as error:
-        raise BrainError("could not load the local memory reranker; check the hybrid extra and model cache") from error
+        raise BrainError("could not load the reranker; check the model cache") from error
 
 
 def rerank(groups, query, model, *, depth=24, passages=2, weight=RERANK_WEIGHT, contexts=None,
@@ -194,3 +212,7 @@ def retrieve(db, query, limit, weights, *, as_of=None):
     dense = hybrid.semantic(db, query, depth)
     groups = merge(lexical, dense, query, as_of=as_of or date.today())
     return rerank(groups, query, load_reranker())[:limit] if groups else []
+
+
+if __name__ == "__main__":
+    print(install_reranker())

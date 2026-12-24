@@ -7,13 +7,14 @@ import re
 import sqlite3
 import subprocess
 import sys
+import time
 from contextlib import closing
 from pathlib import Path
 
 import pytest
 
-from brain_cli import commands, store
-from brain_cli.redact import key_shaped, redact_lines, redact_text
+from brain_cli import cli, commands, notefiles, recall, redact, store
+from brain_cli.redact import key_shaped, redact_lines, redact_path, redact_text
 from brain_cli.settings import BrainError, Settings
 
 # Fake keys are assembled at run time so the source holds no key-shaped text.
@@ -215,7 +216,8 @@ def test_block_lines_each_count_and_blank_means_spaces_or_tabs():
     lines, counts = redact_lines([BEGIN, "AAAA", END, "after", BEGIN, "BBBB", " \t", "free", BEGIN, "CCCC", "\x1c"])
     assert counts == [1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1]
     assert lines[3] == "after" and lines[7] == "free" and lines[10] == "[redacted]"
-    assert redact_text(f"x{KEYS[0]} risk-1026-notes") == (f"x{KEYS[0]} risk-1026-notes", 0)
+    assert redact_text(f"x{KEYS[2]} risk-1026-notes") == (f"x{KEYS[2]} risk-1026-notes", 0)
+    assert redact_text(f'_{KEYS[0]}_ "a\\n{KEYS[0]}"') == ('_[redacted]_ "a\\n[redacted]"', 2)
     # A block with no end line stops at a code fence, which stays.
     lines, counts = redact_lines(["```", BEGIN, "AAAA", "```", "after", "~~~", BEGIN, "BBBB", "   ~~~", "out"])
     assert lines == ["```", "[redacted]", "[redacted]", "```", "after", "~~~", "[redacted]", "[redacted]", "   ~~~", "out"]
@@ -355,3 +357,149 @@ def test_a_compaction_never_vouches_for_text_an_older_release_wrote_meanwhile(va
     with pytest.raises(BrainError, match="run brain index"):
         commands.stats(vault)
     assert store.index(vault)["added"] == 1
+
+
+def test_a_change_of_the_rules_needs_a_new_redaction_version():
+    """An index keeps what the rules of its time let through. When this fails, raise REDACTION_VERSION in store.py and
+    store.rs, bring redact.rs in line, and write the new pair here."""
+    digest = hashlib.sha256(Path(redact.__file__).read_bytes()).hexdigest()[:16]
+    assert (store.REDACTION_VERSION, digest) == ("3", "40f8f45a87a16712")
+    rust = (ROOT / "rust" / "src" / "store.rs").read_text(encoding="utf-8")
+    assert f'REDACTION_VERSION: &str = "{store.REDACTION_VERSION}"' in rust
+    assert f'COMPACTING: &str = "{store.COMPACTING}"' in rust and store.OUTDATED in rust
+
+
+# What stands between the angle marks must be hidden.
+NAMED = [
+    "password: <hunter2x>", "The password is <Tr0ub4dor&3>.", "the wifi password for the kiln shed is <Kiln2026x>, ok",
+    "DB_PASSWORD=<ab12cd34>", "**Password:** <Zk9!aa>", "| password | <hunter2x> |", '{"password":"<abc123x>","user":1}',
+    "we changed the password to <New2Pass>", "the router password was\n<hunter2x>", "> the password is\n> <hunter2x>",
+    "password `<Kiln2026x>` works", "My passphrase is still <$ecretKiln>", "password: <482133>", "pw: <zxc123v>",
+    "postgres://bob:<s3>@db/kiln", "api_key = <0123456789abcdef0123>", "client secret is <7f3a9b2c1d4e5f60718293a4>",
+    "Authorization: Bearer <abcdef0123456789abcdef>", "the secret key: <Zx9Yw8Vu7Ts6Rq5Po4Nm3>",
+]
+PROSE = [
+    "The password is stored in the vault.", "password: see note 12", "password is required!", "password is **required**",
+    "The password is 16-character minimum", "The password policy was changed on 2026-12-05", "password: 2026-12-05",
+    "the password is v2.3.1", "password: https://vault.example.com/item/123", "The password manager is 1Password8",
+    "the password for the shed is due 2026-12-01", "password: docs/2026-setup.md", "password: ${DB_PASS1}",
+    "password = db.Column(db.String(120))", "password: <your password1>", "the token is 2026-12-05", "tokens: 12345 used",
+    "compass: 12345x", "pass: 12/15 tests", "secret: kiln-2026-rotation-plan-notes", "the API key was rotated in 2026",
+    "the password is alice@example.com", "a password reset2026 note", "the secret to 2026growth is patience",
+    "I use sk-\nlearn-for-everything-in-the-lab-now", "we use sk-learn\ninternationalization-of-the-lab and more",
+    "sk-\n--------------------", "risk-1026-notes\nabcdefgh12345678",
+]
+
+
+@pytest.mark.parametrize("line", NAMED)
+def test_a_secret_that_follows_its_name_is_hidden(line):
+    secret = re.search("<(.*)>", line)[1]
+    clean, count = redact_text("Kiln.\n" + line.replace(f"<{secret}>", secret) + "\nafter")
+    assert clean == "Kiln.\n" + line.replace(f"<{secret}>", "[redacted]") + "\nafter" and count == 1
+    assert redact_text(clean) == (clean, 0)
+
+
+@pytest.mark.parametrize("text", PROSE)
+def test_prose_about_passwords_and_tokens_stays(text):
+    assert redact_text(text) == (text, 0)
+
+
+@pytest.mark.parametrize("join", ["\n", "  \n", "\\\n    ", "\n> "])
+def test_a_token_broken_over_lines_is_hidden(join):
+    lead = "> " if ">" in join else ""
+    for key in KEYS[:3]:
+        for cut in (3, len(key) // 2, len(key) - 3):  # within the prefix, in the middle, near the end
+            broken = f"{lead}the kiln {key[:cut]}{join}{key[cut:]} after"
+            clean, count = redact_text(broken)
+            if clean.count("[redacted]") == 1:  # the first line held a whole token, and three characters are left
+                assert cut == len(key) - 3 and count == 1 and key[:cut] not in clean
+            else:
+                assert count == 2 and clean.endswith("[redacted] after") and key[:cut] not in clean and key[cut:] not in clean
+    long = "sk-" + "aB3xY9" * 25
+    lines, counts = redact_lines([lead + part for part in (long[:60], long[60:120], long[120:])] + ["JavaScript next"])
+    assert lines == [lead + "[redacted]"] * 3 + ["JavaScript next"] and counts == [1, 1, 1, 0]
+    assert redact_text(f"{KEYS[0]}\nJavaScript is next")[0] == "[redacted]\nJavaScript is next"
+    assert redact_text(f"{KEYS[0][:9]}\n{BEGIN}\nAAAA\n{END}")[0].endswith("\n[redacted]\n[redacted]\n[redacted]")
+
+
+DATA = [f"MIIE{number:04}kilnABCDEFGHabcdefgh01234567" for number in range(6)]
+
+
+@pytest.mark.parametrize("lines", [
+    "\n\n".join([BEGIN, *DATA, "c2hvcnQ=", END]).split("\n"),  # each line a paragraph, as some editors paste
+    [BEGIN, *DATA[:3], "", "  ", *DATA[3:], END],
+    [BEGIN, *DATA[:3], "", *DATA[3:]],  # and no end line
+    "\n\n".join("- " + line for line in [BEGIN, *DATA, END]).split("\n"),
+    [f"{number}. {line}" for number, line in enumerate([BEGIN, *DATA[:2], END], 1)],
+    [BEGIN.replace(" PRIVATE", "\nPRIVATE").split("\n")[0], BEGIN.split("RSA ")[1], *DATA, END],  # a wrapped start line
+    [BEGIN.replace("--", "\u2014"), *DATA, END.replace("--", "\u2014")],  # joined dashes
+    [BEGIN.replace("-----", "---- ", 1).replace("-----", " ----"), "Comment: kiln", *DATA, END],
+], ids=["paragraphs", "blank lines", "no end", "list", "numbers", "wrapped", "dashes", "SSH2"])
+def test_a_key_block_is_hidden_however_it_was_pasted(lines):
+    clean, counts = redact_lines(["before", *lines, "", "The kiln needs two people.", "", "internationalization", "after"])
+    text = "\n".join(clean)
+    assert "MIIE" not in text and "c2hv" not in text and "KEY" not in text
+    assert text.startswith("before\n[redacted]") and text.endswith("\n\nThe kiln needs two people.\n\ninternationalization\nafter")
+    assert len(clean) == len(counts) == len(lines) + 6
+
+
+@pytest.fixture
+def named(tmp_path):
+    """Two notes whose names differ only in the key they hold, one in a folder named after a key."""
+    corpus = tmp_path / "notes"
+    (corpus / KEYS[1]).mkdir(parents=True)
+    keys = [KEYS[0], KEYS[0][:-1] + "x"]
+    (corpus / f"{keys[0]}.md").write_text("# One\n\n2026-12-01 kiln one\n", encoding="utf-8")
+    (corpus / f"{keys[1]}.md").write_text(f"# Two {KEYS[2]}\n\n2026-12-02 kiln two\n", encoding="utf-8")
+    (corpus / KEYS[1] / "kiln.md").write_text("2026-12-03 kiln three\n", encoding="utf-8")
+    settings = Settings(corpus.resolve(), tmp_path / "index.sqlite3")
+    store.index(settings)
+    return settings, [*keys, *KEYS]
+
+
+def test_keys_in_file_names_are_masked_everywhere_and_their_cites_still_open(named):
+    settings, keys = named
+    payloads = [commands.find(settings, "kiln"), commands.ask(settings, "kiln"), commands.why(settings, "kiln"),
+                commands.recent(settings, "kiln", 100_000)]
+    for payload in payloads:
+        assert len(payload["hits"]) == 3 and not any(key in json.dumps(payload) for key in keys)
+        assert len({hit["cite"] for hit in payload["hits"]}) == 3
+    for hit in payloads[0]["hits"]:
+        assert re.fullmatch(r"\[redacted-[0-9a-f]{6}\](/kiln)?\.md", hit["file"])
+        note = notefiles.read_note(settings, hit["cite"])
+        assert note["text"].split("\n")[0] == hit["text"] and (note["file"], note["cite"]) == (hit["file"], hit["cite"])
+        with store.database(settings) as db:
+            text = recall.Session().answer(db, "", open=[hit["cite"]])
+        assert hit["text"] in text and f"[{hit['cite']} " in text and not any(key in text for key in keys)
+    # The real path opens the note too, and comes back masked.
+    assert notefiles.read_note(settings, f"{keys[0]}.md")["file"] == redact_path(f"{keys[0]}.md")
+    assert redact_path("projects/kiln-2026.md") == "projects/kiln-2026.md"
+
+
+def test_errors_and_warnings_hold_no_key(named, capsys):
+    settings, keys = named
+    flags = ["--corpus", str(settings.corpus), "--db", str(settings.database)]
+    os.link(settings.corpus / f"{keys[0]}.md", settings.corpus.parent / "link")
+    calls = [["index"], ["find", "kiln"], ["--json", "find", keys[0]], ["config"], ["--json", "config"], ["stats"],
+             ["index", "--config", f"{keys[0]}.toml"], ["init", str(settings.corpus / f"{keys[1]}.md")]]
+    for call in calls:
+        cli.main([*flags, *call])
+        output = "".join(capsys.readouterr())
+        assert output and not any(key in output for key in keys), call
+    cli.main(["--corpus", str(settings.corpus / KEYS[1]), "config"])
+    assert KEYS[1] not in "".join(capsys.readouterr())
+    for file in (f"{keys[0]}.md:999", f"no-{keys[0]}.md"):
+        with pytest.raises(BrainError) as refused:
+            notefiles.read_note(settings, file)
+        assert "[redacted" in redact_text(str(refused.value))[0]
+
+
+def test_no_text_makes_the_rules_scan_in_circles():
+    """Each of these took minutes when a rule read the rest of the line again from every place it could start."""
+    for text in ("token=" * 40_000, "-" * 200_000, "xsk-" * 40_000, "password: " + "a." * 80_000, "://a:" * 40_000,
+                 (BEGIN + "\n\n") * 20_000):
+        start = time.perf_counter()
+        redact_text(text)
+        assert time.perf_counter() - start < 5
+    long = "a1B2" * 100
+    assert redact_text(f"token: {long}, then") == ("token: [redacted], then", 1)

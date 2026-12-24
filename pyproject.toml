@@ -14,7 +14,8 @@ license-files = ["LICENSE"]
 dependencies = []
 
 [project.optional-dependencies]
-hybrid = ["fastembed>=0.9,<1", "numpy", "onnxruntime"]
+hybrid = ["huggingface-hub", "numpy", "onnxruntime", "tokenizers>=0.22,<1"]
+rerank = ["fastembed>=0.9,<1"]
 mcp = ["mcp>=2.3,<3"]
 test = ["pytest>=8,<10"]
 

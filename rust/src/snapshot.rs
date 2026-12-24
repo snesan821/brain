@@ -191,12 +191,22 @@ pub fn build(settings: &Settings, model: Option<&Path>, scored_bm25: bool) -> Re
 
 #[cfg(unix)]
 pub fn discard_unredacted(db: &Connection, settings: &Settings) -> Result<()> {
-    if let Some(name) = store::metadata(db, "fast_snapshot")?
-        && let Ok(path) = directory(&settings.database, &name)
-        && let Err(error) = fs::remove_dir_all(path)
-        && error.kind() != std::io::ErrorKind::NotFound
-    {
-        return Err(error).context("could not remove the old search snapshot");
+    // A run that was killed leaves its half-built snapshot behind, so this takes every one of this
+    // index. The caller holds the index's write lock, under which snapshots are built.
+    let parent = settings
+        .database
+        .parent()
+        .context("database has no parent")?;
+    for entry in fs::read_dir(parent)? {
+        let entry = entry?;
+        if let Some(name) = entry.file_name().to_str()
+            && let Ok(path) = directory(&settings.database, name)
+            && entry.file_type()?.is_dir()
+            && let Err(error) = fs::remove_dir_all(path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(error).context("could not remove the old search snapshot");
+        }
     }
     db.execute(
         "DELETE FROM meta WHERE key IN ('fast_snapshot', 'fast_ready', 'fast_embedded')",

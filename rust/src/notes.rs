@@ -8,7 +8,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use crate::printable;
+use crate::{printable, redact::redact_text};
 use anyhow::{Result, bail};
 use rustix::{
     fs::{AtFlags, Dir, FileType, Mode, OFlags, Stat, fstat, open, openat, statat},
@@ -52,7 +52,7 @@ pub fn open_root(path: &Path) -> Result<OwnedFd> {
 }
 
 pub fn warn(message: impl std::fmt::Display) {
-    eprintln!("brain: warning: {message}");
+    eprintln!("brain: warning: {}", redact_text(&message.to_string()));
 }
 
 /// Quote a path for a warning with control characters escaped.

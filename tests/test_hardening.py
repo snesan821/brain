@@ -6,10 +6,10 @@ import itertools
 import os
 import random
 import re
+import resource
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -146,9 +146,9 @@ def test_long_malformed_lines_index_in_linear_time(tmp_path):
     (corpus / "brackets.md").write_text("Before.\n" + "[[" * (8 << 20) + "\nAfter [[kept]].\n")
     (corpus / "heading.md").write_text("# a" + " " * 40_000 + "b\n\nBody text.\n")
     (corpus / "pairs.md").write_text("[]" * (2 << 20) + "[x" * (2 << 20) + "]] [y](z)\n")
-    started = time.perf_counter()
-    process = run_cli(tmp_path, "index", "--json", "--corpus", corpus, timeout=60)
-    elapsed = time.perf_counter() - started
+    started = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime  # its own work, not what else the machine does
+    process = run_cli(tmp_path, "index", "--json", "--corpus", corpus, timeout=300)
+    elapsed = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - started
     assert process.returncode == 0, process.stderr
     assert '"notes": 3' in process.stdout
     assert elapsed < 10, elapsed  # quadratic patterns took minutes; about 0.5 s on the reference host

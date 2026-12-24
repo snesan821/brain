@@ -1,5 +1,24 @@
 # Agent-memory retrieval benchmarks
 
+## One ranking for every benchmark, December 22, 2026
+
+`brain mcp`'s `recall` now uses a single ranking, scored here with `--config recall`. The sections below describe the
+separate profiles that came before it. Their code is at commit `8c77d1c`.
+
+| Test questions | BM25 | Best earlier profile | `recall` |
+| --- | ---: | ---: | ---: |
+| LongMemEval-S, 367, all needed sessions in five | 83.11% | **94.28%** (346) | 93.73% (344) |
+| LoCoMo, 1,303, share of needed turns in five | 46.47% | 68.45% | **71.94%** |
+| LoCoMo, 1,303, share of needed turns in 25 | 64.20% | 79.41% | **86.51%** |
+| BEAM 100K and 500K, 984, share of needed messages in five | 34.32% | 40.93% | **51.43%** |
+
+LongMemEval-S is a loss of two questions. gbrain's published receipt has 352 of the same 367 (95.91%), and its own
+full run has 451 of 470 (95.96%). In the agent
+runs a search took a median of 0.3 seconds on a busy machine's processor. The earlier profiles took 8.6 and 5.3 seconds here. The ranking was chosen on calibration
+questions, frozen, and then scored. One LongMemEval-S attempt crashed before scoring, and a second look with
+relative dates scored 342 and was dropped. All attempts are in the [ledger](bench/memory-test-runs.jsonl). [Method, agent
+results and other systems' numbers](bench/dolphin/RESULTS.md)
+
 ## Verdict
 
 Brain recovered all gold sessions in the top five for **346 of 367**
@@ -88,7 +107,7 @@ datasets, readers, or judges describe different experiments.
 | PrecisionMemBench, MIT | Tenure reported **100% mean precision and recall** over 43 active single-turn cases and **12/12** session assertions. | Gold and prohibited belief IDs provide a direct retrieval score. No local measurement of the belief lifecycle and isolation tests. [Official repository, Sep 16 2026 Tenure run](https://github.com/tenurehq/precisionmembench) |
 | Beyond Source Records, Dec 2026 | Uses diagnostic queries for deletion, invalidation, supersession, and isolation. | The preprint reports that Letta reduced behavioral violations by **2.1 points** on the Qwen arm and **0.3 points** on the Gemma arm versus Full History. No local measurement. Public dataset and license unchecked after searching the title, arXiv ID, and author for a release in general and literature searches. [Paper, Dec 4 2026](https://arxiv.org/abs/2612.06827) |
 
-LoCoMo data is used for local noncommercial benchmark research under its
+[Sources, licences and attribution of the data](DATA-NOTICE.md). LoCoMo data is used for local noncommercial benchmark research under its
 published terms. The repository contains the adapter and aggregate results.
 
 The December search included newly indexed work and primary leaderboard
@@ -150,7 +169,7 @@ native retrieval path and a separate cross-encoder arm.
 
 ## Held-out results
 
-The [run ledger](bench/memory-test-runs.jsonl) records both calibrated XPS runs as completed on December 10, 2026 UTC.
+The [run ledger](bench/memory-test-runs.jsonl) records both calibrated runs as completed on December 10, 2026 UTC.
 
 ### LongMemEval-S
 
@@ -209,7 +228,7 @@ to 40.60%. SuperLazy's published 79.3% fractional turn recall@5 covers
 
 Retrieval time includes encoding, reranking, and Rust CLI transport where
 applicable. Index time sums work across histories. Wall time covers each
-four-worker XPS run, including setup. The runs overlapped on the shared
+four-worker run on the test laptop, including setup. The runs overlapped on that
 machine. Rust index sizes include SQLite and vector sidecars. LoCoMo's
 sizes represent allocated SQLite pages in its in-memory index.
 
@@ -232,11 +251,11 @@ Each calibrated profile ran once on its frozen held-out split.
 
 Re-aggregating gbrain's same-release A2 receipt on the 367 held-out,
 answerable questions gives **100.00% any@5**, **98.38% fractional recall@5**,
-and **95.91% all@5**. The published full-set report gives 451 of 470
-questions all their evidence. A2 uses opaque session IDs, OpenAI embeddings
+and **95.91% all@5** (352 of 367). The published full-set report gives 451 of 470
+questions all their evidence, 95.96%. A2 uses opaque session IDs, OpenAI embeddings
 and a Voyage reranker. [Oct 4 2026 run](https://github.com/garrytan/gbrain-evals/blob/e06cc93e1beef0ca08c8b04fafd31718110eb0e2/docs/benchmarks/2026-10-04-longmemeval-opaque-followups.md), [receipt comparison script](bench/memory_reference.py)
 
-## Archived XPS controls, December 6, 2026
+## Archived local controls, December 6, 2026
 
 The original acceptance run compared five local pipelines over common
 questions in benchmark-only indexes. Its LongMemEval-S output can be
@@ -282,9 +301,19 @@ Run from this repository with Python 3.12, `uv`, and a built Rust `brain`.
 Use a fresh working directory for an independent reproduction.
 
 ```sh
+scripts/reproduce-memory.sh "$WORK_DIRECTORY" --config bm25 --config recall
 scripts/reproduce-memory.sh "$WORK_DIRECTORY" --benchmark longmemeval-s \
   --rust-bin rust/target/debug/brain --config session-wide-75
-scripts/reproduce-memory.sh "$WORK_DIRECTORY" --benchmark locomo --config turn-anchored
+```
+
+The LoCoMo profile `turn-anchored` and the other profiles built on the BGE
+model left the code when `recall` replaced them. Run them from the release
+that had them:
+
+```sh
+BEFORE="$WORK_DIRECTORY/before"
+git worktree add "$BEFORE" 8c77d1c
+"$BEFORE/scripts/reproduce-memory.sh" "$WORK_DIRECTORY/old" --benchmark locomo --config turn-anchored
 ```
 
 ```sh
@@ -292,15 +321,16 @@ scripts/reproduce-memory.sh /tmp/brain-memory-repro --headlines rust/target/debu
 ```
 
 This command measures LongMemEval-S SQLite BM25, Rust Potion hybrid and
-its reranker, plus all three LoCoMo configurations. Omit `--headlines PATH`
-to run the Python configurations on both benchmarks. The script downloads
+its reranker, plus BM25 and `recall` on LoCoMo. Without `--headlines PATH` or
+`--config`, the script scores BM25 and `recall` on both benchmarks. It downloads
 the pinned public inputs and model weights and records its ledger in the
 working directory. Use `--split dev` to score development configurations.
-The Python ranker can also be used from a prepared index via
-`brain_cli.commands.find(settings, query, use_memory=True)`. Run `brain embed`
-against the index before calling that API. [Pinned Rust model, MIT](https://huggingface.co/minishlab/potion-base-8M)
+The earlier Python ranker can also be used from a prepared index via
+`brain_cli.commands.find(settings, query, use_memory=True)`. It needs the `hybrid` and
+`rerank` extras, one run of `python -m brain_cli.memory`, which downloads the
+reranker, and `brain embed` on the index. [Pinned Rust model, MIT](https://huggingface.co/minishlab/potion-base-8M)
 
-Set `ARCHIVED_RESULTS` to the `results` directory of the original XPS
+Set `ARCHIVED_RESULTS` to the `results` directory of the original
 benchmark report to re-aggregate the archived local LongMemEval-S controls.
 
 ```sh
@@ -324,3 +354,59 @@ Use **Brain retrieval on frozen memory benchmarks** as the chart title.
 Group bars by benchmark and measure, with percent on a 0–100 scale and
 one series for each system. Label the SuperLazy bar with its published
 question count and split. [Chart CSV](bench/memory-retrieval-chart.csv)
+
+## December 21, 2026 reproduction
+
+The rerun used the same held-out question ledger, model snapshots
+and profiles as the previous results. Neither headline recall metric
+regressed. See the [per-question metrics](bench/dolphin/recall.csv).
+Each row identifies the question by a hash of its text and sorted gold
+IDs. Average each metric over the named benchmark, including zeroes.
+
+| Profile | Scored | Measure | Previous | Rerun |
+| --- | ---: | --- | ---: | ---: |
+| LongMemEval-S session-wide-75 | 367 | All gold sessions at 5 | 94.28% | 346/367 (94.28%) |
+| LongMemEval-S session-wide-75 | 367 | Any gold session at 5 | 98.91% | 363/367 (98.91%) |
+| LoCoMo turn-anchored | 1,303 | Fraction of evidence turns at 5 | 68.45% | 68.45% |
+| LoCoMo turn-anchored | 1,303 | Fraction of evidence turns at 25 | 79.41% | 79.41% |
+
+The reproduction used the two single-profile commands above with
+`--receipts`, at commit `8c77d1c` with
+[older-runs.patch](bench/dolphin/older-runs.patch) applied, which adds that option. It measured recall while other jobs ran. The individual
+latencies include contention. The separate [registered
+comparison](bench/dolphin/PROTOCOL.md) measures correct retrievals,
+search time and tokens handed to an agent. Neither retrieval test asks
+an agent to perform an action.
+
+### Effective complete retrievals per 100
+
+Brain had the highest observed combined retrieval score among the three
+local configurations on these 367 questions. It also returned the most
+complete top fives. SQLite had the lowest search latency. The registered
+score is 100 times complete top fives divided by questions plus search
+seconds divided by 30 plus returned tokens divided by 10,000.
+
+| Local configuration | Effective | Complete at 5 | Search seconds | Returned tokens | Median ms | p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Brain session-wide-75 | 36.85 | 346 | 1,197.196 | 5,319,625 | 3,182.89 | 4,299.69 |
+| SQLite FTS5 full sessions | 35.94 | 318 | 0.145 | 5,178,238 | 0.30 | 0.99 |
+| gbrain PGLite keyword | 31.04 | 249 | 5.011 | 4,350,208 | 13.50 | 21.33 |
+
+The gap to SQLite was 0.91 points. A post-hoc paired bootstrap gives a
+95% interval of −0.24 to 2.15. This supports reporting the measured
+ordering on this set. A lead on other questions is uncertain. The
+interval against local gbrain was 3.94 to 7.72. The calculation resamples
+367 questions with replacement 10,000 times using seed 1221. It keeps
+each question's observed timings and tokens across all arms. It does
+not model changing host load, repeated histories or alternative settings.
+
+Brain's ranking includes a Rust subprocess and local neural models.
+SQLite searches in-process. gbrain uses a persistent local process and
+returned five sessions on 250 questions, with shorter lists on the rest.
+These two keyword controls index whole sessions. The prior SQLite result
+used passages. The published gbrain A2 result above used different models
+and remains higher on unadjusted complete recall. No A2 resource score
+is inferred. Each Brain outcome matched the independent rerun by hash.
+[Per-question rankings and costs](bench/dolphin/retrieval.jsonl) ·
+[Recompute with Python](bench/dolphin/retrieval_report.py) ·
+[Raw totals](bench/dolphin/retrieval.csv)

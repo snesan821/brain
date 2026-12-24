@@ -1,9 +1,10 @@
-benchmark,measure,system,questions,percent,split
-LongMemEval-S,All-evidence session recall@5,Brain baseline,367,92.64,Brain frozen held-out
-LongMemEval-S,All-evidence session recall@5,Brain calibrated,367,94.28,Brain frozen held-out
-LongMemEval-S,All-evidence session recall@5,gbrain A2,367,95.91,Brain frozen held-out
-LoCoMo,Fractional turn recall@5,Brain baseline,1303,64.80,Brain frozen held-out
-LoCoMo,Fractional turn recall@25,Brain baseline,1303,73.87,Brain frozen held-out
-LoCoMo,Fractional turn recall@5,Brain calibrated,1303,68.45,Brain frozen held-out
-LoCoMo,Fractional turn recall@25,Brain calibrated,1303,79.41,Brain frozen held-out
-LoCoMo,Fractional turn recall@5,SuperLazy,1536,79.30,Published LoCoMo-10
+benchmark,measure,system,questions,complete,percent,split
+LongMemEval-S,All-evidence session recall@5,Brain baseline,367,340,92.64,Brain frozen held-out
+LongMemEval-S,All-evidence session recall@5,Brain calibrated,367,346,94.28,Brain frozen held-out
+LongMemEval-S,All-evidence session recall@5,gbrain A2,367,352,95.91,Brain frozen held-out
+LongMemEval-S,All-evidence session recall@5,"gbrain A2, its own full run",470,451,95.96,Published LongMemEval-S
+LoCoMo,Fractional turn recall@5,Brain baseline,1303,,64.80,Brain frozen held-out
+LoCoMo,Fractional turn recall@25,Brain baseline,1303,,73.87,Brain frozen held-out
+LoCoMo,Fractional turn recall@5,Brain calibrated,1303,,68.45,Brain frozen held-out
+LoCoMo,Fractional turn recall@25,Brain calibrated,1303,,79.41,Brain frozen held-out
+LoCoMo,Fractional turn recall@5,SuperLazy,1536,,79.30,Published LoCoMo-10

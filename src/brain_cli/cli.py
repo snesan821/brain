@@ -7,6 +7,7 @@ import sqlite3
 import sys
 
 from . import agents, commands
+from .redact import redact_all, redact_text
 from .settings import BrainError, ConfigError, resolve_settings
 
 JSON_VERSION = 1
@@ -159,7 +160,7 @@ def run(args):
     if command == "stats":
         return commands.stats(settings)
     if command == "embed":
-        return commands.embed(settings)
+        return commands.embed(settings, install=True)
     if command == "remember":
         from . import notefiles
 
@@ -235,13 +236,14 @@ def main(argv=None):
     try:
         payload = run(args)
     except ConfigError as error:
-        print(f"brain: {error}", file=sys.stderr)
+        print(f"brain: {redact_text(str(error))[0]}", file=sys.stderr)
         return 2
     except (BrainError, OSError, sqlite3.Error) as error:  # settings.py turns TOML errors into these
-        print(f"brain: {error}", file=sys.stderr)
+        print(f"brain: {redact_text(str(error))[0]}", file=sys.stderr)
         return 1
     if payload is None:
         return 0
+    payload = redact_all(payload)
     if getattr(args, "json", False):
         output = json.dumps({"schema_version": JSON_VERSION, "command": args.command, **payload}, allow_nan=False)
         sys.stdout.buffer.write(output.encode("ascii") + b"\n")

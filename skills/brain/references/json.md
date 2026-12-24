@@ -1,6 +1,6 @@
 # brain JSON output
 
-Every command run with `--json`, and every MCP tool result, is one JSON object with `schema_version` (always `1`) and `command`. Later releases may add fields, so ignore fields you do not know.
+Every command run with `--json`, and every MCP tool result except `recall` (plain text), is one JSON object with `schema_version` (always `1`) and `command`. Later releases may add fields, so ignore fields you do not know.
 
 ## Hits
 
@@ -8,7 +8,7 @@ Every command run with `--json`, and every MCP tool result, is one JSON object w
 
 | Field | Meaning |
 | --- | --- |
-| `file` | Note path relative to the notes folder, with forward slashes. |
+| `file` | Note path relative to the notes folder, with forward slashes. A key in it shows as `[redacted-1a2b3c]`; `read_note` and `recall` accept that. |
 | `line`, `end` | First and last line of the passage, counted from 1. |
 | `cite` | `file:line`, ready to quote. |
 | `heading` | The nearest heading above the passage, or an empty string. |

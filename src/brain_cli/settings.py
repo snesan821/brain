@@ -25,7 +25,8 @@ class ConfigError(BrainError):
     """An unknown setting or an invalid setting value (exit 2)."""
 
 
-TOOLS = ("search", "ask", "why", "recent", "read_note", "remember", "sync", "stats")
+TOOLS = ("recall", "search", "ask", "why", "recent", "read_note", "remember", "sync", "stats")
+DEFAULT_TOOLS = ("recall", "remember", "sync")  # recall covers what the other reading tools do, and a short list saves tokens in every turn
 WRITE_TOOLS = ("remember", "sync")
 IMPORT_KINDS = ("files", "claude", "claude-memory", "agents", "codex-memory", "obsidian", "chatgpt")
 DEFAULT_MARKERS = ("decision", "decisions", "decided", "we decided", "we chose", "we agreed")
@@ -64,7 +65,7 @@ KEYS = (
     Key("parse", "max_chars", ("int", 1, 100000), 1600, env="BRAIN_PARSE_MAX_CHARS"),
     Key("parse", "frontmatter_date_keys", "date_keys", list(DEFAULT_DATE_KEYS),
         env="BRAIN_PARSE_FRONTMATTER_DATE_KEYS"),
-    Key("mcp", "tools", "tools", list(TOOLS), env="BRAIN_MCP_TOOLS"),
+    Key("mcp", "tools", "tools", list(DEFAULT_TOOLS), env="BRAIN_MCP_TOOLS"),
     Key("mcp", "index_on_start", "bool", True, env="BRAIN_MCP_INDEX_ON_START"),
 )
 TABLES = ("brain", "search", "parse", "mcp")
@@ -422,6 +423,11 @@ class Settings:
     def mcp_tools(self):
         """The MCP tools to list: the [mcp] tools allowlist without write tools when read_only is on."""
         return tuple(tool for tool in self.tools if not (self.read_only and tool in WRITE_TOOLS))
+
+    @property
+    def default_tools(self):
+        """Whether the tool list is the built-in one, so that nobody chose it."""
+        return any(entry["key"] == "mcp.tools" and entry["source"] == "default" for entry in self.report)
 
     def source(self, key_id):
         return next(entry for entry in self.report if entry["key"] == key_id)

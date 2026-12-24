@@ -9,7 +9,7 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .redact import redact_lines
+from .redact import REDACTED, redact_lines, redact_path, redact_text
 from .settings import DEFAULT_FINGERPRINT, SETTINGS_CHANGED, BrainError
 
 SCHEMA_VERSION = 1
@@ -105,7 +105,7 @@ def database(settings, *, write=False, create=False, check_parse=True):
 
 
 def warn(message):
-    print(f"brain: warning: {message}", file=sys.stderr)
+    print(f"brain: warning: {redact_text(message)[0]}", file=sys.stderr)
 
 
 def utf8_name(name):
@@ -295,7 +295,7 @@ class Changed(Exception):
 # Stored in the index once its text is redacted and the file compacted; an index without it, or
 # with COMPACTING, is rebuilt by the next index run. Raise it, here and in rust/src/store.rs, with
 # every change to the rules in redact.py: an index with another mark holds text from other rules.
-REDACTION_VERSION = "2"
+REDACTION_VERSION = "3"
 # Set by a rebuild that still has to compact the file; compact() replaces it once VACUUM is done.
 # Its text follows the current rules, so it can be searched. The word names the version because
 # releases with version 1 wrote a plain "pending", which compact() must not take for its own.
@@ -381,17 +381,20 @@ def add_note(db, name, relative, attrs, lines, parse, *, source_date=None):
 
 
 def discard_unredacted_snapshot(db, database):
-    """Remove the snapshot from an index written before passage redaction."""
-    name = metadata(db, "fast_snapshot")
-    if name is not None:
-        from hashlib import sha256
-        from shutil import rmtree
+    """Remove the search snapshots of an index written before passage redaction or under older rules.
 
-        prefix = f".brain-fast-{sha256(os.fsencode(database.name)).hexdigest()[:16]}-"
-        suffix = name.removeprefix(prefix)
-        if name.startswith(prefix) and len(suffix) == 12 and suffix.isascii() and suffix.isalnum():
+    A Rust run that was killed leaves its half-built snapshot behind, so this takes every one of this index.
+    The caller holds the index's write lock, under which snapshots are built.
+    """
+    from hashlib import sha256
+    from shutil import rmtree
+
+    prefix = f".brain-fast-{sha256(os.fsencode(database.name)).hexdigest()[:16]}-"
+    for folder in database.parent.glob(f"{prefix}*"):
+        suffix = folder.name.removeprefix(prefix)
+        if len(suffix) == 12 and suffix.isascii() and suffix.isalnum() and not folder.is_symlink():
             try:
-                rmtree(database.with_name(name))
+                rmtree(folder)
             except FileNotFoundError:
                 pass
     db.execute("DELETE FROM meta WHERE key IN ('fast_snapshot', 'fast_ready', 'fast_embedded')")
@@ -502,6 +505,13 @@ def compact(settings):
 def metadata(db, key):
     row = db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
     return None if row is None else row[0]
+
+
+def stored_path(db, file):
+    """The path of the note that a result shows as file. Results replace a key in a path; see redact_path()."""
+    if f"{REDACTED[:-1]}-" not in file or db.execute("SELECT 1 FROM notes WHERE path = ?", (file,)).fetchone():
+        return file
+    return next((path for path, in db.execute("SELECT path FROM notes") if redact_path(path) == file), file)
 
 
 def stats(db):

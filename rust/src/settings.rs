@@ -55,7 +55,8 @@ fn config_error(message: String) -> anyhow::Error {
     ConfigError(message).into()
 }
 
-pub const TOOLS: [&str; 8] = [
+pub const TOOLS: [&str; 9] = [
+    "recall",
     "search",
     "ask",
     "why",
@@ -65,6 +66,7 @@ pub const TOOLS: [&str; 8] = [
     "sync",
     "stats",
 ];
+const DEFAULT_TOOLS: [&str; 3] = ["recall", "remember", "sync"];
 const IMPORT_KINDS: [&str; 7] = [
     "files",
     "claude",
@@ -125,7 +127,7 @@ impl Key {
             "max_lines" => json!(15),
             "max_chars" => json!(1600),
             "frontmatter_date_keys" => json!(DEFAULT_DATE_KEYS),
-            "tools" => json!(TOOLS),
+            "tools" => json!(DEFAULT_TOOLS),
             _ => Value::Null,
         }
     }

@@ -24,7 +24,7 @@ Each setting can come from five places. The first one that sets it wins:
 | `parse.max_lines` | `BRAIN_PARSE_MAX_LINES` | `15` | Most lines in one passage. |
 | `parse.max_chars` | `BRAIN_PARSE_MAX_CHARS` | `1600` | Most characters in one passage. |
 | `parse.frontmatter_date_keys` | `BRAIN_PARSE_FRONTMATTER_DATE_KEYS` | `["date", "created", "modified"]` | Frontmatter keys that date a note, first match wins. |
-| `mcp.tools` | `BRAIN_MCP_TOOLS` | all eight | Tools the MCP server offers. |
+| `mcp.tools` | `BRAIN_MCP_TOOLS` | `recall`, `remember`, `sync` | Tools the MCP server offers. The others are `search`, `ask`, `why`, `recent`, `read_note` and `stats`. While this key is not set, they can still be called, as before `recall`; a list you set allows only what it names. |
 | `mcp.index_on_start` | `BRAIN_MCP_INDEX_ON_START` | `true` | Index when the MCP server starts. |
 
 List and table values in environment variables use TOML syntax, for example `BRAIN_PARSE_EXCLUDE='["archive/**"]'`.

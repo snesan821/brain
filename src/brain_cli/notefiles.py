@@ -17,7 +17,7 @@ from datetime import datetime
 
 from . import store
 from .markdown import FENCE
-from .redact import key_shaped, redact_lines, redact_text
+from .redact import REDACTED, key_shaped, redact_lines, redact_path, redact_text
 from .settings import BrainError
 
 MAX_FILE_ARGUMENT = 1024
@@ -41,7 +41,7 @@ def note_path(value):
         raise BrainError("file must be relative to the notes folder, not an absolute path")
     if any(part in ("", ".", "..") for part in value.split("/")):
         raise BrainError("file must not contain empty, . or .. parts")
-    if not value.lower().endswith(NOTE_SUFFIXES):
+    if not value.lower().endswith(NOTE_SUFFIXES) and f"{REDACTED[:-1]}-" not in value:  # a replaced key can hide the ending
         raise BrainError("file must be a Markdown note ending in .md or .markdown")
     return value
 
@@ -204,15 +204,18 @@ def read_checked(settings, relative):
 
 def read_note(settings, file, line=None, end=None, max_lines=200):
     """Return lines from one indexed note, redacted before any cut."""
-    relative, cite_line, cite_end = split_cite(file)
+    shown, cite_line, cite_end = split_cite(file)
     line = line if line is not None else (cite_line or 1)
     end = end if end is not None else cite_end
     if end is not None and end < line:
         raise BrainError("end must be at or after line")
     with store.database(settings) as db:
+        relative = store.stored_path(db, shown)
         indexed = db.execute("SELECT 1 FROM notes WHERE path = ?", (relative,)).fetchone()
     if indexed is None:
-        raise BrainError(f"{relative} is not an indexed note; pass a file from a search result")
+        raise BrainError(f"{shown} is not an indexed note; pass a file from a search result")
+    note_path(relative)
+    shown = redact_path(relative)
     for attempt in range(1, READ_TRIES + 1):
         try:
             data = read_checked(settings, relative)
@@ -229,7 +232,7 @@ def read_note(settings, file, line=None, end=None, max_lines=200):
     lines = decode(data).removesuffix("\n").split("\n")
     total = len(lines)
     if line > total:
-        raise BrainError(f"line {line} is past the end of {relative} ({total} lines)")
+        raise BrainError(f"line {line} is past the end of {shown} ({total} lines)")
     last = min(total, end if end is not None else line + max_lines - 1)
     clamped = last - line + 1 > max_lines
     if clamped:
@@ -244,7 +247,7 @@ def read_note(settings, file, line=None, end=None, max_lines=200):
         text = "\n".join(selected)[:MAX_RETURNED_CHARS]
         last = line + len(selected) - 1
         clamped = True
-    return {"file": relative, "line": line, "end": last, "cite": f"{relative}:{line}", "lines": total,
+    return {"file": shown, "line": line, "end": last, "cite": f"{shown}:{line}", "lines": total,
             "clamped": clamped, "redacted": sum(counts[line - 1:last]), "text": text}
 
 
@@ -294,10 +297,12 @@ def remember(settings, text, title=None, decision=False, tags=()):
     if settings.read_only:
         raise BrainError("remember is turned off because brain.read_only is true")
     text = clean_text(text, MAX_REMEMBER_CHARS, "text")
-    text, redacted = redact_text(text)
-    if title is not None:
-        title, count = redact_text(" ".join(clean_text(title, MAX_TITLE_CHARS, "title").split()))
-        redacted += count
+    if title is None:
+        text, redacted = redact_text(text)
+    else:  # together, since a title such as "Router password:" gives away the text under it
+        title = " ".join(clean_text(title, MAX_TITLE_CHARS, "title").split())
+        both, redacted = redact_text(f"{title}\n{text}")
+        title, _, text = both.partition("\n")
     tags = list(tags or ())
     if len(tags) > MAX_TAGS or not all(isinstance(tag, str) and TAG.fullmatch(tag) for tag in tags):
         raise BrainError(f"tags must be at most {MAX_TAGS} words of letters, digits, _, / or -")
@@ -332,5 +337,6 @@ def remember(settings, text, title=None, decision=False, tags=()):
             counts = store.index(settings)
         finally:
             os.close(fd)
-    return {"file": relative, "line": start, "end": start + len(lines) - 1, "cite": f"{relative}:{start}",
+    shown = redact_path(relative)
+    return {"file": shown, "line": start, "end": start + len(lines) - 1, "cite": f"{shown}:{start}",
             "decision": bool(decision), "redacted": redacted, "index": counts}

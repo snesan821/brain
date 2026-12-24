@@ -16,8 +16,8 @@ from mcp import Client  # noqa: E402
 from mcp.client.stdio import StdioServerParameters  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS = ["search", "ask", "why", "recent", "read_note", "remember", "sync", "stats"]
-READ_TOOLS = {"search", "ask", "why", "recent", "read_note", "stats"}
+TOOLS = ["recall", "search", "ask", "why", "recent", "read_note", "remember", "sync", "stats"]
+READ_TOOLS = {"recall", "search", "ask", "why", "recent", "read_note", "stats"}
 # 20 fixed calls and the CLI command that must print the same JSON.
 CALLS = [
     ("search", {"query": "greenhouse irrigation"}, ["find", "--", "greenhouse irrigation"]),
@@ -44,7 +44,7 @@ CALLS = [
 
 
 def environment(tmp_path, extra=None):
-    env = {"PYTHONPATH": str(ROOT / "src"), "HOME": str(tmp_path / "home"),
+    env = {"PYTHONPATH": str(ROOT / "src"), "HOME": str(tmp_path / "home"), "BRAIN_MCP_TOOLS": json.dumps(TOOLS),
            "XDG_DATA_HOME": str(tmp_path / "data"), "XDG_CONFIG_HOME": str(tmp_path / "config"),
            "XDG_CACHE_HOME": str(tmp_path / "cache")}
     env.update(extra or {})
@@ -91,7 +91,7 @@ def walk_schema(schema, path="schema"):
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
-def test_lists_exactly_the_eight_tools_with_bounded_schemas(tmp_path, corpus, mode):
+def test_lists_exactly_the_nine_tools_with_bounded_schemas(tmp_path, corpus, mode):
     async def main():
         async with client(tmp_path, corpus, mode=mode) as session:
             listed = (await session.list_tools()).tools
@@ -221,7 +221,7 @@ def test_read_only_and_allowlist_shrink_the_tool_list(tmp_path, corpus):
             return listed, refused
 
     listed, refused = anyio.run(names, "--read-only")
-    assert listed == ["search", "ask", "why", "recent", "read_note", "stats"] and refused.is_error
+    assert listed == ["recall", "search", "ask", "why", "recent", "read_note", "stats"] and refused.is_error
     assert refused.content[0].text == "brain: unknown tool: remember"
     listed, refused = anyio.run(functools.partial(names, env={"BRAIN_READ_ONLY": "true"}))
     assert "remember" not in listed and "sync" not in listed and refused.is_error
@@ -248,3 +248,85 @@ def test_sync_picks_up_new_notes(tmp_path, corpus):
     assert before.structured_content["hits"] == []
     assert synced.structured_content["index"]["added"] == 1 and synced.structured_content["embed"] is None
     assert after.structured_content["hits"][0]["cite"] == "2026-12-01-new.md:1"
+
+
+def test_recall_keeps_newest_update_and_related_topic(tmp_path):
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    (notes / "log.md").write_text(
+        "2024-01-01 maple route maple route maple route\n\n"
+        "2025-03-02 maple route changed to north today\n\n"
+        "2025-04-03 south orchard\n\n"
+        "2025-05-04 route only\n\n"
+        "2025-06-05 Thanks, Robin Vale.\n\n2025-06-06 Regards, Robin Vale.\n\n2025-06-07 Best, Robin Vale.\n"
+    )
+
+    async def main():
+        async with client(tmp_path, notes, "--read-only", env={"BRAIN_SEARCH_LIMIT": "2"}) as session:
+            request = {"request": "Where does the maple route go since March 2025?", "topics": ["maple route"]}
+            return [await session.call_tool("recall", arguments) for arguments in (
+                request, request, {"request": "", "open": ["log.md:5"]},
+                {"request": "orchard", "since": "2025-04-01", "until": "2025-04-30"},
+                {"request": "orchard", "since": "spring"}, {"request": "", "open": ["../x.md:1"]})]
+
+    first, again, opened, dated, bad_day, bad_cite = anyio.run(main)
+    assert first.structured_content is None
+    lines = first.content[0].text.splitlines()
+    assert lines[0] == "(The user signs as Robin Vale.)" and lines[1].startswith("(Matched by words only: ")
+    assert lines[2].startswith("[log.md:3 2025-03-02] ") and lines[3].startswith("[log.md:1 2024-01-01] ")
+    assert len(lines) == 4 and "words only" not in again.content[0].text
+    assert "maple route changed" not in again.content[0].text and "log.md:3" in again.content[0].text
+    assert [line.split()[0] for line in opened.content[0].text.splitlines()] == ["[log.md:3", "[log.md:5", "[log.md:7"]
+    assert dated.content[0].text == "(Also matching, shown earlier: log.md:5)"
+    assert bad_day.is_error and "is not a day like" in bad_day.content[0].text
+    assert bad_cite.is_error and "not in the index" in bad_cite.content[0].text
+
+
+def test_recall_reads_the_dates_a_request_names():
+    from brain_cli.recall import date_windows
+
+    assert date_windows("on 2024-07-09, by May 3rd, 2023 and in Sept 2022") == [
+        ("2024-07-09", "2024-07-09", 2.0), ("2023-05-03", "2023-05-03", 2.0), ("2022-09-01", "2022-09-31", 1.5)]
+    assert date_windows("Feb–Apr 2023, 2028 plan") == [("2023-02-01", "2023-04-31", 1.5),
+                                                       ("2028-01-01", "2028-12-31", 1.2)]
+    assert date_windows("may the 20230 count march on") == []
+
+
+def test_serves_recall_alone_beside_the_writing_tools_by_default(tmp_path, corpus):
+    async def main():
+        environment_ = environment(tmp_path)
+        del environment_["BRAIN_MCP_TOOLS"]
+        server = StdioServerParameters(command=sys.executable, args=["-m", "brain_cli", "--corpus", str(corpus), "mcp"], env=environment_, cwd=str(tmp_path))
+        async with Client(server) as session:
+            return [tool.name for tool in (await session.list_tools()).tools], await session.call_tool("recall", {"every": ["kiln"]})
+
+    listed, found = anyio.run(main)
+    assert listed == ["recall", "remember", "sync"] and found.content[0].text.startswith("(")
+
+
+OLD_TOOLS = [name for name in TOOLS if name != "recall"]
+
+
+@pytest.mark.parametrize("config, offered, callable_, how", [
+    ("", ["recall", "remember", "sync"], set(TOOLS), "Call recall once"),
+    ("[search]\nlimit = 25\n[mcp]\nindex_on_start = true\n", ["recall", "remember", "sync"], set(TOOLS), "Call recall once"),
+    ("[brain]\nread_only = true\n", ["recall"], READ_TOOLS, "Call recall once"),
+    (f"[mcp]\ntools = {json.dumps(OLD_TOOLS)}\n", OLD_TOOLS, set(OLD_TOOLS), "Search with the user's own words"),
+    ('[mcp]\ntools = ["recall"]\n', ["recall"], {"recall"}, "Call recall once")])
+def test_what_a_new_and_an_older_setup_offer_and_answer(tmp_path, corpus, config, offered, callable_, how):
+    (tmp_path / "config" / "brain").mkdir(parents=True)
+    (tmp_path / "config" / "brain" / "brain.toml").write_text(config, encoding="utf-8")
+    arguments = {"recall": {"request": "kiln"}, "search": {"query": "kiln"}, "ask": {"query": "kiln"}, "why": {"query": "kiln"},
+                 "read_note": {"file": "2026-10-19.md"}, "remember": {"text": "The kiln is hot."}}
+
+    async def main():
+        env = environment(tmp_path)
+        del env["BRAIN_MCP_TOOLS"]
+        server = StdioServerParameters(command=sys.executable, args=["-m", "brain_cli", "--corpus", str(corpus), "mcp"], env=env, cwd=str(tmp_path))
+        async with Client(server) as session:
+            names = [tool.name for tool in (await session.list_tools()).tools]
+            unknown = {name for name in TOOLS if "unknown tool" in (await session.call_tool(name, arguments.get(name, {}))).content[0].text}
+            return names, set(TOOLS) - unknown, session.instructions
+
+    names, answered, told = anyio.run(main)
+    assert names == offered and answered == callable_ and how in told

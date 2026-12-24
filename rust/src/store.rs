@@ -30,11 +30,11 @@ use crate::{
 /// with COMPACTING, is rebuilt by the next index run. Raise it, here and in
 /// src/brain_cli/store.py, with every change to the rules in redact.rs: an index with another mark
 /// holds text from other rules.
-const REDACTION_VERSION: &str = "2";
+const REDACTION_VERSION: &str = "3";
 /// Set by a rebuild that still has to compact the file; compact() replaces it once VACUUM is done.
 /// Its text follows the current rules, so it can be searched. The word names the version because
 /// releases with version 1 wrote a plain "pending", which compact() must not take for its own.
-const COMPACTING: &str = "2 pending";
+const COMPACTING: &str = "3 pending";
 const OUTDATED: &str =
     "this index was written by an older release and may show keys; run brain index to rebuild it";
 /// Any tool that inserts a passage clears the mark. This release drops the trigger for its own
@@ -488,7 +488,7 @@ pub struct EmbeddingStatus {
 }
 
 pub fn stats(db: &Connection) -> Result<Stats> {
-    const MODEL: &str = "BAAI/bge-small-en-v1.5";
+    const MODEL: &str = "mixedbread-ai/mxbai-edge-colbert-v0-32m";
     Ok(db.query_row(
         "SELECT (SELECT count(*) FROM notes), count(*),
            count(*) FILTER (WHERE decision = 1), (SELECT count(*) FROM links),

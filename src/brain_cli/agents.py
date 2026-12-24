@@ -9,6 +9,8 @@ import os
 import shlex
 import sys
 
+from .redact import redact_text
+
 AGENTS = ("claude", "codex", "gemini", "cursor")
 # The commit that both plugins and brain setup start the server from. With a full commit SHA, uvx
 # starts from its cache when GitHub is unreachable; a branch or tag makes it fetch on every start.
@@ -70,7 +72,7 @@ def setup(settings, which="all", apply=False):
                 done = subprocess.run(entry["command"], capture_output=True, text=True, timeout=120,
                                       stdin=subprocess.DEVNULL)
                 entry.update(applied=True, exit_code=done.returncode,
-                             output=(done.stdout + done.stderr).strip()[-2000:])
+                             output=redact_text(done.stdout + done.stderr)[0].strip()[-2000:])
             except (OSError, subprocess.TimeoutExpired) as error:
                 entry.update(applied=True, exit_code=-1, output=str(error))
         agents.append(entry)

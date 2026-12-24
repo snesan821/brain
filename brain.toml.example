@@ -21,5 +21,6 @@ corpus = "./notes"
 # frontmatter_date_keys = ["date", "created", "modified"]
 
 [mcp]
-# tools = ["search", "ask", "why", "recent", "read_note", "remember", "sync", "stats"]
+# A list from before recall keeps working as it is; add "recall" to it to get the new tool.
+# tools = ["recall", "remember", "sync"]  # also: search, ask, why, recent, read_note, stats
 # index_on_start = true

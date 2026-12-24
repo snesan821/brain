@@ -48,9 +48,10 @@ def stats(settings):
         return {**store.stats(db), "embeddings": hybrid.embedding_status(db)}
 
 
-def embed(settings):
+def embed(settings, install=False):
+    """Compute missing vectors. install lets it download the model first."""
     with store.database(settings, write=True) as db:
-        return hybrid.embed(db)
+        return hybrid.embed(db, install=install)
 
 
 def index(settings, rebuild=False):

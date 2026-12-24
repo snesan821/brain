@@ -187,7 +187,13 @@ def test_remember_redacts_titles_and_refuses_key_shaped_tags(notes):
         with pytest.raises(BrainError, match="tags must not be key-shaped"):
             notefiles.remember(notes, "should not land", tags=["fine", tag])
     assert inbox_file(notes).read_bytes() == before
-    assert notefiles.remember(notes, "a plain entry", tags=["risk-1026-notes", "x" + FAKE_KEY[:40]])["redacted"] == 0
+    assert notefiles.remember(notes, "a plain entry", tags=["risk-1026-notes", "x" + OPENAI_KEY])["redacted"] == 0
+
+
+def test_remember_hides_a_password_that_its_title_names(notes):
+    saved = notefiles.remember(notes, "Kiln2026x\nand more", title="Router password:")
+    text = inbox_file(notes).read_text(encoding="utf-8")
+    assert "Kiln2026x" not in text and "Router password:\n[redacted]\nand more\n" in text and saved["redacted"] == 1
 
 
 def test_remember_reports_a_day_file_that_is_a_folder(notes):

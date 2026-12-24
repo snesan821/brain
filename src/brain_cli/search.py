@@ -4,14 +4,15 @@ import re
 from datetime import date, timedelta
 
 from . import query_unicode
-from .redact import redact_text
+from .redact import redact_path, redact_text
 from .settings import DEFAULT_WEIGHTS
 
 ASCII_TOKEN = re.compile(r"[A-Za-z0-9]+")
 RESULT_COLUMNS = "n.path AS file, c.line, c.end, c.heading, c.date, c.decision, c.text"
 
 
-def match_expression(query):
+def query_words(query):
+    """Up to 64 distinct words of a query, in order."""
     words = {}
     if query.isascii():
         tokens = ASCII_TOKEN.findall(query)
@@ -23,12 +24,17 @@ def match_expression(query):
         words.setdefault(lowercase(word), word)
         if len(words) == 64:
             break
-    return " OR ".join(f'"{word}"' for word in words.values())
+    return list(words.values())
+
+
+def match_expression(query):
+    return " OR ".join(f'"{word}"' for word in query_words(query))
 
 
 def result(row, score=None):
     hit = dict(row)
-    # Indexes built by 0.2 or later hold redacted text already; this covers older ones.
+    # The index holds redacted text and headings; this is a second look. Paths are stored as they are.
+    hit["file"] = redact_path(hit["file"])
     hit["heading"] = redact_text(hit["heading"])[0]
     hit["text"] = redact_text(hit["text"])[0]
     hit["cite"] = f"{hit['file']}:{hit['line']}"

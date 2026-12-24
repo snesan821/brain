@@ -100,7 +100,7 @@ def test_readme_ends_with_the_single_footer():
 def test_rules_reject_private_shapes_and_allow_placeholders():
     at = chr(64)
     assert violations("x", ("dev" + at + "company.test").encode())
-    assert not violations("x", ("Sri <1" + at + "users.noreply.github.com>").encode())
+    assert not violations("x", ("Someone <1" + at + "users.noreply.github.com>").encode())
     assert not violations("x", ("you" + at + "example.com").encode())
     assert violations("x", ("/" + "Users" + "/someone/notes").encode())
     assert violations("x", ("/" + "home" + "/someone/notes").encode())
