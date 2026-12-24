@@ -1,0 +1,10 @@
+system,effective,passed_per_usd,passed,tasks,seconds,tokens,pct,usd,p50_s,harness,model,source_date,checked,url
+Raw log,6.722529139973114,108.65441276010364,514,600,19762.059,63871966,85.7,4.7305948,30.7895,Tardigrade,GPT-5.6 Luna,2026-12-02,2026-12-21,https://hatchery.build/blog/the-bitter-lesson-for-agent-memory
+Graphon V1,29.155118615536445,42.57884182633919,504,600,19182.04930595169,4892828,84.0,11.83686494,28.796851854538545,Graphon,GPT-5.6 Luna,2026-11-04,2026-12-21,https://github.com/mem0ai/dolphinbench/pull/12
+Supermemory,,6.996347288564203,498,600,,,83.0,71.18,12.4,own,GPT-5.6 Luna,,2026-12-21,https://supermemory.ai/research/dolphinbench/
+Bilinc,,7.966193130731883,443,600,,,73.8,55.61,,Hermes,GPT-5.6 Luna,2026-12-21,2026-12-21,https://bilinc.space/benchmark
+Mem0,,4.407026296642761,424,600,,,70.7,96.21,37.7,Hermes,GPT-5.6 Luna,2026-09-23,2026-12-21,https://github.com/mem0ai/dolphinbench/tree/81cb6f8405b40a9e76089cef650806a80af06ea2/results
+Hindsight,,4.926166568222091,417,600,,,69.5,84.65,55.3,Hermes,GPT-5.6 Luna,2026-09-23,2026-12-21,https://github.com/mem0ai/dolphinbench/tree/81cb6f8405b40a9e76089cef650806a80af06ea2/results
+Honcho,,2.8771438571928596,411,600,,,68.5,142.85,44.7,Hermes,GPT-5.6 Luna,2026-09-23,2026-12-21,https://github.com/mem0ai/dolphinbench/tree/81cb6f8405b40a9e76089cef650806a80af06ea2/results
+Built-in,,6.408588158750813,394,600,,,65.7,61.48,44.4,Hermes,GPT-5.6 Luna,2026-09-23,2026-12-21,https://github.com/mem0ai/dolphinbench/tree/81cb6f8405b40a9e76089cef650806a80af06ea2/results
+Supermemory,,1.0270801990510359,355,600,,,59.2,345.64,52.7,Hermes,GPT-5.6 Luna,2026-09-23,2026-12-21,https://github.com/mem0ai/dolphinbench/tree/81cb6f8405b40a9e76089cef650806a80af06ea2/results

@@ -17,11 +17,21 @@ def table_row(report, prefix):
     return [cell.strip() for cell in matches[0].strip("|").split("|")]
 
 
+def shown(row):
+    """A score for the table. Where the report counts whole questions, the percentage comes from the count."""
+    if not row["complete"]:
+        return f"{Decimal(row['percent']).normalize()}%"
+    percent = f"{100 * Decimal(row['complete']) / Decimal(row['questions']):.2f}"
+    if Decimal(percent) != Decimal(row["percent"]):
+        raise ValueError(f"{row['system']}: {row['complete']} of {row['questions']} is {percent}%, not {row['percent']}%")
+    return f"{percent}% ({row['complete']}/{row['questions']})"
+
+
 def expected_rows(inputs):
     speed = (inputs / "REPORT.md").read_text(encoding="utf-8")
     brain = table_row(speed, "Brain optimized ")
     pisa = table_row(speed, "PISA with optimized reader ")
-    source = "[Dec 11, 2026 · XPS](REPORT.md)"
+    source = "[Dec 11, 2026 · i7-11800H](REPORT.md)"
     for label, column in (("warm median", 1), ("warm p99", 3)):
         yield (f"Quora · {label}", f"{Decimal(brain[column]):.3f} ms",
                f"PISA {Decimal(pisa[column]):.3f} ms", source)
@@ -32,16 +42,13 @@ def expected_rows(inputs):
     yield "Quora · exact rankings", matches, "Brain reference reader", source
 
     with (inputs / "bench/memory-retrieval-chart.csv").open(encoding="utf-8", newline="") as data:
-        scores = {(r["benchmark"], r["system"]): Decimal(r["percent"])
-                  for r in csv.DictReader(data) if r["measure"].endswith("@5")}
+        scores = {(r["benchmark"], r["system"]): shown(r) for r in csv.DictReader(data) if r["measure"].endswith("@5")}
     for dataset, label, rival, anchor in (
         ("LongMemEval-S", "all required sessions in top 5", "gbrain A2", "longmemeval-s"),
         ("LoCoMo", "fractional turn recall@5", "SuperLazy", "locomo-10"),
     ):
-        score = scores[dataset, "Brain calibrated"]
-        comparison = scores[dataset, rival].normalize()
-        yield (f"{dataset} · {label}", f"{score}%", f"{rival} {comparison}%",
-               f"[Dec 10, 2026 UTC · XPS](MEMORY-RESULTS.md#{anchor})")
+        yield (f"{dataset} · {label}", scores[dataset, "Brain calibrated"], f"{rival} {scores[dataset, rival]}",
+               f"[Dec 10, 2026 UTC · i7-11800H](MEMORY-RESULTS.md#{anchor})")
 
 
 def check(readme, inputs):

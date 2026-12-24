@@ -140,3 +140,49 @@ def test_relative_time_boost_uses_query_date():
     ]
     ranked = memory.merge(hits, hits, "Where did I kayak last week?", as_of=date(2024, 5, 1))
     assert [group[0]["file"] for group in ranked] == ["prior.md", "later.md", "older.md"]
+
+
+def test_numeric_receipts_reproduce_recall_without_question_text(tmp_path):
+    row = dict(question_id="case", question="Where did I visit?", question_type="single",
+               question_date="2024/10/01", answer_session_ids=["a"], haystack_session_ids=["a"],
+               haystack_dates=["2024/09/01"], haystack_sessions=[[dict(role="user", content="visit Rome")]])
+    result = benchmark.evaluate("longmemeval-s", [row], {"bm25": benchmark.CONFIGS["bm25"]}, {}, tmp_path)
+    raw = (tmp_path / "longmemeval-s-bm25.jsonl").read_text()
+    assert "Rome" not in raw and row["question"] not in raw
+    assert json.loads(raw)["session"] == result["bm25"]["groups"]["overall"]["session"]
+
+
+def test_documents_name_only_configurations_that_exist():
+    import re
+
+    root = Path(benchmark.__file__).resolve().parents[1]
+    for name in ("MEMORY-RESULTS.md", "SPLITS.md", "bench/dolphin/README.md", "bench/dolphin/RESULTS.md"):
+        for command in re.findall(r"(?:[^\n]*\\\n)*[^\n]*--config [^\n]*", (root / name).read_text(encoding="utf-8")):
+            if "$BEFORE" not in command:  # a checkout of the release that still had the old profiles
+                assert set(re.findall(r"--config ([\w-]+)", command)) <= set(benchmark.CONFIGS), command
+
+
+def test_scripts_use_only_what_the_benchmark_has():
+    import re
+
+    for script in ("retrieval.py", "beam.py"):
+        text = (Path(benchmark.__file__).parent / "dolphin" / script).read_text(encoding="utf-8")
+        for path in set(re.findall(r"\bbench\.([\w.]+)", text)):
+            value = benchmark
+            for part in path.split("."):
+                value = getattr(value, part)
+
+
+def test_reranker_is_never_downloaded_by_a_search(monkeypatch):
+    import types
+
+    from brain_cli.settings import BrainError
+
+    monkeypatch.setitem(sys.modules, "fastembed.rerank.cross_encoder", types.SimpleNamespace(TextCrossEncoder=None))
+    monkeypatch.setitem(sys.modules, "fastembed", types.ModuleType("fastembed"))
+    monkeypatch.setitem(sys.modules, "fastembed.rerank", types.ModuleType("fastembed.rerank"))
+    with pytest.raises(BrainError, match="python -m brain_cli.memory"):
+        memory.load_reranker()
+    monkeypatch.setitem(sys.modules, "fastembed.rerank.cross_encoder", None)
+    with pytest.raises(BrainError, match="rerank extra"):
+        memory.load_reranker()

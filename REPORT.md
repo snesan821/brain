@@ -1,6 +1,6 @@
 # Exact BM25 search on BEIR Quora
 
-On December 11, 2026, Brain's warm serial median fell **14.1%**, from 0.304121 to **0.261343 ms** on the XPS. PISA won all three serial comparisons at **0.229179 ms**. Brain won all three throughput comparisons, serving **7,265 queries/s** at 16 clients, 2.18 times PISA's rate. The remaining median gap is **32.2 µs**.
+On December 11, 2026, Brain's warm serial median fell **14.1%**, from 0.304121 to **0.261343 ms** on a laptop with an Intel i7-11800H. PISA won all three serial comparisons at **0.229179 ms**. Brain won all three throughput comparisons, serving **7,265 queries/s** at 16 clients, 2.18 times PISA's rate. The remaining median gap is **32.2 µs**.
 
 The pruned reader trades memory and startup time for faster repeated searches. It uses **10.53 MiB** more document IDs on this corpus. With one query per fresh benchmark process, median elapsed time increased from **13.55 to 21.94 ms**.
 

@@ -8,6 +8,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -173,3 +174,18 @@ def test_pin_release_keeps_each_file_mode(copy):
     modes = {name: (copy / name).stat().st_mode for name in PINNED}
     assert pin(copy, "1" * 40).returncode == 0
     assert {name: (copy / name).stat().st_mode for name in PINNED} == modes and leftovers(copy) == []
+
+
+def test_the_pinned_release_offers_the_tools_the_docs_name(tmp_path):
+    """The plugins and brain setup start the pinned commit, not this checkout, so ask that commit what it offers."""
+    source = subprocess.run(["git", "archive", agents.RELEASE, "src"], cwd=ROOT, capture_output=True)
+    if source.returncode:
+        pytest.skip("needs the repository's history")
+    subprocess.run(["tar", "x", "-C", tmp_path], input=source.stdout, check=True)
+    ask = ("import json, types\nfrom brain_cli import mcp_server, settings\n"
+           "s = settings.resolve_settings(types.SimpleNamespace(corpus='.', database='x.sqlite3', config=None))\n"
+           "specs = mcp_server.Brain(s).specs\nprint(json.dumps([list(specs), sorted(specs['recall'][2]['properties'])]))")
+    env = {"PYTHONPATH": str(tmp_path / "src"), "HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
+    done = subprocess.run([sys.executable, "-c", ask], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [["recall", "remember", "sync"], ["after", "every", "open", "request", "since", "topics", "until"]]

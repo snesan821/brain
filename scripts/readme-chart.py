@@ -59,7 +59,7 @@ def main():
 
     fig = Figure(figsize=(10, 14), dpi=DPI, facecolor=BACKGROUND)
     fig.text(0.055, 0.949, "Search on BEIR Quora", size=43, weight="bold", color=INK)
-    fig.text(0.055, 0.914, "Dell XPS 15 · Intel i7-11800H · Dec 8, 2026", size=24, color=MUTED)
+    fig.text(0.055, 0.914, "Laptop · Intel i7-11800H · Dec 8, 2026", size=24, color=MUTED)
     fig.text(0.055, 0.882, "Scored-index run · Brain’s scored postings are opt-in", size=22, color=MUTED)
     plot(fig, rows, 0.487, "Median latency (p50)", "Milliseconds · one client · lower is better", 1, False)
     plot(fig, rows, 0.056, "Throughput (QPS)", "Queries per second · 16 clients · higher is better", 2, True)
