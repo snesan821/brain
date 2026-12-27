@@ -18,7 +18,7 @@ from datetime import datetime
 from . import store
 from .markdown import FENCE
 from .redact import REDACTED, key_shaped, redact_lines, redact_path, redact_text
-from .settings import BrainError
+from .settings import BrainError, composed
 
 MAX_FILE_ARGUMENT = 1024
 MAX_NOTE_BYTES = 16 * 1024 * 1024
@@ -70,6 +70,22 @@ def live_path(fd):
         except OSError:
             return None
     return None
+
+
+def on_disk(corpus, relative):
+    """A folder of the notes as the disk spells it. On macOS "inbox" also opens Inbox, and an accented name opens in both of its forms."""
+    folder, parts = corpus, []
+    for part in relative.split("/"):
+        if os.path.lexists(folder / part):
+            try:
+                names = os.listdir(folder)
+            except PermissionError:  # it may be entered but not listed
+                names = [part]
+            if part not in names:
+                part = next((name for name in names if composed(name).casefold() == composed(part).casefold()), part)
+        parts.append(part)
+        folder /= part
+    return "/".join(parts)
 
 
 def is_symlink(folder, name):
@@ -145,7 +161,9 @@ def verify(settings, fd, relative):
         raise NoteChanged("the note changed while it was read; try again")
     if info.st_nlink != 1:
         raise BrainError("hard links are not allowed")
-    if live_path(fd) != os.path.join(str(settings.corpus), relative):
+    path, expected = live_path(fd), os.path.join(str(settings.corpus), relative)
+    # macOS lists an accented name of a USB drive in one spelling and reports the open file in the other.
+    if path != expected and not (sys.platform == "darwin" and path and composed(path) == composed(expected)):
         raise NoteChanged("the note moved or is outside the notes folder")
     return info
 
@@ -310,12 +328,13 @@ def remember(settings, text, title=None, decision=False, tags=()):
         raise BrainError("tags must not be key-shaped strings such as API keys or access tokens")
     now = datetime.now().astimezone()
     name = f"{now:%Y-%m-%d}.md"
-    relative = f"{settings.inbox}/{name}"
-    if settings.parse.excluded(relative):
+    inbox = on_disk(settings.corpus, settings.inbox)
+    relative = f"{inbox}/{name}"
+    if settings.parse.excluded(relative, settings.corpus):
         raise BrainError(f"the inbox folder {settings.inbox} is excluded by [parse] exclude")
     lines = entry_lines(settings, text, title, decision, tags, now)
     with _REMEMBER:
-        fd = open_beside(settings, settings.inbox.split("/"), name, os.O_RDWR | os.O_APPEND | os.O_CREAT,
+        fd = open_beside(settings, inbox.split("/"), name, os.O_RDWR | os.O_APPEND | os.O_CREAT,
                          create_folders=True)
         try:
             # One writer per day file at a time, across threads and processes.

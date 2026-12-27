@@ -7,6 +7,7 @@ and 100 plain ones. right is the model's own answer, kept for reading; no test u
 import json
 import random
 import re
+import sys
 import types
 from pathlib import Path
 
@@ -15,6 +16,7 @@ import pytest
 from brain_cli import recall, store
 from brain_cli.settings import Settings, resolve_settings
 
+DEEP = 4 if sys.platform == "darwin" else 6  # macOS stops at 1,024 bytes a path
 THREE = ["2026-04-01 coffee $3", "2026-04-02 coffee $4", "2026-04-03 coffee $6"]
 # What a sum got wrong once, each written behind the three rows. All have the word and an amount, so all have to be listed.
 FOURTH = ["2026-04-04 coffee CHF 5", "2026-04-04 coffee C$5", "2026-04-04 coffee $5 CAD", "2026-04-04 coffee 5 USD", "2026-04-04 coffee $5 payment failed",
@@ -78,7 +80,7 @@ def test_no_list_is_longer_than_its_limit(tmp_path):
 
     rng = random.Random(1223)
     for number in range(12):
-        folder = tmp_path / str(number) / rng.choice(["notes", "/".join(["z" * 180] * 6)])
+        folder = tmp_path / str(number) / rng.choice(["notes", "/".join(["z" * 180] * DEEP)])
         folder.mkdir(parents=True)
         (count, fill), step = rng.choice([(1500, 0), (300, 90), (40, 3000)]), rng.choice([0, 1, 30])
         days = [f"{1900 + day // 372:04}-{1 + day // 31 % 12:02}-{1 + day % 28:02}" for day in range(0, count * step, step)] if step else ["2026-04-05"] * count

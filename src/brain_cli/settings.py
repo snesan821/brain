@@ -306,8 +306,11 @@ def resolve(path):
         raise
 
 
+SWAPPED = {ord(letter): letter.swapcase() for letter in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"}
+
+
 def glob_pattern(pattern):
-    """Translate an exclude glob: * stays inside one folder, ** crosses folders, ? is one character."""
+    """Translate an exclude glob: * stays inside one folder, ** crosses folders, ? is one character. The second pattern matches in any case."""
     pattern = pattern.lstrip("/")
     parts = []
     i = 0
@@ -330,7 +333,37 @@ def glob_pattern(pattern):
         else:
             parts.append(re.escape(pattern[i]))
             i += 1
-    return re.compile("".join(parts), re.DOTALL)
+    exact = re.compile("".join(parts), re.DOTALL)
+    return exact, re.compile(exact.pattern, re.DOTALL | re.IGNORECASE)
+
+
+def either_case(corpus, path):
+    """Whether the disk takes a path of the notes in capitals and small letters alike, as a Mac does. In doubt yes on a Mac, else no."""
+    for place in (corpus / path, *(corpus / path).parents):
+        other = place.name.translate(SWAPPED)
+        if other != place.name:
+            try:
+                here = place.lstat()
+                there = place.with_name(other).lstat()
+            except FileNotFoundError:
+                if os.path.lexists(place):
+                    return False
+            except OSError:
+                break
+            else:
+                return (here.st_dev, here.st_ino) == (there.st_dev, there.st_ino)
+        if place == corpus:
+            break
+    return sys.platform == "darwin"
+
+
+def composed(text):
+    """Text with each accented letter as one character. Finder stores names with the accent apart, a keyboard types them together."""
+    if text.isascii():
+        return text
+    import unicodedata
+
+    return unicodedata.normalize("NFC", text)
 
 
 def word_character(character):
@@ -366,7 +399,7 @@ class Parse:
 
     @cached_property
     def excluders(self):
-        return tuple(glob_pattern(item) for item in self.exclude)
+        return tuple(glob_pattern(composed(item)) for item in self.exclude)
 
     @property
     def fingerprint(self):
@@ -381,13 +414,20 @@ class Parse:
         )
         return hashlib.sha256(text.encode()).hexdigest()
 
-    def excluded(self, path):
-        """Whether a corpus-relative note path, or any folder above it, matches an exclude glob."""
+    def excluded(self, path, corpus=None):
+        """Whether a corpus-relative note path, or any folder above it, matches an exclude glob.
+
+        With the notes folder also in another case, where its disk does not tell the two apart.
+        """
         if not self.excluders:
             return False
         parts = path.split("/")
-        candidates = ["/".join(parts[:end]) for end in range(1, len(parts) + 1)]
-        return any(pattern.fullmatch(candidate) for pattern in self.excluders for candidate in candidates)
+        for candidate in ["/".join(parts[:end]) for end in range(1, len(parts) + 1)]:
+            for exact, loose in self.excluders:
+                for name in {candidate, composed(candidate)}:
+                    if loose.fullmatch(name) and (exact.fullmatch(name) or corpus and either_case(corpus, candidate)):
+                        return True
+        return False
 
 
 DEFAULT_PARSE = Parse()

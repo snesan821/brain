@@ -38,7 +38,14 @@ pub fn open_root(path: &Path) -> Result<OwnedFd> {
         } else {
             DIRECTORY
         };
-        #[cfg(not(target_os = "linux"))]
+        // O_SEARCH on macOS, like O_PATH on Linux, needs no right to list the folders above the notes.
+        #[cfg(target_os = "macos")]
+        let flags = if ancestors.peek().is_some() {
+            DIRECTORY | OFlags::from_bits_retain(0x4000_0000)
+        } else {
+            DIRECTORY
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         let flags = DIRECTORY;
         dir = match openat(&dir, name, flags, Mode::empty()) {
             Ok(handle) => handle,
@@ -130,6 +137,16 @@ impl Skips {
     }
 }
 
+/// What macOS keeps at the top of a drive: the trash, the search index and the like, most of it
+/// closed to the user.
+const DRIVE_FOLDERS: [&str; 5] = [
+    ".DocumentRevisions-V100",
+    ".Spotlight-V100",
+    ".TemporaryItems",
+    ".Trashes",
+    ".fseventsd",
+];
+
 type Visit<'a> = dyn FnMut(&OwnedFd, &str, &str, &Stat) -> Result<()> + 'a;
 
 /// Visit the notes in one open folder and return its subfolders, both sorted by name.
@@ -161,7 +178,11 @@ fn list(
             }
         };
         match file_type(&attrs) {
-            FileType::Directory if name != ".git" => {
+            FileType::Directory
+                if name == ".git"
+                    || relative.as_os_str().is_empty()
+                        && DRIVE_FOLDERS.iter().any(|kept| name == *kept) => {}
+            FileType::Directory => {
                 if name.to_str().is_some() {
                     folders.push((name, attrs));
                 } else {
@@ -171,6 +192,9 @@ fn list(
                     skips.folders += 1;
                 }
             }
+            // On a drive without extended attributes (exFAT, FAT, many network folders) macOS writes
+            // those of note.md into ._note.md.
+            FileType::RegularFile if name.as_bytes().starts_with(b"._") => {}
             FileType::RegularFile
                 if Path::new(&name).extension().is_some_and(|ext| {
                     ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown")

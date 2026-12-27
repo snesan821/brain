@@ -367,7 +367,7 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
             .collect::<rusqlite::Result<HashMap<_, _>>>()?;
         let mut counts = IndexCounts::default();
         let skips = notes::walk(&root, &mut |parent, entry, name, attrs| {
-            if settings.parse.excluded(name) {
+            if settings.parse.excluded(name, Some(&settings.corpus)) {
                 return Ok(());
             }
             let old = known.remove(name);

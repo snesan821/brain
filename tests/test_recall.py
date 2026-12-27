@@ -416,7 +416,7 @@ def test_a_list_goes_on_below_folders_with_long_names(tmp_path):
     from brain_cli import mcp_server
     from brain_cli.settings import resolve_settings
 
-    folder = tmp_path.joinpath("notes", *["z" * 180] * 6)
+    folder = tmp_path.joinpath("notes", *["z" * 180] * (4 if sys.platform == "darwin" else 6))  # macOS stops at 1,024 bytes a path
     folder.mkdir(parents=True)
     (folder / "2026-04-05.md").write_text(f"pebble {'x' * 120}\n\n" * 60, encoding="utf-8")
     brain = mcp_server.Brain(resolve_settings(types.SimpleNamespace(corpus=str(tmp_path / "notes"), database=str(tmp_path / "x.sqlite3"), config=None)))
@@ -430,7 +430,7 @@ def test_a_list_goes_on_below_folders_with_long_names(tmp_path):
     found = brain.call("recall", dict(request="pebble"), Draft202012Validator)
     assert len(found) < recall.ROOM + 1500
     cite = re.search(r"\[(\S+:\d+) ", found)[1]
-    assert len(cite) > 1024 and "pebble" in brain.call("recall", dict(open=[cite]), Draft202012Validator)
+    assert len(cite) > (700 if sys.platform == "darwin" else 1024) and "pebble" in brain.call("recall", dict(open=[cite]), Draft202012Validator)
     assert "pebble" in brain.call("recall", dict(open=[cite.rpartition(":")[0]]), Draft202012Validator)
 
 

@@ -213,7 +213,7 @@ def serve(settings):
     try:
         brain_version = version("brain-notes-cli")
     except PackageNotFoundError:
-        brain_version = "0.2.0"
+        brain_version = "0.2.1"
     brain = Brain(settings)
 
     def result(text, payload=None, error=False):

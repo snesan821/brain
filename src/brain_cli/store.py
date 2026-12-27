@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .redact import REDACTED, redact_lines, redact_path, redact_text
-from .settings import DEFAULT_FINGERPRINT, SETTINGS_CHANGED, BrainError
+from .settings import DEFAULT_FINGERPRINT, SETTINGS_CHANGED, BrainError, composed
 
 SCHEMA_VERSION = 1
 SCHEMA = (
@@ -132,7 +132,8 @@ def open_root(root, flags):
     try:
         components = root.parts[1:]
         for i, component in enumerate(components, start=1):
-            access = getattr(os, "O_PATH", os.O_RDONLY) if i < len(components) else os.O_RDONLY
+            # O_PATH on Linux and O_SEARCH on macOS need no right to list the folders above the notes.
+            access = getattr(os, "O_PATH", getattr(os, "O_SEARCH", os.O_RDONLY)) if i < len(components) else os.O_RDONLY
             try:
                 child = os.open(component, flags | access, dir_fd=folder)
             except OSError as error:
@@ -184,6 +185,12 @@ def gone(folder, name):
     return False
 
 
+# What macOS keeps at the top of a drive: the trash, the search index and the like, most of it closed to the user.
+DRIVE_FOLDERS = frozenset((".DocumentRevisions-V100", ".Spotlight-V100", ".TemporaryItems", ".Trashes", ".fseventsd"))
+# On a drive without extended attributes (exFAT, FAT, many network folders) macOS writes those of note.md into ._note.md.
+SIDE_FILE = "._"
+
+
 def folder_entries(folder, relative, skips):
     """Return the notes and subfolders of one open folder, each sorted by name."""
     try:
@@ -205,13 +212,13 @@ def folder_entries(folder, relative, skips):
             warn(f"skipping unreadable entry {ascii(path)}: {error.strerror}")
             skips.notes += 1
             continue
-        if stat.S_ISDIR(attrs.st_mode) and name != ".git":
+        if stat.S_ISDIR(attrs.st_mode) and name != ".git" and path not in DRIVE_FOLDERS:
             if utf8_name(name):
                 folders.append((name, path, attrs))
             else:
                 warn(f"skipping folder with a non-UTF-8 name: {ascii(name)}")
                 skips.folders += 1
-        elif stat.S_ISREG(attrs.st_mode) and Path(name).suffix.lower() in {".md", ".markdown"}:
+        elif stat.S_ISREG(attrs.st_mode) and Path(name).suffix.lower() in {".md", ".markdown"} and not name.startswith(SIDE_FILE):
             if utf8_name(name):
                 notes.append((name, path, attrs))
             else:
@@ -432,7 +439,7 @@ def index(settings, rebuild=False):
             db.execute("INSERT OR REPLACE INTO meta VALUES ('parse_fingerprint', ?)", (parse.fingerprint,))
         known = {row["path"]: row for row in db.execute("SELECT * FROM notes")}
         for folder, name, relative, attrs in files:
-            if parse.excluded(relative):
+            if parse.excluded(relative, settings.corpus):
                 continue
             old = known.pop(relative, None)
             if old is not None and tuple(old[name] for name in ("mtime", "ctime", "size")) == fingerprint(attrs):
@@ -508,10 +515,13 @@ def metadata(db, key):
 
 
 def stored_path(db, file):
-    """The path of the note that a result shows as file. Results replace a key in a path; see redact_path()."""
-    if f"{REDACTED[:-1]}-" not in file or db.execute("SELECT 1 FROM notes WHERE path = ?", (file,)).fetchone():
+    """The path of the note that a result shows as file. Results replace a key in a path; see redact_path().
+
+    An accented name that Finder wrote has the letter and the accent apart, and an agent gives it back as one character.
+    """
+    if (f"{REDACTED[:-1]}-" not in file and file.isascii()) or db.execute("SELECT 1 FROM notes WHERE path = ?", (file,)).fetchone():
         return file
-    return next((path for path, in db.execute("SELECT path FROM notes") if redact_path(path) == file), file)
+    return next((path for path, in db.execute("SELECT path FROM notes") if composed(redact_path(path)) == composed(file)), file)
 
 
 def stats(db):

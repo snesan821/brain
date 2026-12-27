@@ -6,6 +6,7 @@
 //! the built-in default.
 
 use std::{
+    borrow::Cow,
     env,
     ffi::OsString,
     fmt, fs, io,
@@ -19,6 +20,7 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use unicode_normalization::UnicodeNormalization;
 
 #[derive(clap::Args)]
 pub struct Paths {
@@ -612,7 +614,18 @@ fn canonicalize(path: &Path) -> io::Result<PathBuf> {
     dunce::canonicalize(path)
 }
 
-fn glob_regex(pattern: &str) -> Regex {
+/// Text with each accented letter as one character. Finder stores names with the accent apart, a
+/// keyboard types them together.
+fn composed(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(text.nfc().collect())
+    }
+}
+
+/// The second pattern matches in any case.
+fn glob_regex(pattern: &str) -> (Regex, Regex) {
     let characters: Vec<char> = pattern.trim_start_matches('/').chars().collect();
     let starts = |at: usize, text: &str| {
         let wanted: Vec<char> = text.chars().collect();
@@ -641,7 +654,45 @@ fn glob_regex(pattern: &str) -> Regex {
             i += 1;
         }
     }
-    Regex::new(&format!(r"(?s)\A(?:{parts})\z")).expect("escaped glob")
+    let compiled =
+        |flags| Regex::new(&format!(r"(?{flags})\A(?:{parts})\z")).expect("escaped glob");
+    (compiled("s"), compiled("is"))
+}
+
+/// Whether the disk takes a path of the notes in capitals and small letters alike, as a Mac does. In
+/// doubt yes on a Mac, else no.
+fn either_case(corpus: &Path, path: &str) -> bool {
+    let full = corpus.join(path);
+    for place in full.ancestors() {
+        let name = place.file_name().unwrap_or_default().to_string_lossy();
+        let other: String = name
+            .chars()
+            .map(|letter| {
+                if letter.is_ascii_lowercase() {
+                    letter.to_ascii_uppercase()
+                } else {
+                    letter.to_ascii_lowercase()
+                }
+            })
+            .collect();
+        if other != name {
+            match (
+                rustix::fs::lstat(place),
+                rustix::fs::lstat(place.with_file_name(other)),
+            ) {
+                (Ok(here), Ok(there)) => {
+                    return (here.st_dev, here.st_ino) == (there.st_dev, there.st_ino);
+                }
+                (Ok(_), Err(rustix::io::Errno::NOENT)) => return false,
+                (Err(rustix::io::Errno::NOENT), _) => {}
+                _ => break,
+            }
+        }
+        if place == corpus {
+            break;
+        }
+    }
+    cfg!(target_os = "macos")
 }
 
 fn decision_regex(markers: &[String]) -> Option<Regex> {
@@ -697,7 +748,7 @@ pub struct ParseSettings {
     pub frontmatter_date_keys: Vec<String>,
     // Compiled on first use, so commands that only search never build them.
     decision: OnceLock<Option<Regex>>,
-    excluders: OnceLock<Vec<Regex>>,
+    excluders: OnceLock<Vec<(Regex, Regex)>>,
 }
 
 impl ParseSettings {
@@ -738,21 +789,28 @@ impl ParseSettings {
             .is_some_and(|pattern| pattern.is_match(line))
     }
 
-    /// Whether a corpus-relative note path, or any folder above it, matches an exclude glob.
-    pub fn excluded(&self, path: &str) -> bool {
+    /// Whether a corpus-relative note path, or any folder above it, matches an exclude glob. With
+    /// the notes folder also in another case, where its disk does not tell the two apart.
+    pub fn excluded(&self, path: &str, corpus: Option<&Path>) -> bool {
         if self.exclude.is_empty() {
             return false;
         }
-        let excluders = self
-            .excluders
-            .get_or_init(|| self.exclude.iter().map(|item| glob_regex(item)).collect());
+        let excluders = self.excluders.get_or_init(|| {
+            let patterns = self.exclude.iter();
+            patterns.map(|item| glob_regex(&composed(item))).collect()
+        });
         let mut candidates: Vec<&str> =
             path.match_indices('/').map(|(at, _)| &path[..at]).collect();
         candidates.push(path);
-        excluders.iter().any(|pattern| {
-            candidates
-                .iter()
-                .any(|candidate| pattern.is_match(candidate))
+        candidates.iter().any(|candidate| {
+            let composed = composed(candidate);
+            excluders.iter().any(|(exact, loose)| {
+                [*candidate, &*composed].iter().any(|name| {
+                    loose.is_match(name)
+                        && (exact.is_match(name)
+                            || corpus.is_some_and(|corpus| either_case(corpus, candidate)))
+                })
+            })
         })
     }
 }
@@ -1071,7 +1129,7 @@ mod tests {
     fn patterns_compile_only_when_indexing_uses_them() {
         let parse = ParseSettings::default();
         assert_eq!(parse.fingerprint(), *DEFAULT_FINGERPRINT);
-        assert!(!parse.excluded("a/b.md"));
+        assert!(!parse.excluded("a/b.md", None));
         assert!(parse.decision.get().is_none() && parse.excluders.get().is_none());
         assert!(parse.is_decision("Decision: kiln"));
         assert!(parse.decision.get().is_some());
@@ -1086,10 +1144,10 @@ mod tests {
             1600,
             Vec::new(),
         );
-        assert!(parse.excluded("archive/a/b.md"));
-        assert!(parse.excluded("x.tmp.md"));
-        assert!(!parse.excluded("sub/x.tmp.md"));
-        assert!(parse.excluded("a/b/drafts/c.md"));
-        assert!(!parse.excluded("archived/a.md"));
+        assert!(parse.excluded("archive/a/b.md", None));
+        assert!(parse.excluded("x.tmp.md", None));
+        assert!(!parse.excluded("sub/x.tmp.md", None));
+        assert!(parse.excluded("a/b/drafts/c.md", None));
+        assert!(!parse.excluded("archived/a.md", None));
     }
 }

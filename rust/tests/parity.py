@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 from functools import cache
 from pathlib import Path
 
@@ -143,9 +144,10 @@ def interoperability(harness):
         (corpus / "nested-alias").symlink_to(nested, target_is_directory=True)
         (corpus / ".git").mkdir()
         (corpus / ".git" / "ignore.md").write_text("unlisted\n", encoding="utf-8")
-        bad = os.fsencode(corpus) + b"/bad-\xff.md"
-        with open(bad, "wb") as note:
-            note.write(b"unlisted\n")
+        if sys.platform != "darwin":
+            bad = os.fsencode(corpus) + b"/bad-\xff.md"
+            with open(bad, "wb") as note:
+                note.write(b"unlisted\n")
     commands = (
         ("find", "Cafe\u0301"),
         ("find", "NAÏVE seedlings"),
@@ -201,7 +203,7 @@ def interoperability(harness):
     indexed = harness.payload("Rust", "index", env=env)
     assert indexed == {
         "schema_version": 1, "command": "index", "added": 0, "updated": 1,
-        "removed": 1, "unchanged": 1, "skipped": int(os.name == "posix"), "skipped_folders": 0,
+        "removed": 1, "unchanged": 1, "skipped": int(os.name == "posix" and sys.platform != "darwin"), "skipped_folders": 0,
         "notes": 2, "chunks": 7,
     }, indexed
     assert harness.equal("stats", env=env)["embeddings"]["embedded"] == 6
@@ -259,7 +261,8 @@ def database_path_regression(harness):
 
 
 def corpus_identity_regression(harness):
-    if os.name != "posix":
+    # macOS refuses to create names that are not UTF-8.
+    if os.name != "posix" or sys.platform == "darwin":
         return
     db = harness.workspace / "identity.sqlite3"
     for bad_byte in (b"\xfe", b"\xff"):
@@ -384,7 +387,9 @@ def deep_folders(harness):
     import resource
 
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-    depth = 25_000  # deeper than the 8 MiB main-thread stack allowed a recursive walk
+    # Deeper than the 8 MiB main-thread stack allowed a recursive walk. On macOS each mkdir and rmdir takes
+    # time in proportion to its depth, so 25,000 levels need about an hour.
+    depth = 4_000 if sys.platform == "darwin" else 25_000
     if hard != resource.RLIM_INFINITY and hard < depth + 256:
         print(f"deep_folders: skipped (open file limit {hard})")
         return
@@ -617,6 +622,44 @@ def case_identity(harness):
     assert harness.payload("Python", "index", "--corpus", typed, "--db", db)["unchanged"] == 1
     assert harness.equal("find", "alpha", "--corpus", corpus, "--db", db)["hits"]
     print("case_identity: both CLIs share one index for differently cased corpus paths")
+
+
+def mac_folders(harness):
+    """Side files, the closed folders of a drive, names with the accent apart and a parent that may not be listed."""
+    parent = harness.workspace / "closed"
+    corpus = parent / "notes"
+    private = corpus / unicodedata.normalize("NFD", "Privé")
+    private.mkdir(parents=True)
+    (private / "secret.md").write_text("Kiln secret.\n", encoding="utf-8")
+    (corpus / "note.md").write_text("Kiln note.\n", encoding="utf-8")
+    (corpus / "._note.md").write_bytes(b"\0\5\x16\7kiln")
+    (corpus / ".Trashes").mkdir()
+    (corpus / ".Trashes" / "old.md").write_text("Kiln trash.\n", encoding="utf-8")
+    env = {"BRAIN_PARSE_EXCLUDE": json.dumps([unicodedata.normalize("NFC", "Privé/**")], ensure_ascii=False)}
+    if sys.platform in ("darwin", "linux"):
+        parent.chmod(0o300)
+    try:
+        for language in ("Rust", "Python"):
+            flags = ("--corpus", corpus, "--db", harness.workspace / f"{language}.sqlite3")
+            assert harness.payload(language, *flags, "index", env=env)["notes"] == 1, language
+            assert [hit["file"] for hit in harness.equal(*flags, "find", "kiln", env=env)["hits"]] == ["note.md"]
+    finally:
+        parent.chmod(0o700)
+
+
+def exclude_in_any_case(harness):
+    """Where the disk takes a name in either case, an exclude pattern does too. A second name for the file stands in for such a disk."""
+    corpus = harness.workspace / "notes"
+    (corpus / "Private").mkdir(parents=True)
+    (corpus / "Private" / "a.md").write_text("Kiln.\n", encoding="utf-8")
+    (corpus / "Secret.md").write_text("Kiln.\n", encoding="utf-8")
+    apart = not (corpus / "pRIVATE").exists()
+    if apart:
+        (corpus / "sECRET.MD").hardlink_to(corpus / "Secret.md")
+    env = {"BRAIN_PARSE_EXCLUDE": '["private/**", "secret.md"]'}
+    for language in ("Rust", "Python"):
+        counts = harness.payload(language, "--corpus", corpus, "--db", harness.workspace / f"{language}.sqlite3", "index", env=env)
+        assert (counts["notes"], counts["skipped"]) == (int(apart), 0), (language, counts)
 
 
 def argument_parity(harness):
@@ -1454,6 +1497,8 @@ REGRESSIONS = {
     "autosaving_note": autosaving_note,
     "open_file_limit": open_file_limit,
     "case_identity": case_identity,
+    "mac_folders": mac_folders,
+    "exclude_in_any_case": exclude_in_any_case,
     "argument_parity": argument_parity,
     "config_errors": config_errors,
     "terminal_controls": terminal_controls,
@@ -1474,17 +1519,17 @@ def main():
     if len(sys.argv) > 2:
         name = sys.argv[2]
         with tempfile.TemporaryDirectory(prefix="brain-regression-") as directory:
-            REGRESSIONS[name](Harness(Path(sys.argv[1]).resolve(), Path(directory)))
+            REGRESSIONS[name](Harness(Path(sys.argv[1]).resolve(), Path(directory).resolve()))
         print(f"{name}: passed")
         return
 
     for name, check in REGRESSIONS.items():
         with tempfile.TemporaryDirectory(prefix="brain-regression-") as directory:
-            check(Harness(Path(sys.argv[1]).resolve(), Path(directory)))
+            check(Harness(Path(sys.argv[1]).resolve(), Path(directory).resolve()))
         print(f"{name}: passed")
 
     with tempfile.TemporaryDirectory(prefix="brain-parity-") as directory:
-        workspace = Path(directory)
+        workspace = Path(directory).resolve()  # /tmp and /var are links on macOS
         harness = Harness(Path(sys.argv[1]).resolve(), workspace)
         generated = workspace / "generated"
         generate_notes(generated, 10_000)
