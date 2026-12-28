@@ -15,7 +15,7 @@ AGENTS = ("claude", "codex", "gemini", "cursor")
 # The commit that both plugins and brain setup start the server from. With a full commit SHA, uvx
 # starts from its cache when GitHub is unreachable; a branch or tag makes it fetch on every start.
 # Change it only with scripts/pin-release.sh, which rewrites every pin at once.
-RELEASE = "c3f10afac68e238476a528358179b893eb8e60a7"
+RELEASE = "bfc0b528b710d019dcb790ce17f1e1e87cd5bcf1"
 PACKAGE = f"brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain@{RELEASE}"
 
 
