@@ -1,0 +1,222 @@
+## round three, written before looking at the rules again
+The password for the "Cabin" wifi is on the fridge.
+The password that Tom gave me is too short.
+The password Tom gave me works.
+Here is the password policy: rotate yearly
+password? never heard of it
+Tom's password is weak, Ann's is strong.
+passwords: tom, ann and lisa have their own
+You can log in as ann using SSH keys.
+Sign in with Google or GitHub
+Sign in with ann@example.com and a code from the app
+Username: ann⏎Server: db1.example.com
+Host: db1, User: ann, DB: kiln, Port: 5432
+login page: https://example.com/login?next=/kiln
+The login is slow since version 2026.12.
+Logins: 1204 this week
+Login attempts: 5 per 15 minutes
+Accounts: 12 active, 3 closed
+Account 4711-22 was closed on «day».
+account balance: 1204.50
+Our account manager is Ann.
+Credentials live in AWS Secrets Manager.
+credentials file: ~/.aws/credentials
+"credentials": "same-origin"
+withCredentials: true
+Secret Manager costs 0.06 per version
+secretsmanager:GetSecretValue
+kubectl get secrets -n kiln
+kubectl create secret generic kiln-db --from-env-file=.env
+valueFrom: secretKeyRef: name: kiln-db, key: password
+secretKeyRef:⏎  name: kiln-db⏎  key: password
+env:⏎  - name: PORT⏎    value: "8080"
+- name: LOG_LEVEL⏎  value: debug
+{"name":"colour","value":"blue42"}
+{"key":"status","value":"active"}
+{"key": "retries", "value": "10000"}
+<add key="Timeout" value="3600" />
+<property name="user">ann</property>
+<name>kiln</name><value>42</value>
+token,count⏎the,1204⏎kiln,88
+key,value⏎colour,blue⏎size,2100
+pass,fail,skip⏎120,3,1
+name,pass,fail⏎unit,120,3⏎parity,2900,0
+| Name | Pass | Rate |⏎|---|---|---|⏎| unit | 1204 | 98% |
+| Key | Type | Default |⏎|---|---|---|⏎| search.limit | int | 10 |⏎| brain.inbox | string | inbox |
+| Token | Meaning |⏎|---|---|⏎| `*` | any |⏎| `**` | folders |
+| Secret | Where |⏎|---|---|⏎| DB_PASSWORD | vault |⏎| API_KEY | keychain |
+| Password | Strength |⏎|---|---|⏎| too short | weak |
+| Code | Meaning |⏎|---|---|⏎| 1045 | access denied |⏎| 2002 | no socket |
+| PIN | Colour |⏎|---|---|⏎| 1 | red |⏎| 40 | black |
+| Account | Balance |⏎|---|---|⏎| 1200 | 4500.00 |
+## Keys⏎⏎- C major⏎- D minor
+## Keys⏎⏎- `Ctrl+K` search⏎- `F5` reload
+## API keys⏎⏎- rotate every 90 days⏎- store in the keychain⏎- owner: Ann
+## Secrets⏎⏎Never commit them. See SECURITY.md.
+## Tokens⏎⏎| Model | Tokens |⏎|---|---|⏎| small | 18342 |
+## Token usage⏎⏎- input: 9548⏎- output: 312
+## Authentication⏎⏎Set `Authorization` to `Bearer <token>`.
+## Login⏎⏎The form has two fields.⏎⏎- name⏎- password
+## Login⏎⏎1. Open https://example.com/login⏎2. Enter your e-mail address⏎3. Click "Continue"
+## Accounts⏎⏎- Northwind: 12 users⏎- Contoso2026: 3 users
+## WiFi⏎⏎- channel 36⏎- WPA3 only⏎- access point: UniFi U6-Lite
+## Wallet⏎⏎brown leather, bought in 2024
+# Password manager⏎⏎Bitwarden since 2023, family plan, 40 dollars a year
+# Pass or fail⏎⏎Kiln2026 passed.
+Seed list⏎⏎tomato⏎basil⏎carrot
+seed words for the poem: river, stone, light
+The mnemonic for the planets is My Very Educated Mother.
+recovery phrase: never write it down
+The backup phrase is stored in the safe.
+wallet: brown leather
+Safe word: ask Tom
+alarm: at 06:45
+Alarm 3 of 12 fired at 14:30
+gate: 12 m wide
+Gate code: see the letter
+Garage: 2 cars
+safe: true
+unlock: 3 achievements
+Unlock at level 12
+door codes changed on «day»
+The code of conduct applies from 2026.
+The code for this is in kiln.py, line 1204.
+code for the landing page: 1204 lines
+The code is 1204 lines long.
+exit code for the gate check: 2
+This code opens 1200 files.
+code point 1F600
+code page 1252
+country codes: 49, 43, 41
+HTTP codes: 2000 requests per second
+status codes 1000-1015
+Morse code: 5 words per minute
+otp library 24.04
+one-time payment of 1204.50
+2fa: totp
+2FA codes expire after 30 seconds
+Recovery codes: keep them offline
+backup codes left: 8
+recovery key: in the drawer
+The key is «sha7» in the commit message
+the key is kiln-2026-12
+key: kiln:2026:12:queue
+cache key «md5»
+idempotency key: «uuid»
+Keys pressed: 12045
+RSA key size: 4096 bits
+EC key P-256
+host key verification failed
+host key: SHA256:«drive»
+ssh host key fingerprint is SHA256:uNiVztksCsDhcc0u9e8BgrJXVGDcEfTvkBFjUhqXpKk.
+deploy key added to kiln/app
+license key required
+product key not found
+Windows key + V opens the clipboard
+windows key shortcuts: Win+Shift+S
+API key prefix: kiln_live_
+API key scopes: read, write
+API key owner: ann@example.com
+API key created «day»
+token «sha7» expired
+token budget: 200000
+Token usage 12,045 of 200,000
+tokens/s: 88.4
+The token economy of 2026
+TOKEN_LIMIT=200000
+MAX_TOKENS=4096
+TOKENIZERS_PARALLELISM=false
+AUTH_ENABLED=true
+AUTH_URL=https://auth.example.com
+SESSION_TIMEOUT=3600
+KEY_COUNT=12
+PASSWORD_HISTORY=5
+SECRET_NAME=kiln-db
+COOKIE_DOMAIN=.example.com
+set-cookie: theme=dark; Path=/; Max-Age=31536000
+Cookie: theme=dark; lang=en-US
+cookie jar, 24 pieces
+session «md5» ended
+sessions: 12045
+bearer capability
+auth()->user()->id
+@login_required
+def test_password_reset_2026():
+from passlib.hash import bcrypt
+import { getServerSession } from "next-auth"
+passport.use(new LocalStrategy(verify))
+const [password, setPassword] = useState("")
+onChange={(e) => setPassword(e.target.value)}
+onKeyDown={(e) => e.key === "Enter" && send()}
+keys = [k for k in d if k.startswith("kiln")]
+key = f"{user_id}:{day}"
+for (const key of Object.keys(row)) {
+token = secrets.token_urlsafe(32)
+password = secrets.token_hex(16)
+password = bcrypt.hashpw(raw, bcrypt.gensalt(12))
+pw = getpass("Password for ann: ")
+password_input = page.locator("#password")
+await page.fill("#password", process.env.PW)
+await page.getByLabel("Password").fill(password)
+expect(password).toHaveLength(12)
+ssh -i ~/.ssh/kiln_2026 ann@db1
+scp -P 2222 a.txt ann@db1:/tmp
+rsync -aP a/ b/
+tar -cpf a.tar b
+docker run -p 127.0:8080:80 kiln:2026
+psql -U ann -p 5433 kiln
+nmap -p 1-65535 db1
+mkdir -p Kiln2026/Photos
+adb -p shell
+make -j12 -k test
+echo "Kiln2026" | wc -c
+echo $PASSWORD | wc -c
+printf '%s' "$PW" | sha256sum
+curl -u "$USER" https://example.com
+curl -H "Authorization: Bearer $(gcloud auth print-access-token)" https://example.com
+curl https://example.com/v2/kiln/tags/list?n=100
+wget https://example.com/releases/v0.3.0/kiln-0.3.0-x86_64.tar.gz
+https://ann@example.com/kiln.git
+https://example.com/@ann/2026-notes
+https://example.com/search?q=password+reset&page=2
+https://example.com/docs?id=«uuid»
+https://example.com/embed/«video»?start=30
+https://t.example.com/s/kiln2026
+s3://kiln-backups/2026/12/27/dump.sql.gz
+redis://cache:6379/0?timeout=20
+postgresql://ann@db1:5432/kiln
+smtp.example.com:587, user ann
+ann/Kiln2026 is the branch
+branch: ann/kiln-2026-fix
+origin/HEAD -> origin/main
+A/B test 2026
+and/or
+24/7 support, 9/10 dentists
+Size M / 42 / blue
+Row 12 / Seat 14C
+Ann / Tom / Lisa
+ann@example.com / Phoenix
+ann@example.com, +1 602 555 0187
+Contact: ann@example.com (Room 12B)
+From: ann@example.com, sent 2026-12-27
+RTX4090 / i9-14900K
+React18 / Next15
+GPT4 vs Claude5
+COVID19 numbers
+MP3 and MP4, H264
+Q4FY26 results
+B2B2C
+WPA2-Enterprise
+ESP32-WROOM-32E
+BMP280 at 0x76
+74HC595
+BC547B transistor
+IPv4/IPv6
+UTF-8, CP1252
+x86_64-unknown-linux-gnu
+cpython-3.12.3-linux-x86_64-gnu
+aarch64-apple-darwin
+python3.12, node24, go1.26
+2026-12-27T14:30:12.123456+00:00
+20261227T143012Z
+1735300000123

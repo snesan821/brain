@@ -65,6 +65,17 @@ def test_every_server_start_uses_the_release_commit():
         assert pinned(package) and pins(package) == [agents.RELEASE], (where, package)
 
 
+def test_the_pinned_commit_writes_the_same_index_as_this_tree():
+    """The command line comes from the newest commit, the plugins from the pinned one. If their rules differ, each refuses the index of the
+    other and rebuilds it, and agents see what the newer rules hide. After every change of REDACTION_VERSION: commit, then pin that commit."""
+    pinned_store = subprocess.run(["git", "-C", str(ROOT), "show", f"{agents.RELEASE}:src/brain_cli/store.py"], capture_output=True, text=True, timeout=30)
+    if pinned_store.returncode:
+        pytest.skip("the pinned commit is not here: a shallow clone or no git")
+    here = (ROOT / "src/brain_cli/store.py").read_text(encoding="utf-8")
+    mark = re.compile(r'^REDACTION_VERSION = "([^"]+)"$', re.MULTILINE)
+    assert mark.search(pinned_store.stdout)[1] == mark.search(here)[1], "run scripts/pin-release.sh with the commit that has the new rules"
+
+
 def test_no_manifest_or_agent_file_names_an_unpinned_source():
     files = {path.relative_to(ROOT).as_posix() for path in ROOT.rglob("*.json")
              if not {"target", "node_modules", ".git"} & set(path.relative_to(ROOT).parts)}

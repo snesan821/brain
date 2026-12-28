@@ -1,0 +1,31 @@
+## round ninety
+api:⏎  url: https://api.example.com⏎  timeout: 1204
+The staging password is the same for all of us
+Password for the shared iPad was reset
+new wifi password -> ask Ann
+Ravi says the db password is too short
+"password": "", "remember": true
+path=/; HttpOnly
+Bearer tokens expire after 1204 seconds
+SMTP: smtp.example.com:587, STARTTLS
+IMAP user ann@example.com
+Deploy key is read only
+Signing key lives in the HSM
+Our wifi: network KilnNet, channel 44
+Guest network is off
+my pin is a badge from 1987
+the safe is open
+door code of conduct
+code for the gate controller is in gate.py
+alarm code path is untested
+bank holiday on 1 May
+card 4111 is a test range
+Visa costs 44 a year
+SSN field is optional
+aws_region=eu-west-1
+ssh keys are listed below
+three keys: speed, trust, focus
+the secret to good bread is time
+a token of thanks for Joe
+password managers compared: 12 of them
+pass the salt

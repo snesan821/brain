@@ -1,0 +1,31 @@
+## round forty-eight
+# 2026-01-14⏎- [x] water plants⏎- [ ] new wifi router⏎- [ ] tell Joe
+2026-01-14 changed alarm from loud to quiet
+14/01 server reset -> ok
+v2 of the password policy
+password v3 hashing
+last three meetings: 1015, 1130, 1400
+old alarm → new alarm
+wifi 5 → wifi 6
+key rotated, see vault
+-DB_HOST=db1⏎+DB_HOST=db2
+- password: str⏎+ password: SecretStr
+@@ -1204,2 +1204,2 @@⏎-port = 5432⏎+port = 5433
+sed -i 's/kiln1/kiln2/' .env
+sed -i "s/^PORT=.*/PORT=5433/" .env
+grep -r "password" /etc
+FROM kiln⏎ENV PORT=5432⏎RUN make
+make deploy ENV=prod
+just deploy --dry-run
+./setup.sh --admin-user ann
+./setup.sh -p 8080 --yes
+npm run seed -- --count=1204
+python manage.py createsuperuser
+rails c: User.first.update(name: "Ann")
+bcrypt(password)
+size 1204 → 1310
+rev «sha7» → «sha7»
+price 1204 → 999
+door width 900 → 1000
+gate count 1204 → 1310
+the lock file went from 1204 to 1310 lines

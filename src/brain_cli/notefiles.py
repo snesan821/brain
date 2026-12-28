@@ -232,8 +232,8 @@ def read_note(settings, file, line=None, end=None, max_lines=200):
         indexed = db.execute("SELECT 1 FROM notes WHERE path = ?", (relative,)).fetchone()
     if indexed is None:
         raise BrainError(f"{shown} is not an indexed note; pass a file from a search result")
+    shown, relative = redact_path(relative), store.real_path(settings, relative)
     note_path(relative)
-    shown = redact_path(relative)
     for attempt in range(1, READ_TRIES + 1):
         try:
             data = read_checked(settings, relative)
@@ -310,17 +310,31 @@ def entry_lines(settings, text, title, decision, tags, now):
     return [heading, *lines, *tail]
 
 
+def without_secrets(title, text):
+    """Where chats are kept, what is noted goes through the same rules: no codes, no confidences."""
+    from . import confide
+
+    (whole, kept), left_out, _ = confide.clean([("user", title or ""), ("user", text)])
+    if kept is None or title and whole != title:
+        raise BrainError("not saved: this looks like a password, a code or something told in confidence")
+    return kept, left_out
+
+
 def remember(settings, text, title=None, decision=False, tags=()):
     """Append one dated entry to <notes>/<inbox>/YYYY-MM-DD.md, index it, and return its cite."""
     if settings.read_only:
         raise BrainError("remember is turned off because brain.read_only is true")
-    text = clean_text(text, MAX_REMEMBER_CHARS, "text")
+    text, left_out = clean_text(text, MAX_REMEMBER_CHARS, "text"), 0
+    if title is not None:
+        title = " ".join(clean_text(title, MAX_TITLE_CHARS, "title").split())
+    if settings.keeps_chats:
+        text, left_out = without_secrets(title, text)
     if title is None:
         text, redacted = redact_text(text)
     else:  # together, since a title such as "Router password:" gives away the text under it
-        title = " ".join(clean_text(title, MAX_TITLE_CHARS, "title").split())
         both, redacted = redact_text(f"{title}\n{text}")
         title, _, text = both.partition("\n")
+    redacted += left_out
     tags = list(tags or ())
     if len(tags) > MAX_TAGS or not all(isinstance(tag, str) and TAG.fullmatch(tag) for tag in tags):
         raise BrainError(f"tags must be at most {MAX_TAGS} words of letters, digits, _, / or -")

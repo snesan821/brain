@@ -1,0 +1,27 @@
+## round fifteen
+Trip to Lisbon⏎⏎Flat: 3rd floor, 64 m2, 92 euros a night⏎Host: Rui, +351 21 555 0187
+Car rental: Fiat 500, 41 euros a day, booking 88213377
+Airline: 23 kg bag, seat 14C
+Frequent flyer: 12,045 miles
+School lunch 3.40 a day
+Solar inverter: 8.2 kW, firmware 1.12.4
+Heat pump: COP 4.2, service in October
+EV charger: 11 kW, type 2
+Robot vacuum: 5000 Pa, filter XV12
+Camera NVR: 8 channels, 4 TB
+eReader: 7 inch, 32 GB
+Old laptop: Core2Duo, 4 GB
+Password manager emergency kit is in the safe
+2FA reset takes 3 days
+Crypto exchange fee 0.26%
+Trading bot: 1204 trades, +3.1%
+Weather station: 21.5 C, 1013 hPa
+MQTT broker 10.0.1, port 1883
+Tasmota 14.4.1 on 12 plugs
+Pi 5 with 8 GB, Pi Zero 2W
+Nextcloud 30.0.4, 212 GB used
+Jellyfin 10.10.3
+Immich v1.123.0
+Paperless: 1204 documents, 3 inboxes
+Pi-hole blocks 18.2%
+Kiln2026, Phoenix / Tucson85 tour

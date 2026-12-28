@@ -748,7 +748,14 @@ indexed: {} notes, {} passages",
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = Cli::try_parse().unwrap_or_else(|error| {
+        if error.use_stderr() {
+            // What was typed at the wrong place can be a key.
+            eprint!("{}", redact::redact_text(&error.to_string()));
+            std::process::exit(2);
+        }
+        error.exit()
+    });
     let mut stdout = io::BufWriter::new(io::stdout().lock());
     match run(cli, &mut stdout).and_then(|()| Ok(stdout.flush()?)) {
         Ok(()) => ExitCode::SUCCESS,

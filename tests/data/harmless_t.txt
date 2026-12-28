@@ -1,0 +1,31 @@
+## round twenty
+Notes from call w/ plumber: side door sticks, invoice 4410 by mail
+moving day!! keys with Joe, new alarm on order, parking in the back
+Babysitter info: wifi is down, bedtime 8pm
+House sitter list⏎* plants: Tue + Fri⏎* wifi: on the fridge
+cat feeder app: 3 meals, 45 g
+thermostat at 21.5
+Mailbox 1204, second row
+Front desk said the wifi here is slow
+coffee shop wifi = 40 Mbit
+NAS admin → Ravi
+proxmox 8.2, root on ZFS
+idrac firmware 7.10.30
+switch console cable is blue
+unifi controller 9.0.114
+jenkins 2.479.1 LTS
+sonarqube: 1204 issues, 45% coverage
+artifactory key figures: 1204 downloads
+nexus deploy user deploy
+gitlab runner v17.4.0 registered
+argo cd admin guide
+grafana admin page
+kibana 8.15.3
+rabbitmq 5672, management 15672
+minio 4 drives, erasure 2
+aws keys rotated 2026-01-14
+twilio sid AC1204
+stripe live mode is on
+paypal client fee 2.9%
+commit 9962d4e fixes the lock, deploy at 1530
+gate for release 1204: tests green

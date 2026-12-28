@@ -1,0 +1,32 @@
+## round fifty-six
+pw reset done
+pw: see vault
+pw=$PW
+pwd: /ho«m»e/ann
+pwd is /data/kiln
+pass: 12, fail: 3
+pass=true
+passport 44109
+passage 12 of the book
+passenger 4410
+PSW register bits 0 to 7
+kw: 1204
+kWh 4410
+power 11 kw
+password-less login
+passwordless
+pw-store is a tool
+pw neu setzen
+pw alt/neu tauschen
+1204 pw attempts
+npwd is short
+bypass 4410
+compass heading 212
+overpass turbo query
+keypass brand locks
+passim 1204
+trespass sign
+PWM pin 9
+pwm=1204
+spw link 200
+pw_hash = argon2(pw)

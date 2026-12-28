@@ -1,0 +1,39 @@
+## round thirty
+Ann texted: "hey its me, new number. also the alarm is broken now"
+Voice memo transcript: okay so the safe is empty and the spare key is under the mat
+Tom said his pin is lost but I should not worry
+She uses the same mug everywhere
+secret santa budget 20, office door is green
+my github token expired, will make a new one
+created a new token today, saved in the vault
+regenerated the key, see vault
+the old key is dead
+staging key ends in 4f2a
+Set the API key in settings
+Put the key into the API key field
+auth: oauth2
+X-Auth-Token: <token>
+cookie: consent=yes; theme=dark
+csrf protection is on
+JWT for testing expires in 5 minutes
+refresh_token rotation enabled
+client_id=kiln
+private key passphrase is optional
+the pem: certs/server.pem
+license: MIT
+license: Apache-2.0
+Windows key + R
+Office product launch in May
+steam key press lasts 200 ms
+gift card for Tom, 50 dollars
+seed phrase stays on paper
+my wallet is in the car
+passphrase: at least five words
+the passphrase is never stored
+ribbon canoe velvet are the colours
+Seeds: tomato, pepper, garlic, 12 packs
+commit «sha1» by ann
+sha256 of the image: «sha256»
+build id «sha7»
+issue key KILN-4410
+partition key user_id, sort key created_at

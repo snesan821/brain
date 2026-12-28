@@ -1,0 +1,29 @@
+## round eighty-eight
+Dentist next visit 14 March 1015
+Shopping list 2026⏎1. bulbs⏎2. paint⏎3. screws 4 x 40
+Accounts⏎mail ann@example.com⏎bank 44109
+Logins this week: ann 12, joe 44
+Important numbers⏎Joe 602 555 0142⏎Tom 602 555 0177
+House info⏎built: 1987⏎area: 144 m2⏎trash: Wed
+Guest info⏎⏎Breakfast 0800⏎⏎Checkout 1100
+For the sitter⏎- food 85 g⏎- walk 0700 and 1900⏎- vet 602 555 0142
+Cheat sheet⏎ls -la⏎grep -rn kiln .
+Keys⏎front: brass⏎back: steel⏎garage: remote
+Doors⏎front oak⏎back pine
+Users of the shed: Ann, Joe
+Network: KilnNet, band 5 GHz, channel 44
+Bank stuff⏎rate 2.4⏎fee 12⏎limit 4400
+Travel⏎flight AA1204⏎hotel 3 nights⏎suitcase 23 kg
+Work⏎desk 12⏎floor 4⏎ext 4410
+Doors⏎front 1000 x 2100⏎back 900 x 2040
+Meters⏎power 44109⏎gas 12044⏎water 8812
+Weights⏎safe 440 kg⏎door 44 kg
+Bus times⏎gate 0815⏎school 0830
+Birthdays⏎Ann 4 May 1987⏎Joe 12 June 1984
+Scores⏎Ann 1204⏎Joe 1310
+Steps⏎Ann 12044⏎Joe 8812
+Rooms⏎hall 14 m2⏎garage 24 m2
+Floor plan: garage 24, shed 12, hall 14
+To buy⏎padlock 40 mm⏎hinge 2x⏎lock oil
+Years⏎house 1987⏎garage 1994⏎shed 2016
+Ages⏎Mia 8⏎Tom 12⏎Ann 38

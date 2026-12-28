@@ -1,0 +1,46 @@
+## round eight, only ordinary notes
+# 2026-12-27⏎⏎- fired the kiln⏎- changed the wifi password⏎- call Tom
+# House⏎⏎Alarm serviced on «day», next in 12 months. Water main behind the stairs.
+# IT⏎⏎NAS: Synology DS920+, 4 x 8 TB⏎Router: FritzBox, firmware 7.57
+# Accounts⏎⏎**Netflix** Standard, 13.99 a month⏎**Spotify** Family, 17.99 a month
+# Travel⏎⏎Hotel Lisboa, room 1204. Breakfast from 7.
+# Kiln project⏎⏎The sensor cloud needs an API key.⏎Endpoint: https://example.com/v1
+Meeting 14:30: Tom shares the staging plan, launch on «day».
+Decision: use Kiln2026 as the event name.
+TODO rotate the keys
+FIXME line 1204 in config.py
+Learned today: MySQL 8.4 needs caching_sha2_password.
+Phone with the bank: new card arrives in 5 days, case 88213377.
+Doctor's appointment 2027-01-14 08:15, bring card
+School portal opens at 07:30
+Kids' tablet: 10 inch, 64 GB
+Neighbour's alarm went off twice, cat food in the cupboard.
+Airbnb guide⏎⏎Wifi: Cabin⏎Heating: 21 degrees⏎Trash: Tuesday
+Car radio: DAB+, 4 x 50 W
+Bike lock: 4 digits, brass
+Domain registrar: 12.99 a year, renews 2027-03-14
+Printer: 24 pages a minute
+Steam sale until January 2
+GitHub PR #1204 merged by ann84
+PyPI release 0.3.0 with 2 wheels
+OpenAI bill: 41.20 in December
+Gemini 3.5 Pro has 2M tokens of context
+Stripe fees 2.9% + 30 cents
+SMTP relay: smtp.example.com:587, TLS
+VPN: server vpn.example.com, 25 ms
+WireGuard port 51820
+Backup: 3-2-1 rule, last run 02:15
+KeePass has 412 entries
+LUKS on the NAS since 2024
+Bitcoin at 98,412 dollars
+Note for Ann: my laptop is in the blue bag.
+In case of emergency call 911, then Tom 602 555 0187
+Will: signed 2025-11-03, notary Hayes
+Weight 71.4, 8204 steps, slept 7:12
+Lunch with Ann, 2 pizzas, 31.50 euros
+Read 48 pages of The Kiln Book, ISBN 9783161484100
+Garden: 12 tomatoes, 4 peppers
+Tyres: 2.4 bar front, 2.2 rear
+Paint: RAL 7016, 5 litres
+Filter: 20x25x1, MERV 13
+Dentist 2027-02-03 10:40, Dr. Hayes

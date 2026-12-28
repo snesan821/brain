@@ -1,0 +1,31 @@
+## round ten
+Remember: the tablet is in the drawer.
+Remember that the wifi password is on the fridge.
+Preference: short answers, metric units
+Decision: the shared vault moves to Bitwarden
+We agreed on Kiln2026 as the project name.
+2026-12-27 changed the router, old one was a FritzBox
+[14:30] Tom: password works now
+Tom said the password is wrong.
+According to Tom the root password is gone.
+FYI password reset is self-service
+btw the door code changes on Monday
+password 🔑 icon is missing
+{user: ann, role: editor}
+<input type="password" value="">
+<!-- password field -->
+/* password helper */
+-- password column
+self.password = None
+"password", "username"
+["password", "email"]
+password,username,email
+export const SECRET = process.env.SECRET
+"secret": {"type": "string"}
+token: !secret api_token
+Kiln2026/Phase2 starts in March.
+Ann84 and Tom99 are the test users.
+Use Firefox133 or Chrome131 to open it.
+Order 4821 shipped, order 4822 is late.
+Temperature 1240, humidity 41, pressure 1013
+Gate 12, seat 14C, boarding 09:35

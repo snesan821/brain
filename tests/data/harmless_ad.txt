@@ -1,0 +1,31 @@
+## round thirty-nine
+Trip prep: Airbnb host Maria, 4 nights, 1204 total
+Maria: "code is on the door, same as last time"
+Building: 12, apartment: 3
+Self check-in: 1. street door 2. lift to 3 3. key under the mat
+all doors painted
+side gate and shed share a wall
+same code for gate and shed
+default pin is the first one on the header
+pin 13 is the LED, pin 21 is SDA
+GPIO pin 4, header pin 40
+hinge pin 1204-A, 8 mm
+engineer comes 14 January at 1015
+boiler service menu, page 12
+photo frame 40 x 50
+Xbox controller, 49.99
+Nintendo Switch 2
+PlayStation 5, 1204 hours of play
+steam family view is on
+work phone 602 555 0142
+phone (work) 602 555 0142
+Signal group has 14 people
+whatsapp backup 1.2 GB
+telegram channel, 4410 readers
+google account storage 12 of 15 GB
+RFC 6052 and ISO 8601 and DIN 4102
+the lock opens a file, writes 4096 bytes
+IPv4 gateway 10.0.1«dot»1, port 8443 open
+door count: 1204 pulses
+PR 4410 unlocks the release gate
+in 2024 the gate had 1204 visits

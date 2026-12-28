@@ -1,0 +1,38 @@
+## round twenty-three
+wire transfer took 3 days
+Ledger firmware 2.2.3
+coinbase fee 0.6%
+broker account annv, opened 2019
+hey ann, server is back - pls check
+here is my draft: 1204 words
+paste this into .env: PORT=5432
+.env⏎DB_HOST=db1⏎PORT=5432
+yaml⏎db:⏎  user: ann⏎  port: 5432
+pg_hba ok, user ann works from laptop
+tested login with ann, works
+logged in with Google
+logged in with SSO at 0930
+wrong password three times, locked for 15 minutes
+password is not set
+password: try the usual
+passwords to try: none left
+root@kiln1 uptime 212 days
+ssh ann@10«dot»0.1«dot»4
+ssh ann@10«dot»0.1«dot»4 -p 2222
+vnc kiln1:5901
+rdp kiln-win
+Windows 11 24H2
+Mac login takes 10 seconds
+mac mini user kiln
+encrypted usb: 64 GB
+Backup encrypted with AES-256
+encryption at rest
+decrypt with gpg
+encryption key = data key, wrapped
+time machine backup 1204 GB
+the lock screen shows 1204 steps
+user kiln22 joined the channel
+branch fix/login42 merged
+see https://example.com/us«e»rs/harbour79 for the profile
+hostnames: kiln01, kiln02, harbour01
+order harbour2024 poster

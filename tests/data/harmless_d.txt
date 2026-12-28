@@ -1,0 +1,146 @@
+## round four: whole notes, other tools and other people
+# Cabin⏎⏎We arrive on Friday.⏎⏎Wifi: Cabin-5G, password on the fridge⏎⏎Bring wood.
+# Router⏎⏎Address: 10.0.1⏎Model: FritzBox 7590⏎Firmware: 7.57⏎⏎Reboot every month.
+Trip notes⏎Hotel Lisboa, room 1204, check-in after 15:00, booking 88213377
+Call with Tom: he will rotate the root password on Monday, ticket KILN-4821.
+The admin account is ann@example.com.
+Tom's iPad Air 2024, 256 GB
+Bike lock: Kryptonite, bought in 2024
+Locker 118, second row
+Airbnb: check-in 15:00, 3 nights, 412.50 euros
+The entry fee is 1250 yen.
+The building has 1204 rooms.
+Bank: branch 4821, open 9-17
+Bank holiday 2026-12-25
+Card games: 52 cards
+Business card, 1000 pieces, 85x55
+Mastercard stock at 512.30
+exp. 09/29 on the milk
+The codebook has 4096 entries.
+The source is 1204 lines of code.
+building code 2018 edition, section 1204.3
+Set `EDITOR` to `vim` and restart.
+Set the env var PORT to 8080.
+run with NODE_ENV=production ./deploy.sh
+.env⏎DB_HOST=db1⏎DB_USER=kiln⏎DB_NAME=kiln2026⏎DB_PORT=5432
+```yaml⏎db:⏎  host: db1⏎  user: kiln⏎  password: ${DB_PASSWORD}⏎```
+```json⏎{⏎  "host": "db1",⏎  "port": 5432,⏎  "pool": 20⏎}⏎```
+```toml⏎[search]⏎limit = 10⏎hybrid = false⏎```
+diff⏎-password: ${OLD}⏎+password: ${NEW}
+error: authentication failed for user "ann"
+FATAL: password authentication failed for user "kiln2026"
+WARN login ann rejected after 3 tries
+2026-12-27T14:30:12Z level=info msg="token refreshed" user=ann took=1204ms
+2026-12-27 14:30:12 INFO request_id=«uuid» status=200
+commit «sha1» (HEAD -> main, origin/main)
+Author: Ann <ann@example.com>⏎Date: Sun Dec 27 14:30:12 2026
+index a1b2c3d..e4f5a6b 100644
+wandb: run kiln-2026-12 finished
+hf download mixedbread-ai/mxbai-edge-colbert-v0-32m
+ollama pull llama3.2:3b-instruct-q8_0
+FROM python:3.12-slim@sha256:«sha256»
+pip hash: --hash=sha256:«sha256»
+"version": "0.3.0", "resolved": "https://registry.example.com/kiln/-/kiln-0.3.0.tgz", "integrity": "«integrity»"
+flake.lock narHash = "«integrity256»"
+Cargo.lock checksum = "«sha256»"
+go.sum: example.com/kiln v0.3.0 h1:«integrity256»
+SSH fingerprint SHA256:«integrity256»
+known_hosts: db1 «pubkey»
+authorized_keys: «pubkey» ann
+WireGuard peer PublicKey = kiln
+AllowedIPs = 10.0.1/24
+tailscale ip -4
+ngrok http 8080
+the webhook fires on push to main
+https://example.com/hooks/overview
+https://example.com/docs/webhooks/getting-started-with-events
+Stripe event evt_1Mr is a test
+customer cus_9s6XKzkNRiz8i3
+price_1MoBy5LkdIwHu7ixZhnattbh is the yearly plan
+pi_3MtwBwLkdIwHu7ix28a3tqPa succeeded
+order ord_01H8X7 shipped
+Slack channel C024BE91L, user U02AB3CDE
+Discord server 1234567890123456789
+Telegram @kiln_bot
+Notion page 1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6
+Linear KILN-482
+Jira KILN-4821 closed
+Figma node 1204:8821
+Trello board aB3xY9kL
+Zoom meeting 812 3456 7890
+Teams room 4821
+Meet link abc-defg-hij
+calendar: https://calendar.example.com/event?eid=NmF2c2VxMTIzNDU2Nzg5
+map: https://maps.app.example.com/aB3xY9kLmN0pQrSt7
+YouTube playlist PL«video»«video»
+podcast episode 1204
+shared secret keeps the two in step
+SNMP is off
+The VPN is slow on Mondays.
+RDP needs a gateway.
+FTP is gone since 2024.
+ftp.example.com | ann | read only
+admin / support / billing
+admin/kiln/settings
+root:x:0:0:root:/root:/bin/bash
+ann:x:1000:1000::/home:/bin/zsh
+www-data:*:19000:0:99999:7:::
+root / wheel
+guest wifi: ask at the desk
+default login page
+initial commit
+temp file /tmp/kiln-4821.txt
+Your order 60417 has shipped.
+Your verification is complete.
+G-FORCE 3.2
+Google Analytics G-1A2B3C4D5E
+UA-12345678-1
+GTM-K1LN26
+Setup: 12 minutes
+setup.exe 4.2.1
+Das Passwort ist zu kurz.
+Das Passwort steht im Tresor.
+Passwort vergessen?
+Passwort: siehe Tresor
+WLAN: im Keller schwach
+Der Schlüssel liegt unter der Matte.
+Schlüssel: bei Tom
+Le mot de passe est obligatoire.
+Mot de passe oublié ?
+La contraseña es obligatoria.
+contraseña: ver bóveda
+la clave del éxito es la paciencia
+clave: la paciencia
+Пароль должен быть длинным.
+密码不能为空
+パスワードを忘れた場合
+## measurements and lists
+Kiln log⏎⏎| Time | Temp |⏎|---|---|⏎| 08:00 | 120 |⏎| 12:00 | 1240 |
+| Part | No. |⏎|---|---|⏎| element | 6ES7214-1AG40 |⏎| relay | G2R-1-S |
+| Host | IP | OS |⏎|---|---|---|⏎| db1 | 10.0.1 | Ubuntu24.04 |⏎| nas | 10.0.2 | DSM7 |
+| Flight | From | To | Seat |⏎|---|---|---|---|⏎| LH1234 | FRA | PHX | 14C |
+sku,qty,price⏎KL-4821,12,14.50⏎KL-4822,3,99.00
+id;name;email⏎1;Ann;ann@example.com⏎2;Tom;tom@example.com
+Glaze B12: 40% feldspar, 30% silica, 20% whiting, 10% kaolin
+Orton cone 6 = 1222 C, cone 04 = 1060 C
+Order: 25 kg clay, code WMS-1100, by Friday
+Firmware 7.57 → 8.02
+Speed 88.4 → 102.7 tokens/s
+Passes: 2026-01, 2026-02
+Shift: Mon 9-17, Tue 9-17
+Steps: 8204, 11032, 9981
+Bus 72 → Tram 4 → S1
+IDs: 1204, 1205, 1207
+Serial: 5CG0123ABC
+IMEI 490154203237518
+VIN 1HGCM82633A004352
+Reg no. HRB 123456
+Tax no. 12-3456789
+Case 2:26-cv-01204
+Bible: John 3:16
+Chess: e4 e5 Nf3 Nc6 Bb5
+Chord: Cmaj7 F#m7b5 B7alt
+RGB #ff8800, HSL 32
+Lat 33.4484, Lon -112.0740
+Scale 1:2500
+Aspect 16:9

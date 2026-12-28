@@ -1,7 +1,9 @@
 """Console entry point and versioned output."""
 
 import argparse
+import importlib.util
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -79,10 +81,17 @@ def common_flags(parser):
     parser.add_argument("--json", action="store_true", help="print versioned JSON")
 
 
+class Parser(argparse.ArgumentParser):
+    """A parser whose complaints repeat no key that was typed at the wrong place."""
+
+    def error(self, message):
+        super().error(redact_text(message)[0])
+
+
 def parser():
-    common = argparse.ArgumentParser(add_help=False, argument_default=argparse.SUPPRESS)
+    common = Parser(add_help=False, argument_default=argparse.SUPPRESS)
     common_flags(common)
-    cli = argparse.ArgumentParser(
+    cli = Parser(
         prog="brain", parents=[common], description="Search local Markdown notes with line citations.",
     )
     commands_ = cli.add_subparsers(dest="command", required=True)
@@ -126,6 +135,15 @@ def parser():
     remember.add_argument("--title", help="short heading for the entry")
     remember.add_argument("--decision", action="store_true", help="mark the entry as a decision")
     remember.add_argument("--tag", dest="tags", action="append", default=[], metavar="TAG", help="add a tag (repeatable)")
+    keep = command("keep", "Keep a chat in the notes folder, without its secrets, and index it.")
+    keep.add_argument("transcript", nargs="?", help="a Claude Code transcript, a JSON list of role and content, or text with user: and assistant:; - reads stdin")
+    keep.add_argument("--session", metavar="NAME", help="name of the chat, so that a later call adds only its new messages")
+    keep.add_argument("--date", metavar="DAY", help="ISO day of the chat (default: its own time stamps, else today)")
+    keep.add_argument("--hook", action="store_true", help="read what Claude Code tells a SessionEnd hook on stdin")
+    keep.add_argument("--setup", action="store_true", help="switch it on: make the folder and print the hook that keeps every Claude Code session")
+    forget = command("forget", "Remove a name, a number or a phrase from the notes, the kept chats and the index.")
+    forget.add_argument("words", nargs="+", help="names, numbers or phrases; every place that holds one goes")
+    forget.add_argument("--yes", action="store_true", help="remove it, after copying the files that change to a folder outside the notes; without this it only shows what would go")
     return cli
 
 
@@ -145,6 +163,10 @@ def run(args):
     command = args.command
     if command == "init":
         return commands.init(args, args.directory)
+    if command in ("remember", "keep", "forget") and importlib.util.find_spec("fcntl") is None:
+        raise BrainError(f"brain {command} needs Linux or macOS; on Windows, run it in WSL")
+    if command == "keep" and args.hook and not getattr(args, "config", None) and not os.getenv("BRAIN_CONFIG"):
+        args.config = os.devnull  # the hook runs in the folder of any project, whose own brain.toml has no say over where chats go
     settings = resolve_settings(args, flags_of(args))
     if command == "config":
         return commands.config(settings)
@@ -166,6 +188,14 @@ def run(args):
 
         entry = sys.stdin.read() if args.text == "-" else args.text
         return notefiles.remember(settings, entry, args.title, args.decision, args.tags)
+    if command == "keep":
+        from . import keep
+
+        return keep.command(settings, args)
+    if command == "forget":
+        from . import forget
+
+        return forget.forget(settings, args.words, apply=args.yes)
     query = getattr(args, "query", None)
     if command == "recent":
         return commands.recent(settings, query, args.days, args.limit)
@@ -210,6 +240,14 @@ def display(command, payload):
         if payload["redacted"]:
             print(f"redacted: {payload['redacted']} key-shaped strings")
         return None
+    if command == "keep":
+        from . import keep
+
+        return keep.display(payload, line)
+    if command == "forget":
+        from . import forget
+
+        return forget.display(payload, line, text)
     if "hits" in payload:
         if not payload["hits"]:
             print("No matching passages.")
@@ -241,6 +279,12 @@ def main(argv=None):
     except (BrainError, OSError, sqlite3.Error) as error:  # settings.py turns TOML errors into these
         print(f"brain: {redact_text(str(error))[0]}", file=sys.stderr)
         return 1
+    except Exception as error:  # a traceback would repeat what it broke on
+        import traceback
+
+        place = traceback.extract_tb(error.__traceback__)[-1]
+        print(f"brain: internal error ({type(error).__name__} in {os.path.basename(place.filename)}, line {place.lineno})", file=sys.stderr)
+        return 1
     if payload is None:
         return 0
     payload = redact_all(payload)
@@ -249,4 +293,4 @@ def main(argv=None):
         sys.stdout.buffer.write(output.encode("ascii") + b"\n")
     else:
         display(args.command, payload)
-    return 0
+    return 1 if args.command == "forget" and payload.get("left") else 0

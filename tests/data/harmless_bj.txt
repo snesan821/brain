@@ -1,0 +1,31 @@
+## round seventy-one
+kiln-ops channel recap: prod db upgraded, 1204 migrations
+ravi: whats the bastion host again⏎ann: bastion.kiln.example⏎ravi: ty
+joe: pw?⏎ann: ask me on the phone
+joe: gate open?⏎ann: yes, until 1800
+mia: whats ur phone plan⏎me: 12 GB
+mum: what was that film again?⏎me: Apollo13
+tom: door wont open⏎me: did you try pushing?
+user: why do I get 401?⏎assistant: check the header
+user: connect as ann and list tables
+user: is a 12 character password strong?⏎assistant: fairly
+user: generate a password⏎assistant: Here are some rules for one
+assistant: I restarted the service, pid 44109
+assistant: Saved. 1204 notes indexed.
+user: remember my locker is on floor 2
+user: remember: bins on Wednesday
+user: forget what I said about 2024
+Slack from Joe: "sudo on kiln3 works"
+[10:42] ann: vpn works
+14.01.26, 10:42 - Ann: bin um 1015 da
+<ann> root cause found
+user: how many tokens is 1204 words?⏎assistant: about 1600
+user: set the timeout to 1204⏎assistant: done
+user: my flight is AA1204 at 0815
+assistant: The function returns 4410 for input 12
+user: what is 1204 * 44?⏎assistant: 52976
+user: when was the lock invented?⏎assistant: about 4000 years ago
+assistant: Harry Houdini opened the safe in 1904
+user: which gate?⏎assistant: B12
+user: how high is the door?⏎assistant: 2040 mm
+user: how much is the garage?⏎assistant: 1204 a month

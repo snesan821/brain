@@ -9,9 +9,9 @@ from datetime import date
 from math import log, sqrt
 
 from . import hybrid
-from .redact import redact_path, redact_text
+from .redact import indexed, redact_path, redact_text
 from .search import RESULT_COLUMNS, query_words, result
-from .settings import DEFAULT_WEIGHTS, BrainError
+from .settings import CHATS, DEFAULT_WEIGHTS, BrainError
 from .store import stored_path
 
 # A version of this text that said "every ... without request, topics or open" made agents combine them five times as often as
@@ -33,6 +33,9 @@ which is right. Give totals and time spans as one number with its parts or dates
 and last day; the time between two events does not. A week may start on Sunday or Monday: search from the earlier day
 and give both totals if they differ."""
 
+# Said once where chats are kept (brain keep), by the server and by the first answer that shows one.
+PRECEDENCE = "What was said later replaces what was said earlier; on the same day a note counts more than a chat, and the user's words more than the assistant's."
+
 MONTHS = {name.lower(): number for names in (calendar.month_name, calendar.month_abbr)
           for number, name in enumerate(names) if name} | {"sept": 9}
 MONTH = "(" + "|".join(sorted(MONTHS, key=len, reverse=True)) + r")\b\.?"
@@ -48,6 +51,7 @@ SATURATION = 3
 MEANING = 0.8  # share of the score from the neural match; words have the rest
 SPOKEN = 0.3  # in a chat log, for a message by the user or by someone the request names
 DATED = 0.5  # for a passage from a day the request names; months and years get less
+NOTED, LATER = 0.1, 0.1  # where chats are kept: for a note over a chat, and for the latest day over the first one
 POOL = 2000
 ROOM = 12000  # characters of passages and their headings in one answer, opened ones included
 CITED = 60  # characters of a cite that come on top of that; a longer one takes the rest from the room
@@ -69,6 +73,8 @@ NAME = "(?:[Dd]ollars?|[Bb]ucks?|[Ee]uros?)"
 DIGITS = r"\d(?:[\d.,'’  ]*\d)?"
 AMOUNT = re.compile(rf"(?:\b[A-Z]{{1,2}})?{CURRENCY}\s?[-−]?(?:{DIGITS})?|\b{CODE}\s?{DIGITS}|(?<![\w.,/:]){DIGITS}\s?(?:{CODE}\b|{NAME}\b)")
 WEAK, CLOSE = 0.6, 0.8  # of the best score: below the first a passage is left out, below the second it is background
+WEAK_CHAT = 0.5  # instead of WEAK where chats are kept: what people say in passing matches less well than what they note
+ASKED = 0.95  # of a reply's score, for the message that it answers: a reply alone does not say what the user said
 
 
 def date_windows(text):
@@ -133,9 +139,17 @@ def rank(db, request, topics=(), *, since=None, until=None, weights=DEFAULT_WEIG
     labels = {row["id"]: row["opening"].partition(":")[0].lower() for row in places if ":" in row["opening"]}
     named = {"user", *(word.lower() for word in words)}
     speakers = {label for label, count in Counter(labels.values()).items() if count * 20 >= len(places) and label in named}
-    places = {row["id"]: row for row in places if row["id"] in found}
+    every, places = places, {row["id"]: row for row in places if row["id"] in found}
     for chunk, row in places.items():
         found[chunk] += SPOKEN * (labels.get(chunk) in speakers) + DATED * (row["dated"] - 1)
+
+    chats = kept_chats(db)
+    if chats:
+        days = sorted({row["day"] for row in places.values() if row["day"]})
+        later = {day: LATER * number / max(1, len(days) - 1) for number, day in enumerate(days)}
+        for chunk, row in places.items():
+            # A note gets what a message by the user gets, and NOTED on top.
+            found[chunk] += (NOTED + SPOKEN * ("user" in speakers)) * (row["note"] not in chats) + later.get(row["day"], 0)
 
     def beside(chunk, row):
         """A short message leans on the better of its two neighbors, a long one hardly at all. A reply gains from its question."""
@@ -145,7 +159,21 @@ def rank(db, request, topics=(), *, since=None, until=None, weights=DEFAULT_WEIG
         return 30 / (50 + row["size"]) * max(near.values(), default=0) + 0.1 * asked * near.get(chunk - 1, 0)
 
     scores = {chunk: found[chunk] + beside(chunk, row) for chunk, row in places.items()}
+    if chats:
+        opened = {row["id"]: row["opening"] for row in every if row["note"] in chats}
+        for chunk in sorted(opened.keys() & scores.keys()):
+            before = chunk
+            while opened.get(before, "").startswith("assistant:"):
+                before -= 1
+            if opened.get(before, "").startswith("user:"):
+                scores[before] = max(scores.get(before, 0), ASKED * scores[chunk])
+        scores = {chunk: score for chunk, score in scores.items() if not opened.get(chunk, "").startswith("# ")}  # a chat's own heading says nothing
     return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+
+
+def kept_chats(db):
+    """The notes that brain keep wrote; empty for everybody who does not use it."""
+    return {row[0] for row in db.execute("SELECT id FROM notes WHERE path > ? AND path < ?", (f"{CHATS}/", f"{CHATS}0"))}  # "0" follows "/"
 
 
 def has_vectors(db):
@@ -166,7 +194,7 @@ def signer(db):
     """The name most sign-offs in the notes carry, so an agent knows who "I" is. None when unclear."""
     rows = db.execute("""SELECT c.text FROM search_text JOIN chunks c ON c.id = search_text.rowid
         WHERE search_text MATCH 'thanks OR thank OR regards OR sincerely OR best OR cheers'""")
-    names = Counter(name for row in rows for name in SIGNATURE.findall(redact_text(row["text"])[0]))
+    names = Counter(name for row in rows for name in SIGNATURE.findall(indexed(row["text"])))
     (name, count), = names.most_common(1) or [("", 0)]
     return name if count >= 3 and count * 3 >= names.total() * 2 else None
 
@@ -442,6 +470,7 @@ class Session:
     def __init__(self):
         self.shown = None
         self.told = False  # that words decide alone
+        self.explained = False  # which of two statements counts, where chats are kept
         self.lock = allocate_lock()
 
     def answer(self, db, request="", topics=(), *, open=(), every=(), after="", limit=MOST, **options):
@@ -486,18 +515,22 @@ class Session:
             self.told = True
             lines.append(f"(Matched by words only: {reason}.)")
         best = ranked[0]["score"] if ranked else 0
+        weak = WEAK_CHAT if kept_chats(db) else WEAK
         waiting = {hit["cite"] for hit in opened} | set(omitted)
         fresh = []
         for hit in ranked:
             if hit["cite"] in waiting or self.shown.get(hit["cite"]) == (hit["heading"], hit["text"]):
                 continue
-            if hit["score"] < WEAK * best or len(fresh) == limit or size(hit) > room:
+            if hit["score"] < weak * best or len(fresh) == limit or size(hit) > room:
                 break
             fresh.append(hit)
             room -= size(hit)
         repeated = [hit["cite"] for hit in ranked[:10]
                     if hit["cite"] not in waiting and self.shown.get(hit["cite"]) == (hit["heading"], hit["text"])]
         weaker = next((hit["cite"] for hit in fresh if hit["score"] < CLOSE * best), None)
+        if not self.explained and any(hit["file"].startswith(f"{CHATS}/") for hit in (*opened, *fresh)):
+            self.explained = True
+            lines.append(f"({CHATS}/ holds past chats, everything else is notes. {PRECEDENCE})")
         for hit in [*opened, *fresh]:
             if hit["cite"] == weaker:
                 lines.append("(Weaker matches from here on, for background.)")

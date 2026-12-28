@@ -1,0 +1,35 @@
+## round thirty-one
+Standup: Ravi rotated the db password, details in the vault
+minutes 14 Jan: agreed on Tuesday for the shared mailbox
+FYI the demo account is demo@example.com
+sandbox creds are in 1Password
+test user qa1@example.com
+qa accounts⏎qa1⏎qa2
+playwright: login(user, password)
+cy.get('#password').type(password)
+driver.find_element(By.ID, "pw").send_keys(pw)
+password_field.fill(secret)
+input type="password" value=""
+curl -d "user=ann" https://example.com/login
+http POST example.com/login user=ann
+INSERT INTO users VALUES (1, 'ann', 'phoenix');
+UPDATE users SET active=true WHERE id=1204;
+ALTER USER ann WITH LOGIN;
+SELECT password FROM users;
+my $password = shift;
+password := os.Getenv("PW")
+const MAX_PASSWORD: usize = 128;
+private static final String PASSWORD_KEY = "password";
+#define WIFI_SSID "KilnNet"
+nmcli dev wifi connect KilnNet
+iwctl station wlan0 connect KilnNet
+echo hello | sudo tee /etc/motd
+useradd -m ann
+openssl enc -aes-256-cbc -in a -out b
+gpg --batch -c a.txt
+7z a b.7z a
+zip -r b.zip a
+passwd ann
+sudo passwd -l root
+getpass.getpass("Password: ")
+if len(password) < 12: raise ValueError

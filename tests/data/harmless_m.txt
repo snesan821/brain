@@ -1,0 +1,29 @@
+## round thirteen
+Grandpa's tablet is an iPad from 2021.
+Vacation rental, 3 bedrooms, 1204 E Main St
+Boat harbour fee 48.50 a night
+Ski locker 118, floor 2
+Trailer 750 kg, plate 4821
+Tool chest: 12 drawers
+Server room at 21.5 degrees, 45% humidity
+Telephone: 602 555 0187
+Pension: 1,204.50 a month
+Pharmacy opens at 08:30
+Password list moved to Bitwarden
+Logins⏎⏎* Amazon: ann@example.com⏎* eBay: ann84
+Wifi passwords⏎⏎1. Home: in the vault⏎2. Office: ask IT
+Codes⏎⏎- red: stop⏎- green: go
+| Place | Wifi | Speed |⏎|---|---|---|⏎| home | Cabin | 300 |
+| Site | Login |⏎|---|---|⏎| shop | with Google |
+Site: shop.example.com / Category: tools
+export GITHUB_TOKEN="$(cat t)"
+if [ -z "$PASS" ]; then echo missing; fi
+alias db='mysql -u root -p'
+@reboot /usr/bin/kiln --port 8080
+ExecStart=/usr/bin/kiln --config /etc/kiln/kiln2026.toml
+Environment="NODE_ENV=production"
+proxy = http://proxy.example.com:3128
+//nas/share /mnt cifs credentials=/etc/cred,uid=1000 0 0
+Kiln API⏎⏎- base: https://example.com⏎- version: v2⏎- limit: 1000 a day
+Server Kiln / Phoenix2 region
+user ann / group kiln

@@ -64,6 +64,8 @@ Use `remember` (or `brain remember --json "text"`) when the user makes a decisio
 - Only the Python build writes (`brain remember`, `remember`).
 - If `remember` is missing, the server is read-only or its tool list leaves it out. Tell the user instead of writing files yourself.
 
+Where past chats are kept (a folder `brain-chats` in the notes, see `brain keep --setup`), sessions are saved by themselves, and `remember` is for what the user wants noted. When a chat and a note disagree, the later one counts; on the same day the note.
+
 ## 6. Keep the index fresh
 
 The MCP server indexes when it starts, unless `index_on_start` is off. After notes change during a session, call `sync` where it is offered (or run `brain index`). Indexing only reads files that changed, so it is cheap to repeat.

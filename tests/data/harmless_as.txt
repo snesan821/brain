@@ -1,0 +1,36 @@
+## round fifty-four
+Nightly job fails: psycopg2 auth error, tried twice, neither works
+smoke test user: smoke@example.com
+load test user lt1..lt50, 1204 rps
+seeded users all have role viewer
+storybook 8.4
+staging basic auth is on
+staging.kiln.example (kiln / eu-west-1)
+feature flag new_ui is on
+segment write path is slow
+amplitude chart 4410
+posthog 1.94
+intercom chat widget
+zendesk ticket 4410992
+hubspot deal 4410992
+salesforce case 00441099
+jira KILN-1204
+confluence page 44109921
+notion page «hex32»
+trello board 1204 cards
+asana task 44109921204
+github action run 44109921204
+circleci build 4410
+docker hub pull limit 200 per 6 h
+npm install kiln@2«dot»4.1
+pypi release 0.3.0
+test case tc_1204 passed
+fixture file users.json has 50 rows
+error E1204 in module auth2
+auth took 1204 ms
+login page p95 = 1204 ms
+session count 4410
+user count 44109
+token count 1048576
+keys per bucket: 4096
+password length: 16

@@ -7,7 +7,7 @@ import threading
 
 from . import commands, hybrid, notefiles, recall, store
 from .redact import redact_all, redact_text
-from .settings import WRITE_TOOLS, BrainError
+from .settings import CHATS, WRITE_TOOLS, BrainError
 
 INSTALL_HINT = ("brain mcp needs the MCP SDK; install it with: "
                 "uv tool install --force 'brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain'")
@@ -20,14 +20,15 @@ ADVICE = {  # one more line for each of these tools that is served
     "recent": "Use recent for what changed lately.",
     "remember": 'remember stores one lasting fact, preference or decision per call (start decisions with "Decision:"), with ISO dates and never secrets.',
     "sync": "If results look stale or a note was just edited, call sync."}
+CHATTED = f"Past sessions are kept by themselves in {CHATS}/, so remember is only for what the user wants noted. " + recall.PRECEDENCE
 
 DAY = {"type": "string", "maxLength": 10, "description": "ISO day."}
 QUERY = {"type": "string", "maxLength": 1000, "description": "Words to search for, in the user's own phrasing."}
 
 
-def instructions(tools):
+def instructions(tools, chats=False):
     """What the server tells an agent about itself, for the tools it offers."""
-    return "\n".join([INSTRUCTIONS.format(how=RECALL if "recall" in tools else SEARCH), *(line for name, line in ADVICE.items() if name in tools)])
+    return "\n".join([INSTRUCTIONS.format(how=RECALL if "recall" in tools else SEARCH), *(line for name, line in ADVICE.items() if name in tools), *([CHATTED] if chats else [])])
 
 
 def limit(default, description="Maximum hits."):
@@ -213,7 +214,7 @@ def serve(settings):
     try:
         brain_version = version("brain-notes-cli")
     except PackageNotFoundError:
-        brain_version = "0.2.1"
+        brain_version = "0.3.0"
     brain = Brain(settings)
 
     def result(text, payload=None, error=False):
@@ -237,7 +238,7 @@ def serve(settings):
 
     server = Server("brain", version=brain_version, title="brain",
                     description="Search local Markdown notes with file:line cites.",
-                    instructions=instructions(brain.specs), on_list_tools=list_tools, on_call_tool=call_tool)
+                    instructions=instructions(brain.specs, settings.keeps_chats), on_list_tools=list_tools, on_call_tool=call_tool)
 
     async def main():
         threading.Thread(target=brain.index_on_start, name="brain-index", daemon=True).start()

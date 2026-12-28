@@ -1,0 +1,36 @@
+## round seventeen
+Quick note before I forget: the staging box takes 8 GB for root
+Call the landlord re boiler. Also he set the porch light to 20:00.
+Meeting ID 812 4410 9921, 14 people
+Zoom webinar on 14 January
+Conference bridge is down again
+If the kiosk locks up, hold the button for 10 seconds
+We switched the guest network from WPA2 to WPA3
+export const API_VERSION = '2026-01-14'
+let dbPassword: String
+val token = readToken() // remove before commit
+$env:DB_HOST = "db1.example.com"
+set DB_PASSWORD=%DB_PASSWORD%
+<add key="SmtpPort" value="587" />
+connectionString="Server=db1;Database=kiln;Integrated Security=true;"
+jdbc:postgresql://db1/kiln?user=ann&ssl=true
+amqp://mq1:5672/kiln
+redis://cache1:6379/0
+MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
+ENV ADMIN_PASS
+ARG NPM_TOKEN
+docker run -p 8080:80 -e MYSQL_DATABASE=kiln mysql:8
+docker login registry.example.com
+helm install kiln --set auth.existingSecret=kiln-db
+terraform apply -var "db_size=db.t4g.medium"
+pg_dump kiln > kiln.sql
+restic password is in the drawer
+borg passphrase: ask Tom
+The storage unit is 212, paid until 2027
+Unit 212, gate 4 on the left
+Ring the bell twice
+IMEI 356938035643809
+Tax portal: number 4410992
+member no. 4410992
+Grandma's alarm: 07:30, blue clock
+Passcode lock is on after 5 minutes

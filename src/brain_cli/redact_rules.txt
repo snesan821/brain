@@ -1,0 +1,919 @@
+# The words and patterns of redact.py and rust/src/redact.rs, so that both hide the same.
+# [words NAME]: words between spaces. [pattern NAME]: one pattern; a line break in it means nothing and {{NAME}} stands for an earlier one.
+# [tokens]: a beginning that must be in the text, whether it needs a word edge before it (e) or not (-), and the pattern.
+# [commands]: words of which one is in every text that the pattern matches, separated by commas, and a pattern whose first group that took part
+# is the secret. tests/test_rules.py reads the pattern to see that no word is missing. Behind
+# a ? it must also look like a password; behind a ~ the text needs no hyphen; behind a # only lines with a number are searched, and behind a % only
+# lines with letters and digits in one word; see lines_with(). Behind a ! the line must not speak of prices or postal codes; see elsewhere().
+# Patterns use only what Python's re and Rust's regex crate both know and mean alike: no looking ahead or behind, \b and \Z, no \s, \w or \d.
+# "low" patterns are matched against the text in small letters.
+
+[tokens]
+sk- e sk-(?:ant-|proj-|or-|svcacct-|admin-|lf-)?[A-Za-z0-9_-]{20,}
+hf_ e hf_[A-Za-z0-9]{30,}
+xai- e xai-[A-Za-z0-9]{20,}
+npm_ e npm_[A-Za-z0-9]{30,}
+sk_live_ e sk_live_[A-Za-z0-9]{16,}
+sk_test_ e sk_test_[A-Za-z0-9]{16,}
+rk_live_ e rk_live_[A-Za-z0-9]{16,}
+rk_test_ e rk_test_[A-Za-z0-9]{16,}
+sk_prod_ e sk_prod_[A-Za-z0-9]{16,}
+r8_ e r8_[A-Za-z0-9]{30,}
+gsk_ e gsk_[A-Za-z0-9]{40,}
+sbp_ e sbp_[0-9a-f]{40}
+sntrys_ e sntrys_[A-Za-z0-9+/=_-]{40,}
+sntryu_ e sntryu_[A-Za-z0-9+/=_-]{40,}
+pul- e pul-[0-9a-f]{40}
+SK e SK[0-9a-f]{32}
+key- e key-[0-9a-f]{32}
+SG. e SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}
+EAA e EAA[A-Za-z0-9]{60,}
+dapi e dapi[0-9a-f]{32}(?:-[0-9])?
+pat e pat[A-Za-z0-9]{14}\.[0-9a-f]{64}
+pat- e pat-(?:na|eu|ap)[0-9]-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}
+1/ e 1/[0-9]{6,}:[0-9a-f]{32}
+ops_ey e ops_ey[A-Za-z0-9_-]{40,}
+nsec1 e nsec1[0-9a-z]{58}
+sl. e sl\.[A-Za-z0-9_-]{60,}
+tfp_ e tfp_[A-Za-z0-9_]{30,}
+AIza - AIza[0-9A-Za-z_-]{30,}
+ghp_ - ghp_[A-Za-z0-9]{30,}
+gho_ - gho_[A-Za-z0-9]{30,}
+ghu_ - ghu_[A-Za-z0-9]{30,}
+ghs_ - ghs_[A-Za-z0-9]{30,}
+ghr_ - ghr_[A-Za-z0-9]{30,}
+github_pat_ - github_pat_[A-Za-z0-9_]{30,}
+glpat- - glpat-[A-Za-z0-9_-]{20,}
+gldt- - gldt-[A-Za-z0-9_-]{20,}
+glrt- - glrt-[A-Za-z0-9_-]{20,}
+glcbt- - glcbt-[A-Za-z0-9_-]{20,}
+glptt- - glptt-[A-Za-z0-9_-]{20,}
+glft- - glft-[A-Za-z0-9_-]{20,}
+glsoat- - glsoat-[A-Za-z0-9_-]{20,}
+gloas- - gloas-[A-Za-z0-9_-]{20,}
+glagent- - glagent-[A-Za-z0-9_-]{20,}
+xox - xox[a-z]-[A-Za-z0-9-]{10,}
+xoxe. - xoxe\.[A-Za-z0-9.-]{20,}
+xapp- - xapp-[A-Za-z0-9-]{30,}
+hooks.slack. - hooks\.slack\.com/(?:services|workflows|triggers)/(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]{16,}
+/webhooks/ - discord(?:app)?\.com/api/webhooks/[0-9]{10,}/[A-Za-z0-9_-]{30,}
+AKIA - AKIA[0-9A-Z]{16}
+ASIA - ASIA[0-9A-Z]{16}
+ABIA - ABIA[0-9A-Z]{16}
+ACCA - ACCA[0-9A-Z]{16}
+GOCSPX- - GOCSPX-[A-Za-z0-9_-]{20,}
+ya29. - ya29\.[A-Za-z0-9_-]{20,}
+pypi- - pypi-[A-Za-z0-9_-]{50,}
+whsec_ - whsec_[A-Za-z0-9+/=]{20,}
+MT e MT[A-Za-z0-9_-]{21,26}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}
+Mj e Mj[A-Za-z0-9_-]{21,26}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}
+Mz e Mz[A-Za-z0-9_-]{21,26}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}
+ND e ND[A-Za-z0-9_-]{21,26}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}
+NT e NT[A-Za-z0-9_-]{21,26}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}
+Nj e Nj[A-Za-z0-9_-]{21,26}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}
+Nz e Nz[A-Za-z0-9_-]{21,26}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}
+OD e OD[A-Za-z0-9_-]{21,26}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}
+OT e OT[A-Za-z0-9_-]{21,26}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}
+:AA - [0-9]{8,10}:AA[A-Za-z0-9_-]{32,}
+eyJ - eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?
+eyJ - eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}
+dop_v1_ - dop_v1_[0-9a-f]{40,}
+doo_v1_ - doo_v1_[0-9a-f]{40,}
+dor_v1_ - dor_v1_[0-9a-f]{40,}
+shpat_ - shpat_[0-9a-fA-F]{32}
+shpss_ - shpss_[0-9a-fA-F]{32}
+shpca_ - shpca_[0-9a-fA-F]{32}
+shppa_ - shppa_[0-9a-fA-F]{32}
+sq0 - sq0(?:atp|csp|idp)-[A-Za-z0-9_-]{20,}
+lin_api_ - lin_api_[A-Za-z0-9]{30,}
+lin_oauth_ - lin_oauth_[A-Za-z0-9]{30,}
+ntn_ - ntn_[A-Za-z0-9]{40,}
+secret_ - secret_[A-Za-z0-9]{43}
+hvs. - hvs\.[A-Za-z0-9_-]{20,}
+hvb. - hvb\.[A-Za-z0-9_-]{20,}
+hvr. - hvr\.[A-Za-z0-9_-]{20,}
+dp. - dp\.(?:pt|st|ct|sa|scim|audit)\.[A-Za-z0-9._-]{20,}
+AGE-SECRET-KEY-1 - AGE-SECRET-KEY-1[0-9A-Za-z]{50,}
+tskey- - tskey-[a-z]+-[A-Za-z0-9-]{20,}
+dckr_ - dckr_(?:pat|oat)_[A-Za-z0-9_-]{20,}
+ATATT3x - ATATT3x[A-Za-z0-9_=-]{24,}
+ATCTT3x - ATCTT3x[A-Za-z0-9_=-]{24,}
+ATBB - ATBB[A-Za-z0-9_=-]{24,}
+figd_ - figd_[A-Za-z0-9_-]{30,}
+NRAK- - NRAK-[A-Z0-9]{20,}
+PMAK- - PMAK-[0-9a-f]{24}-[0-9a-f]{30,}
+glsa_ - glsa_[A-Za-z0-9]{30,}(?:_[0-9a-f]{8})?
+glc_ - glc_[A-Za-z0-9+/=]{30,}
+pplx- - pplx-[A-Za-z0-9]{40,}
+rubygems_ - rubygems_[0-9a-f]{40,}
+pscale_ - pscale_(?:tkn|pw|oauth)_[A-Za-z0-9._-]{30,}
+HRKU- - HRKU-[A-Za-z0-9_-]{30,}
+sb_secret_ - sb_secret_[A-Za-z0-9_-]{20,}
+xkeysib- - xkeysib-[0-9a-f]{40,}-[A-Za-z0-9]{10,}
+shippo_ - shippo_(?:live|test)_[0-9a-f]{30,}
+FLWSECK - FLWSECK(?:_TEST)?-[A-Za-z0-9]{20,}(?:-X)?
+atlasv1. - atlasv1\.[A-Za-z0-9_=-]{40,}
+fm2_ - fm2_[A-Za-z0-9+/=,_-]{40,}
+sk.eyJ - sk\.eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{16,}
+LTAI - LTAI[A-Za-z0-9]{16,}
+cfut_ - cfut_[A-Za-z0-9]{30,}
+xprv - xprv[1-9A-HJ-NP-Za-km-z]{100,}
+yprv - yprv[1-9A-HJ-NP-Za-km-z]{100,}
+zprv - zprv[1-9A-HJ-NP-Za-km-z]{100,}
+$2 - \$2[abxy]?\$[0-9]{1,2}\$[A-Za-z0-9./]{30,}
+$1$ - \$1\$[^ \t\n:"'`]{20,}
+$5$ - \$5\$[^ \t\n:"'`]{20,}
+$6$ - \$6\$[^ \t\n:"'`]{20,}
+$y$ - \$y\$[^ \t\n:"'`]{20,}
+$7$ - \$7\$[^ \t\n:"'`]{20,}
+$apr1$ - \$apr1\$[^ \t\n:"'`]{20,}
+{S - \{S(?:SHA|MD5)[0-9]{0,3}\}[A-Za-z0-9+/=$.]{20,}
+$argon2 - \$argon2(?:id|i|d)\$[^ \t\n:"'`]{20,}
+
+# P: a password. K: a key or token. N: a code in digits. S: words that restore a wallet. W: a wireless network, whose name alone says little.
+[names P]
+password passwort kennwort passwd passphrase passcode pass_phrase pass_code pass_word pass-phrase pwd psk pass pw contraseña contrasena mot_de_passe senha wachtwoord lösenord losenord hasło adgangskode passord salasana heslo pasword passwrod passowrd passwod passwrd psswd pword pswd p/w storepass keypass
+parola_d'ordine пароль 密码 密碼 パスワード 비밀번호 psswrd paswoord memorable_word security_answer secret_answer question_answer mdp p@ssword wlan_schlüssel wlan-schlüssel phrase_secrète phrase_secrete frase_secreta frase_segreta wachtzin passwortsatz netzwerkschlüssel pasw passwrd pswrd p.w snmp_community tacacs_key radius_key enable_secret authkey privkey unlock_phrase identified_by requirepass zugangscode community_string clave parool passkey
+[names W]
+wifi wi-fi wlan hotspot
+[names K]
+key token secret bearer credential creds authorization auth cookie session jwt schlüssel pk totp 2fa_seed totp_seed otp_seed activation_code license_code licence_code product_code redeem_code auth_code authcode epp_code transfer_code gift_code giftcard_code gift_card_code invite_code invitation_code join_code install_code claim_code
+[names N]
+pin pincode pin_code duress puk cvv cvc cv2 otp tan ssn social_security_number social_security_no code combination combo keypad unlock alarm gate garage safe lock door geheimzahl key_box keybox lockbox lock_box key_safe locker alarm_off alarm_on
+[names L]
+login log_into logging_into get_into account zugang zugangsdaten vpn ftp sftp rdp vnc telnet luks veracrypt keepass unlock_the decrypt encrypted logged_in sign_in signin log_in
+[names S]
+seed wallet seed_phrase recovery_phrase backup_phrase secret_phrase seed_words recovery_words mnemonic wallet_phrase wallet_seed
+
+# Never the end of another word, so letters may stand before them, as in "mypassword".
+[words GLUED]
+password passwort kennwort passwd passphrase passcode contraseña contrasena wachtwoord lösenord adgangskode requirepass pasword passwrod passowrd пароль 密码 密碼 パスワード 비밀번호
+# No spaces between words in these.
+[words UNCASED]
+密码 密碼 パスワード 비밀번호
+# What stands before a short name in one word: dbpass, rootpw, apikey
+[words FOREIGN]
+passwort kennwort contraseña contrasena senha wachtwoord lösenord losenord hasło adgangskode passord salasana heslo clave parool пароль 密码 密碼 パスワード 비밀번호
+[words ACCOUNTS]
+admin administrator root guest superuser sysadmin postgres sa pi ubuntu
+[words BEFORE_SHORT]
+user root admin db my ssh pg redis smtp mail email ftp sftp sql mysql wifi wlan old new api bot access auth client app jwt gh git github gitlab aws npm pypi hf openai login sudo nas router server web guest gast home bank phone pi portal vpn rds mongo postgres sa svc id
+refresh session csrf x private secret master deploy webhook device push license signing encryption enc oauth storage account shared consumer hmac aes
+# Words behind a name that make it the name of something else: password_file, tokenCount, key id
+[words OTHER_THING]
+file files filename path paths dir folder id ids name names length len size min max policy policies reset resets field fields type types url uri link links count counts limit limits manager managers expiry expires expiration expired
+ttl timeout hint hints prompt label placeholder error errors strength rule rules check checker validator validation valid required confirmation confirm confirmed change changed changes age history generator generate
+encoder hasher hashed hash hashes algorithm algo salt column index version status state protected protection less free based only management rotation rotate usage used per budget window cost price limiter bucket stream
+ring ringer izer izing ized parser splitter embedding embeddings pair pairs vault store storage chain chains board pad point points takeaway note notes word words person figure factor factors feature features
+event events press down up code codes binding bindings map mapping frame frames class cls ref model schema table row spec format provider service scope scopes request requests response endpoint page screen form input
+dialog view button stdin env variable var visible visibility show toggle rate cache refresh exchange issuer kind regex pattern attempts attempt retries lockout complexity requirement requirements encryption authentication authorization
+auth sharing recovery signature signatures sig js holder driver drivers santa sauce agent ingredient ingredients ending end life garden admirer lover society police reuse prefix suffix
+is was needs need must should will can does do did has have and or for to of in on at with from as by the a an
+client clients server servers user users info data context config configs options option settings setting handler handlers callback function method middleware plugin module library lib api apis app apps flow test tests example examples
+[words GOES_ON]
+for to of in on at from and is with as or
+[words SUFFIX]
+hex base raw plain base64 b64
+# Words before "key" that say it is a secret one
+[words KEY_OF]
+enable authenticator setup 2fa totp mfa otp api access secret private client auth authentication authorization signing signature encryption decryption encrypt decrypt webhook master license licence product activation service account admin deploy deployment app application storage shared root wallet
+ssh gpg pgp session hmac jwt aes rsa crypto subscription consumer integration ingest write read rw sas publisher bot user server rest developer dev bearer recovery backup unlock psk security refresh
+stripe openai anthropic google maps github gitlab aws azure sendgrid twilio mailgun algolia datadog sentry cloudflare heroku slack discord telegram deepl openrouter groq mistral gemini claude fernet kms vault cipher symmetric personal pat ci
+project staging production prod test live serial cd windows office steam
+[words TOKEN_OF]
+access refresh id csrf personal pat webhook github npm
+[words WIFI_KEYS]
+wifi wi-fi wlan network wpa wpa2 wpa3 wireless fi
+# Words before "key" that say it is none
+[words NO_KEY]
+public primary foreign cache object hot sort partition row unique composite publishable redis dict map index arrow enter shift ctrl control escape esc tab space return function group join registry translation i18n
+recv list export import send answer natural candidate surrogate range hash lookup search sorting column table pub musical minor major turnkey any next previous first last wrong left right missing idempotency dedupe locale message s3 legend chart
+[words NO_PASS]
+low high band by first second third last mountain boarding day season ski bus to will must should can all tests it that this they we hall
+# What a code in digits can open
+[words LOCKS]
+storage kiosk turnstile bathroom restroom toilet loo laundry parking barn workshop studio basement attic pool lounge porch clubhouse warehouse stairwell stairs rooftop tv television projector parental airplay chromecast store bin barrier manager till cashier register badge toll supervisor staff service chest car radio ipad tablet laptop computer pc mac iphone android watch luggage suitcase cabinet drawer airbnb hotel room wardrobe key-box get open enter door gate alarm safe garage lock locker entry access keypad keybox lockbox elevator lift shed security unlock voicemail vault padlock intercom lobby entrance house cellar cabin gym bike box office bank card sim phone screen device
+pin pickup verification login one-time recovery backup sms 2fa mfa authenticator otp auth authentication pairing parental mailbox burglar disarm master key
+# What one opens with a code
+[words PLACES]
+disarm door gate alarm safe garage lock locker keypad panel lockbox shed vault padlock intercom entrance phone tablet ipad iphone laptop voicemail
+[words OWNERS]
+my the her his our new old atm debit credit
+[words NO_CODES]
+zip postal post area country dress source error status exit colour color discount promo promotion voucher coupon bar qr sort item article project cost tax booking reservation confirmation tracking airport morse genetic swift reference
+hex order ticket invoice department dialling dialing region currency language course class style fabric paint http response return state sample example legacy dead clean python rust shell machine byte op product model part stock
+# What stands behind "password is" or "password:" and is none
+[words STATES]
+oublié oubliée vergessen olvidada esqueceu dimenticata obligatoire obligatoria obrigatória erforderlich falsch
+required optional none null nil undefined empty blank unknown missing wrong right correct incorrect valid invalid weak strong safe unsafe good bad long short longer shorter same different identical unique random secret private public secure insecure simple easy hard complex
+stored saved kept hidden shown written visible changed expired reset rotated revoked disabled enabled rejected accepted ignored removed deleted needed set unset ready broken lost gone forgotten forgot leaked compromised hashed salted encrypted encoded masked redacted replaced generated
+case-sensitive case mandatory temporary permanent default defaults shared personal here there below above elsewhere somewhere everywhere nowhere inside outside attached enclosed included excluded nothing something anything everything pending tbd todo tba unavailable available
+buffer buffers array arrays list lists dict function callback promise blob stream enum tuple void never float double short byte bigint decimal regexp symbol element instance uint8array stolen known cracked guessed hacked exposed found reused typed spoken
+string str text varchar char int integer number bool boolean true false object any bytes bytea type field value values input label hash plaintext plain yes no maybe not never always only also still already just now then soon later today tomorrow yesterday see ask same-as
+a an the this that these those it its my your our his her their in on at of for to from with without by as is was are were be been and or but if so than because when while until since after before between into over under about per via up out off
+sent mailed emailed given taken printed typed entered copied pasted built made managed handled inherited inherit include omit same-origin basic digest oauth oauth2 bearer mfa sso saml ldap kerberos auto automatic automatically manual manually vault keychain keyring keepass bitwarden 1password lastpass dashlane env
+fine okay ok done open closed locked unlocked active inactive live dead free full old new better worse best worst important critical obvious guessable strongest weakest longest shortest essential key-value sensitive insensitive alphanumeric numeric
+data line lines item items other others self kwargs args argv params param options option opts config settings request response result results res req body payload form json yaml user username email name title question answer example sample changeme change-me change_me placeholder dummy fake
+password passwords passwd passphrase pass pwd pw pin token tokens secrets key keys credential credentials code codes login account passwort kennwort
+[words SPOKEN]
+a an the is are was were be been in on at of for to from with by as it its this that these those and or but not no see ask same above below my your our his her their we you they he she who when where which what how use using must should can will would has have had
+do does did if then than so there here into about only also between needs need nobody somebody everyone get gets got i me us him them
+# One of these in a text in quotes behind "password:" says that it is a remark or the text of a form, and no phrase that somebody chose
+[words REMARKS]
+password passwords passwd pwd passkey passkeys passwort passworts passwörter kennwort passcode passphrase contraseña contrasena senha wachtwoord lösenord losenord adgangskode passord heslo hasło passe clave parola pin token key keys code codes secret secrets credential credentials
+enter type choose select create repeat confirm retype change changes changed changing reset forgot forgotten forget show hide toggle copy paste click submit save update use uses used using need needs needed require requires required must should shall cannot can't
+invalid incorrect wrong valid weak strong stronger match matches mismatch contain contains include includes including least minimum maximum min max character characters char chars digit digits letter letters uppercase lowercase capital capitals symbol symbols number numbers length longer shorter short
+field form login log sign user username account email mail e-mail sms ask asks asked see same stored saved kept sent set unset given shared written printed noted expires expire expired expiry rotated removed deleted disabled enabled unchanged unknown missing empty blank null optional placeholder example sample default dummy tbd todo please bitte eingeben
+admin administrator manager keychain vault keyring bitwarden lastpass keepass 1password env environment variable file config settings below above later yet anymore last previous previously error errors failed failure success successfully try tries attempts your temporary provided generated encrypted hashed plaintext plain access denied security authentication auth
+# These codes have letters too
+[words LETTERED]
+recovery backup 2fa mfa one-time authenticator scratch emergency
+# One of these is in every text that SHORT_NOUN finds something in
+[words SHORT_STEMS]
+tor ovi pad
+# One of these, or what SHORT_NOUN finds, is in every text that LOCK_NOUN finds something in, and they are quicker to look for
+[words NOUN_STEMS]
+lock projector door gate vault intercom till laundry bathroom restroom washroom bathhouse shower toilet shed garage kiosk lobby copier turnstile entr elevator lift barn porch bunker cellar siren buzz bell badge reception building panel barrier storage disarm cage rack box cabinet chest cupboard keypad alarm safe puerta porta cancello bram furtk drzwi deur poort kluis tür tresor schloß schloss schließfach dør dörr coffre caja cassaforte sejf cofre immeuble alarme cadenas casier garaje candado taquilla cadeado garagem allarme lucchetto kłódka larm lås callbox interphone telefonillo portero clavier teclado guardhouse fietsslot hangslot cijferslot kabelslot kettingslot hek sleutelkast digicode portcod portkod port-cod port-kod двер домофон сигнализац сейф ворот подъезд porte portai portil porto portó portã haus zugangs toegang numpad pinpad slot schrank kasten laube schuppen kindersicherung spind abholfach aufzug fahrstuhl ascens keller eingang pforte schranke ingang ingresso
+# What stands before a number that is no code
+[words NUMBERED]
+unit room number no nr flat apt apartment suite model page port part version build floor desk ticket order invoice phone tel ext extension call until since in by year bus flight line about around cost costs price pay paid of over under than max min up rev issue pr bug
+case id street road avenue house building block box zip postal from between for almost nearly roughly some only another every these those serial type nur circa weighs holds counted sold bought have had km mile sensor sensors battery batteries company rfc iso din von aus uit factuur factura facture fattura rechnung seite página pagina bladzijde zimmer kamer chambre habitación kurs vol vuelo vlucht ean sae reading quote quoted monitor licence license roc x total sum came ral
+# What a number stands behind that no rule with a ! takes for a code
+[words PAGES]
+page seite página pagina bladzijde room zimmer kamer chambre habitación unit line step chapter kapitel invoice factuur factura facture fattura rechnung order bestellung ticket flight flug vol vuelo vlucht bus kurs id isbn
+# Words that have a number behind them in one word, and make no password: Room1204
+[words NUMBERED_NAMES]
+password passwort room unit issue page step figure fig version invoice ticket order image photo picture screenshot scan flight route gate door item part chapter section table line lines user guest player team node server host worker port error case task level stage
+phase group class model type series boeing airbus sony canon nikon netgear archer pixel windows poly covid base resnet python area zone floor building block house sample example draft build release commit patch paper claim question answer number
+train platform event session trial epoch batch seed checkpoint channel camera sensor device printer intel ryzen core radeon geforce quadro iphone galaxy studio project client customer member file test tests chunk track song episode season
+note appendix article formula equation exercise problem lesson lecture slide frame layer block record entry index offset size width height weight step stepper pull request change ascon sect prime curve port office exchange outlook word excel mach firefox chrome chromium network router repeater chapter version safari edge opera android macos ubuntu debian fedora
+street road highway autobahn interstate brainpool agent bench round week year july august june march april september october november december january february
+[words CODE_SAYING]
+code pin combo combination passcode codes padlock keypad lockbox disarm with mit avec met med con
+[words HAVING]
+has had got gets needs need
+[words TIMES]
+at um ab bis till after before closes closed close opens open leave leaves arrive arrives start starts end ends uhr timer daily nightly hours
+[words UNTIMED]
+haustür wohnungstür kellertür tür nebeneingang schlüsselkasten schlüsselbox penthouse pad hatch use try toilet toilets bathroom restroom washroom bathhouse shower abholfach laundry till storage cupboard barrier shed barn cellar rack cage cabinet chest
+[words NAMED_DOORS]
+door locker badge
+[words UNITS]
+million billion thousand hundred comments replies homes n v w a nm kw hp psi bar lb lbs oz ft feet inch inches yards miles mi mph kph yen pounds dollar chf kr kilo kilos gram grams gramm gramos grammes liter litre liters litres watt watts vatios volt volts calories rpm
+characters character chars char digits digit letters bytes byte bits bit tokens days day hours hour minutes minute seconds second times years year weeks months percent items words of people files tests lines entries attempts tries euros dollars eur usd mm cm km m kg g ms s gb mb kb tb
+guests users rows notes more x am pm euro
+# One of these is in every text that LOGIN, USER_LINE or CALL finds something in, and near every list of words that restores a wallet
+[words LOGIN_NEAR]
+log sign cred account user auth zugang daten ident konto
+[words USER_NEAR]
+user login mail benutzer @
+[words CALL_NEAR]
+auth login logon connect sign wifi
+[words WALLET_NEAR]
+wallet seed ledger trezor metamask mnemonic recovery bitcoin crypto phrase
+[words OPENERS]
+open unlock disarm arm
+[words PRESSERS]
+press enter type dial punch
+[words VERBS]
+how why change changing reset forgot forget forgotten rotate rotating lost no without about use using create creating generate generating set setting add adding update updating enter choose missing need needs store storing manage managing where what when who if never stop share sharing
+[words PLAIN_FIELDS]
+user username users login email e-mail url host hostname server ip port ssid date updated created changed version id expires expiry length site website name model address note notes region owner type status comment role
+[words PLACEHOLDERS]
+password pass passwd pwd pw secret token user username xxx xxxx your_password yourpassword mypassword changeme example
+
+[pattern FILE low]
+[a-z0-9_./~-]*\.(?:md|markdown|txt|pdf|docx?|xlsx?|pptx?|csv|tsv|json5?|jsonl|ya?ml|toml|ini|cfg|conf|config|env|properties|xml|html?|css|scss|js|mjs|cjs|jsx|tsx?|py|pyi|ipynb|rs|go|rb|php|java|kt|swift|c|h|cc|cpp|hpp|cs|sh|bash|zsh|fish|ps1|bat|sql|db|
+sqlite3?|log|lock|pem|key|crt|cer|der|p12|pfx|jks|kdbx|asc|gpg|pub|png|jpe?g|gif|svg|webp|ico|heic|mp[34]|mov|wav|zip|t?gz|tar|7z|rar|bak|example|sample|local|com|org|net|io|dev|app)(?::[0-9]+)?
+[pattern PLAIN low]
+[0-9]{4}[-/.][0-9]{1,2}(?:[-/.][0-9]{1,2}.*)?|[0-9]{1,2}[/.][0-9]{1,2}[/.][0-9]{2,4}|v?[0-9]+(?:\.[0-9]+)+(?:-[a-z]+[0-9.]*)?
+|[0-9]{1,4}(?:[-.,x/][0-9]+)*[-+]?(?:st|nd|rd|th|px|em|rem|ms|s|m|h|d|w|k|kb|mb|gb|tb|kg|g|cm|mm|km|min|fps|hz|khz|mhz|ghz|bit|bits|byte|bytes|x|k?tokens?|am|pm|%)
+|[0-9]{1,3}-[a-z]+(?:-[a-z]+)*|[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?:am|pm)?|[a-z0-9._+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+|(?:~|\.{1,2})?/.*|[a-z]:\\.*|.*://.*|www\..*
+|[$#][{(].*|%[a-z_][a-z0-9_]*%|![a-z]+.*|[{\[].*|@[a-z][a-z0-9_./-]*|&(?:mut[ ])?[a-z]+(?:;.*)?|[*.x•●_?-]{2,}|(?:\\u[0-9a-f]{4})+
+|_{2}[a-z0-9_]+_{2}(?:\..*)?|--?[a-z][a-z0-9-]*(?:=.*)?|(?:sha-?[0-9]{1,3}|md5|(?:aes|rsa|des|hmac|chacha|ecdsa|curve|secp|camellia|blowfish)-?[0-9]{1,5}(?:k1|r1)?(?:-[a-z0-9]{1,8}){0,3}|rsa[0-9-]*|base64|utf-?8|es?[0-9]{3}|hs[0-9]{3}|rs[0-9]{3}|pbkdf2|argon2(?:id|i|d)?|scrypt|bcrypt|oauth-?2(?:\.0)?|x509|cl100k_base|ed25519|ed448)
+|[a-z_][a-z0-9_.:]*(?:\((?:[a-z_"'\[{$)].*)?|\[.*|<.*)|[0-9]?>.*|arn:.*|(?:sk-)?ssh-[a-z0-9@.-]+|ecdsa-sha2-.*|(?:sha(?:1|256|384|512)|md5)[:-].*|[a-z_][a-z0-9_:]*[._][a-z0-9_.:]*\(.*
+|(?:your|my|the|some|insert|enter|put|replace|change|example|sample|dummy|fake|test|new|old|user|db|app|api|admin|root)[-_ ]?(?:api|secret|super|strong|own|real|new|client|access|db|user|auth)?[-_ ]?(?:password|passwd|pass|pw|key|token|secret|here|value|me)[-_ ]?(?:here|[0-9])?
+|(?:tele|phone|ph|tel)[0-9]*
+# $NAME and $name, not $velv5056Kq
+[pattern VARIABLE]
+\$(?:[A-Z_][A-Z0-9_]*|[a-z_][a-z_]*[0-9]?|[a-z]+(?:[A-Z][a-z]+)+)[;,)]*
+# Uint8Array, Base64Url
+[pattern CODE_NAME]
+[A-Za-z]{1,3}[a-z]*[0-9]{1,3}(?:[A-Z][a-z]+)*[A-Z][a-z]{3,}
+# a piece of code
+[pattern CODEY]
+.*(?:\)\.|\(\)|[A-Za-z0-9_]\([A-Za-z0-9_]|=>|\);|::|->).*|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+|[^ ]*[A-Za-z_]\(.*|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+
+# what a key is made of
+[pattern KEY_LETTERS]
+[A-Za-z0-9+/_.=~:%@!$*-]+
+[pattern SHORT_HEX]
+[0-9a-f]{7,12}
+[pattern DOTTED_CODE]
+[A-Za-z_][A-Za-z_]*[0-9]{0,3}[A-Za-z_]*(?:\.[A-Za-z_][A-Za-z_]*[0-9]{0,3}[A-Za-z_]*){2,}[;,)]*
+[pattern DOTTED_NAME]
+[A-Za-z_$][A-Za-z_]*(?:(?:\.|->|::|\?\.)[A-Za-z_][A-Za-z_]*)+[;,)]*
+# password = user_password
+[pattern NAMED_VALUE low]
+[a-z_]*(?:password|passwd|passphrase|pwd|token|secret|apikey|api_key|credentials?)s?[a-z_]*
+# the rules of a form: required|min:8
+[pattern LISTED low]
+(?:required|nullable|optional|string|sometimes|min|max|confirmed|same|regex|[0-9]+)(?:[|:,](?:required|nullable|string|min|max|confirmed|same|regex|password|[0-9]+))+
+[pattern SIGN_INSIDE]
+[A-Za-z0-9][!@#$%^*+=?~&]+[A-Za-z0-9]
+[pattern SIGN_FIRST]
+[!$%^*=?~&]+[A-Za-z0-9]{3}
+# the fingerprint of a public key
+[pattern PRINT]
+[0-9A-F]{40}|[0-9A-F]{16}
+# a call and not a remark in brackets
+[pattern IN_CALL low]
+[a-z0-9_]\(
+[pattern TAG]
+[ \t]*</?[A-Za-z]
+[pattern CHUNK]
+[A-Z]?[a-z]+|[A-Z]+|[0-9]+
+[pattern UUID low]
+[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}
+# ABCDE-FGHIJ-KLMNO, once the groups are seen to be of one length
+[pattern GROUPS]
+[A-Za-z0-9]{3,8}(?:-[A-Za-z0-9]{3,8}){2,}
+# One part of words and small numbers that hyphens and the like join: kiln-2026-notes
+[pattern WORDY]
+[A-Za-z]?[a-z]*(?:[0-9]{0,2}|(?:19[5-9]|20[0-3])[0-9])|[a-z]*[0-9]{0,4}|[A-Z]+[0-9]{0,4}|[0-9]{1,5}[A-Za-z]{0,2}|[a-z]{3,}[0-9]{1,4}[a-z]{3,}
+
+# Between a name and its value. One line break may stand where a space can.
+[pattern GAP]
+(?:[ \t]+(?:(?:\\[ \t]*)?\n[ \t>]*)?|(?:\\[ \t]*)?\n[ \t>]*)
+[pattern WORD]
+[^ \t\n:=|：]{0,29}[^ \t\n:=|.,;!?：]
+[pattern STEP]
+(?:[ \t]+{{WORD}}|[ \t]*\\?\n[ \t>]*[^ \t\n"{}:=|：]{{WORD}}?)
+[pattern AFTER]
+(?:["'`*_)\]]{0,4}(?:[ \t]?[(\[][^()\[\]]{1,30}[)\]]|[ \t]?#?[0-9]{1,2}|[ \t](?:created|generated|issued|updated|changed|rotated|reset|there|here|ever|again|below|follows|hex|base64|raw|temporal|provisional|nueva|antigua|actual|provisoire|temporaire|actuel|provvisoria|temporanea))?["'`*_]{0,3})(?:{{GAP}}(?:for|of|on|at|to|in|from|by|with|für|fürs|vom|zum|am|beim|im|pour|du|do|da|van|voor|till|para|di|per|de|del|von){{STEP}}{1,6}?)?
+# Groups: a plain sign, a dash, a tab
+[pattern SIGN low]
+{{AFTER}}(?:[ \t]*(={1,3}>|-{1,3}>|→|⇒|►|▶|•|·|:=|==?|::|[:|：＝]|%3d|%3a|\.{2,3}|…|(?:[ ][^<>\n]{1,80})?>|(?:</[a-z0-9]+>[ \t\n]*)+(?:<[a-z0-9]+(?:[ ][^<>\n]{0,80})?>[ \t]*)*|\?[ \t]|/)[ \t]*(?:</[a-z0-9]+>[ \t]*){0,3}(?:!![a-z]+[ \t]+|&[a-z0-9_]+[ \t]+)?(?:[*_]{1,3}[ \t]+)?(?:[|>][+-]?[0-9]?[ \t]*\n[ \t>]*)?(?:\\?\n[ \t>]*)?|[ \t]+(--?>?|–|—)[ \t]+|[ \t]*(\t)[ \t]*)
+[pattern COPULA low]
+{{AFTER}}(?:,[^,.\n]{1,30},|[,;.]?[ \t]+(?:and[ \t]+)?(?:it|that|this))?(?:['’]s|{{GAP}}(?:is|was|are|were|became|becomes|become|remains|remained|stays|stayed|still|now|ist|es|est|lautet
+|(?:(?:is|was|has{{GAP}}been|have{{GAP}}been|had{{GAP}}been|got|gets|been){{GAP}})?(?:now{{GAP}})?(?:(?:changed|set|reset|updated|rotated|switched|changing|setting)(?:{{GAP}})?)?(?:to|from)))
+(?:{{GAP}}(?:now|still|currently|just|set{{GAP}}to|changed{{GAP}}to|again|simply|either|probably|always|called|the{{GAP}}word|the{{GAP}}phrase|the{{GAP}}number))?[ \t]*:?{{GAP}}
+[pattern PLAIN_NUMBER]
+[ \t]+([0-9]{6,12})(?:[ \t.,;)]|\Z|\n)
+[pattern BETWEEN]
+,[ \t]*["'`]?([^ \t\n,"'`]{4,100})["'`]?,
+[pattern BESIDE low]
+["'`*_)\]]{0,4},?(?:{{GAP}}|[ \t]*\()(?:to{{GAP}}|as{{GAP}})?
+# where a value can end
+[pattern STOPS]
+[ \t\n"'`<,;&\]]
+[pattern MARKS low]
+(?:\*{1,3}|__?|==|~~|<(?:kbd|code|b|strong|em|i|mark|u|span|tt|samp|value|string)>|[(\[<])+
+[pattern CHAIN low]
+["'`*_)\]]{0,3}[ \t]*(?:[,;/|(]|and|or|to|->|→|=>|then|now|not|was|&|\+|{{GAP}})(?:[ \t]*(?:and|or|to|then|now|not|was|is|the|old|new|older|newer|one|before|formerly|previously|earlier|first|second|backup|also|it|that|instead|of|from|changed|:|,|\()){0,4}[ \t]*
+# what can stand between a value and its name behind it
+[pattern SAID_IS]
+["'`*_)]{0,3}[ \t]+(?:is|was)[ \t]+(?:the|my|our|your|his|her|their|[A-Z][a-z]+['’]s)[ \t]
+[pattern REVERSE]
+["'`*_)]{0,3}[ \t]*(?:[ \t](?:is|was|as|are|remains|=|-|–|—)|,[ \t]*(?:that|this|it|which)(?:['’]s|[ ]is|[ ]was)|[ \t]//|[ \t]#|[ \t]?<!--|[ \t]?<--?|[ \t]?<=|[ \t]?[←⇐]|[ \t]\()[ \t]*(?:[A-Za-z'’]+[ \t]+){0,4}\Z
+# "to" without a verb: "a password to continue"
+[pattern BARE_TO low]
+(?:\A|[^a-z])to[ \t\n>:]*\Z
+[pattern CHANGED low]
+\b(?:changed|set|reset|updated|rotated|switched|changing|setting)\b
+[pattern FROM low]
+from[ \t\n>:]*\Z
+[pattern FROM_TO low]
+from[ \t\n>"'`]+([^ \t\n"'`]{4,100})["'`]?[ \t\n>]+to[ \t\n>]*\Z
+[pattern ASSIGNED]
+[A-Za-z0-9_."' -]{1,30}[:=]
+[pattern SPACED_WORD low]
+([a-z0-9][a-z0-9-]*)[ \t_-]\Z
+[pattern FRONT]
+(?:base64:|[A-Za-z][A-Za-z0-9_.-]{0,40}=)[A-Za-z0-9]
+[pattern CLOSED low]
+["'`*_)]*[.,;!?)](?:[ \t"'`*_)]|\Z)|["'`*_)\]}>.,;!?|\\]*[ \t]*(?:\Z|[(#|]|//|<|--|[-–—][ \t]|(?:and|but|for|so|since|please|thanks|ok|okay|btw|again|until|if|now|today|in[ ](?:small|lower|upper|capital|all|caps)[a-z]*)(?:[ \t,.]|\Z)|[a-z][a-z0-9_ -]{0,20}[:=])
+[pattern ALONE low]
+["'`*_)]*[ \t]+(?:and|or|then|but|with|for|on|until|since|now|please|thanks)(?:[ \t]|\Z)|["'`*_)]*[.,;](?:[ \t]|\Z)|["'`*_)\]}>,;|\\=]*[ \t]*(?:\Z|[(#|]|//|<|--|[a-z][a-z0-9_ -]{0,20}[:=])
+[pattern CODE_LINE low]
+[ \t]*(?:let|const|var|final|auto|self\.|this\.|return|if|for|while|elif|def|fn|func|function|await|async|import|from|assert)[ \t(.]
+[pattern PHRASE low]
+[a-z]+(?:[ \t]+[a-z]+){0,30}
+[pattern PHRASE_WORD]
+[A-Za-z]+
+[pattern STATELY]
+(?:ed|ing|able|ible|ful|less|ous)\Z
+# Cabin-5G: the name of a network and not its password
+[pattern NETWORK low]
+\b(?:wi-?fi|wlan|ssid|network)\b
+[pattern BAND]
+(?:[-_]|\A)(?:2[.]4|[2-6])G(?:Hz|HZ)?\Z
+[pattern UNIT low]
+[ \t]*([a-z]+|€|\$)
+[pattern SUFFIX_OF]
+(?:[_.-]?[A-Za-z0-9]+)+
+[pattern SQL low]
+\b(?:user|role|login|identified|with|grant|alter|create)\b
+[pattern NETRC low]
+\bmachine[ \t]|\blogin[ \t]+[^ \t\n]+[ \t\n]+\Z
+[pattern SCHEME low]
+["'`*_]{0,3}(?:basic|bearer|token|digest|apikey|api-key|bot|key|negotiate|ntlm|aws4-hmac-sha256)[ \t]+
+[pattern COOKIES]
+([A-Za-z0-9_.-]{1,40})=([^; \t\n"',]{12,})
+[pattern FOLLOWED low]
+[ \t]+([a-z]+)
+
+# Codes in digits
+[pattern DIGITS]
+([0-9](?:[ -]?[0-9]){2,11}[#*]?)
+[pattern CODE_AFTER low]
+["'`*_)\]]{0,4}(?:[ \t]\(?[3-8][ \t-]digits?\)?)?(?:[ \t](?:code|number|no\.?|nr\.?|downstairs|upstairs|inside|outside|garage|gate|door|front|back|shed|house|office|alarm|safe|side))?(?:[ \t]?\([^()\n]{1,30}\))?["'`*_]{0,3}(?:{{GAP}}(?:for|of|on|at|to|in|from|by|with|near|beside|behind|under|der|des|zur|zum|für|del|della|du|dla|de|di|van|von|vom|bei|bij|chez|en|im)(?:{{GAP}}{{WORD}}){1,5}?)?
+(?:[ \t]+(?:is|was)[ \t][^\n:0-9]{1,40}:[ \t]*|[ \t]*[:=][ \t]*[^ \t\n,/]{6,40}[ \t]*[,/][ \t]*|[ \t]*(?:=>|->|→|:=|[:=|–—：]|[ \t]--?[ \t])[ \t]*(?:</[a-z0-9]{1,8}>[ \t]*){0,2}(?:[*_]{1,3}[ \t]+)?(?:\n[ \t>]*)?|(?:[,;.]?[ \t]+(?:and[ \t]+)?(?:it|that|this))?(?:['’]s|{{GAP}}(?:is|was|ist|es|est|är|er|jest|è|on|=|became|stays|remains|changed{{GAP}}to|(?:is{{GAP}}|was{{GAP}})?(?:now|still|either|probably|maybe|changed{{GAP}}to|set{{GAP}}to))){{GAP}}|{{GAP}})["'`*_(]{0,4}{{DIGITS}}
+[pattern DAY]
+(?:19|20)[0-9]{2}-[0-9]{2}-[0-9]{2}
+[pattern CODE_WORDS low]
+((?:[a-z0-9'’-]+[:,]?[ \t_-]\(?){0,3})\Z
+# "The password Tom gave me works with X": what looks like a password by itself, anywhere in a line that speaks of one
+[pattern LINE_WORD]
+[^ \t\n"'`,;()<>|]{7,64}
+[pattern YEAR_NAME]
+[A-Za-z]+(?:19[5-9]|20[0-3])[0-9]
+# auth("ann", "X")
+[pattern ADMIN_PAIR low]
+(?:[ \t]*[/:,|][ \t]*|[ \t]+)["'`]?([^ \t\n"'`]{7,64})
+[pattern PATH_START]
+/?[a-z]+/[a-z]+/
+[pattern OBJECT_ID]
+(?:price|pi|cus|sub|evt|ch|in|prod|acct|req|pm|seti|si|txn|card|src|cs|ord|usr|org|proj|msg|run|thread|asst|file|call|chatcmpl|resp|toolu)_(?:test_)?[A-Za-z0-9]+
+[pattern UNLOCKS low]
+\b(?:opens?|opened|unlocks?|unlocked|disarms?|arms?)\b[^.!?\n0-9]{0,30}\b(?:with|by|using|press|enter|type|dial|to)\b[^0-9\n]{0,12}{{DIGITS}}
+[pattern LONE_NUMBER]
+([0-9]{4,8}[#*]?)
+# a lock, or what has one
+[pattern SHORT_NOUN low]
+\b(?:[a-z]{0,9}tor\b|tor-?[ck]od|ovi(?:koodin?)?\b|pin[ \t]pad|pad\b)
+[pattern LOCK_NOUN low]
+\b(?:locks?|padlock|lockbox|keypad|alarm|gate|doors?|safe|vault|intercom|shed|garage|kiosk|lobby|copier|turnstile|locker|entrance|elevator|lift|barn|porch|bunker|cellar|siren|till|laundry|showers?|toilets?|bathroom|restroom|washroom|bathhouse|projector|pad|buzz|buzzer|bell|doorbell|callbox|gatehouse|guardhouse|badge|reception|pin[ \t]?pad|numpad|codelock|building|panel|barrier|storage|disarm|cage|rack|entry|box|cabinet|chest|cupboard
+|porte|portail|portillon|puerta|port[óo]n|porta|portone|cancello|bramy|brama|furtki|drzwi|[a-z]*deur|[a-z]*poort|(?:fiets|hang|deur|cijfer|kabel|ketting|koffer)slot|hek|sleutelkast(?:je)?|kluis(?:je)?|tür|haustür|tor|garagentor|tresor|schloss|dør|døren|dörr|dörren|[a-zäöüß]*(?:tresor|kasten|schrank|eingang)|[a-zäöüß]*laube|schuppen|kindersicherung|spind|abholfach|aufzug|fahrstuhl|ascenseur|ascensor|ascensore|keller|eingang|haupteingang|pforte|schranke|ingang|ingresso|entrata|entrada|alarmanlage|(?:garagen|hof|haus|eingangs|einfahrts|garten|schul|roll)?tor|[a-zäöüß]*tür|[a-zäöüß]*schloss|schließfach|[a-zäöüß]*keller|[a-zäöüß]*(?:tür|tor|haus|schloss|tresor|eingangs|keller|garagen)-?code|immeuble|alarme|cadenas|casier|digicode|interphone|telefonillo|portero|clavier|teclado|portal|alarma|garaje|candado|taquilla|port[ãa]o|cofre|cadeado|garagem|allarme|lucchetto|furtka|kłódka|larm|lås|dør|ovikoodi|ovi|ovikoodin|coffre|caja[ \t]fuerte|cassaforte|sejf|(?:tür|tor|alarm|haus|zugangs|dør|dörr|deur|toegangs|port|lås|slot)-?[ck]od(?:e|en)?)\b|двер|домофон|сигнализац|сейф|ворот|подъезд
+[pattern CODE_SAID low]
+(?:code|codes|koodi|pin|combo|combination|passcode|keypad|\block[ \t]\(?set|\b(?:gate|door|shed|garage|safe|locker|alarm)[ \t]is|padlock|lockbox|key[ \t](?:box|safe)|key[ \t]in|codice|código|codigo|kod|kode|koden|digicode|codelock|pin[ \t]?pad|numpad|buzzer|callbox|schloss|tresor|cadenas|candado|lucchetto|one(?:['’]s|[ \t]is))\b|код|пин
+# what people choose where they must: harbour79, BlueKiln42!, harbourlantern50$
+[pattern HUMAN]
+([A-Za-z]{4,})(?:[_@-]?[A-Za-z]{3,})?[@_-]?[0-9]{2,4}[!?*#$%&@+]{0,2}|[A-Z][a-z]{3,}[.@!#$%&*_-][A-Z][a-z]{2,}[0-9]{1,4}[!?*#$%&@+]{0,2}|(?:[a-z]+[0-9]|[0-9][a-z])[a-z0-9]*_[A-Z][a-z]{3,}|[0-9][A-Z][a-z]{3,}[0-9]{1,4}|[A-Z]{4,}[0-9]{2,4}[a-z]{4,}
+# Kiln4821 and Kiln48!, which nobody writes for anything else than a password
+[pattern LONE_PASSWORD]
+(?:\A|[ \t\n"'`:=,>*|~])((?:([A-Z][a-z]{3,14})(?:[0-9]{4,6}[!?*#$%&@+]{0,2}|[0-9]{2,3}[!#$%&@+]{1,2}|[!@#$%&*][0-9]{2,6}|[A-Z][a-z]{3,14}(?:[1-9][0-9]|[0-9]{4})[!?*#$%&@+]{0,2}|[A-Z][a-z]{3,14}[0-9]{3}[!#$%&@+]{1,2}|[0-9]{2,4}[a-z]{4,14})
+|[0-9][A-Z][a-z]{3,14}[0-9]{1,4}|(?:[a-z]+[0-9]|[0-9][a-z])[a-z0-9]*_[A-Z][a-z]{3,14}|[A-Z]{4,14}[0-9]{2,4}[a-z]{4,14}|[A-Z][a-z]{3,14}[@!#$%&*.][A-Z][a-z]{3,14}[0-9]{1,4}))(?:[ \t\n"'`),.;:<|*?!~]|\Z)
+# the same with three digits, where a sign or a verb gives it: "still Kiln482"
+[pattern LONE_SAID]
+(?:\b(?i:is|its|it's|still|stays)|->|→|[A-Za-z]:)[ \t]+(([A-Z][a-z]{3,14})[0-9]{3})(?:[ \t]*(?:[\n.,;!?)"'`*]|\Z)|[ \t]+(?:for|on|in|at)\b)
+[pattern SIZED low]
+.*(?:hash|xof|arch|array|int|float|word|cipher|code|encoding|bit|sha|curve|mac|rng|random|digest|block|vector|pack|chunk|string|char|layer|net|key|size|closed|open)[0-9]+[.,;:]?
+[pattern LISTED_CODE]
+[^0-9\n]{1,40}[ \t:=|→–—-]([0-9]{4,8}[#*]?)[ \t.]*
+[pattern LETTER_RUN]
+[A-Z]?[a-z]+|[A-Z]+
+[pattern CODE_ENDS low]
+[ \t]*(?:[\n.,;!?()*"'<|}]|\Z)|[ \t]+[-–—][ \t]|[ \t]+(?:is[ \t]+)?(?:the[ \t]+|for[ \t]+)?(?:gate|door|alarm|shed|garage|safe|barn|locker|padlock|lockbox|keypad|lobby|lift|entrance|cellar)\b|[ \t]+(?:for|to|on|at|in|and|or|then|but|now|until|since|same|then|works?|opens|ok|okay|btw|lol|pls|plz|after|before|when|if|please|thanks|again|instead|from[ \t]+(?:now|today|tomorrow|next|[a-z]{3,6}day)|et|y|und|dann|puis|luego|en|dan|pour|para|voor|ab|bis)\b
+# kiln01, a machine
+[pattern COUNTED]
+[A-Za-z@_-]0[0-9]
+[pattern CODES_FOR low]
+["'`*_)]{0,3}[ \t]*(?:[a-z]{1,10}[ \t][0-9]{4}|:|=|-|–|\(|for[ \t]|are[ \t])
+[pattern FOR low]
+[ \t]+for[ \t]
+[pattern DIGIT]
+[0-9]
+# digits enough for a card number
+[pattern MANY_DIGITS]
+[0-9](?:[-_/. ]*[0-9]){12}
+[pattern AREA_CODE]
+[0-9]{2,3}[ ]\Z
+[pattern WIRING low]
+\b(?:signal|net|function|gpio|connector|volts?|voltage|wire|header|direction|i/o|description|mode)\b
+[pattern LINE_ENDS]
+[ \t.]*(?:\n|\Z)
+# passphrase velvet harbour tundra walnut
+[pattern PHRASE_LINE]
+[ \t]+["'`]?([a-z]{3,14}(?:[ \t]+[a-z]{3,14}){3,9})["'`]?[ \t]*(?:\n|\Z)
+[pattern TIME_RANGE low]
+[0-9]{4}[ \t]*(?:to|-|–|bis|until|till|and)[ \t]*\Z
+# KILN-1204
+[pattern ISSUE]
+[A-Z]+-[0-9]+
+# before the name of a machine, a person or a file, and not before a password
+[pattern PLACED low]
+(?:\b(?:for|on|of|at|to|from|by|user|username|host|server|machine|box|branch|in|via|the|a)[ \t]+|[/@#.\\-])\Z
+[pattern ABBREVIATION]
+(?:\A|[^A-Za-z])[A-Z]{2,4}[ \t]\Z
+[pattern NUMBER_GOES_ON]
+[ ][0-9]{3}
+# 18 42 09, 12/30/05, R12 L30 R5
+[pattern TRIPLE low]
+[0-9]{1,2}(?:[ \t,/.-]+(?:then[ \t]+)?(?:(?:left|right|links|rechts)[ \t,]+)?(?:(?:to|then)[ \t]+){0,2}[rl]?[0-9]{1,2}){2}
+[pattern WORD_END]
+[ \t\n]|\Z
+[pattern THREE]
+[0-9]{3}
+[pattern LETTER]
+[A-Za-z]
+# a lock in a program, unless the line names one that hangs on a wall
+[pattern PROGRAM low]
+\b(?:files?|mutex|threads?|process|processes|pid|sockets?|bytes|page[ \t]size|rows?|tables?|database|api|server|timeout|format|version)\b
+[pattern WALL low]
+\b(?:alarm|keypad|padlock|lockbox|garage|shed)\b
+[pattern MACHINE_CODE low]
+\b(?:exit|return|response|op|byte|scan|key|char|machine|country|dress|default)\b
+[pattern CODE_WORD low]
+\b(?:codes?|pin|combo|combination|passcode)\b
+# "the code for the bike room, 4821", "wants a pin, I took 4821"
+[pattern SET_OFF low]
+\b(?:codes?|pin|combo|combination|passcode)\b[^\n"]{0,60}[,:–-][ \t]*(?:[a-z'’]+[ \t]+){0,3}\Z
+[pattern CODE_DONE]
+[ \t]*(?:[\n.,;!?)"'`*<|]|\Z)
+[pattern YEAR]
+(?:19[5-9]|20[0-4])[0-9]
+[pattern OPENING low]
+\b(?:[a-zäöüåø]*-?codes?|pin|combo|combination|passcode|codice|código|codigo|[a-zäöüåø]*kod(?:e|en)?|digicode|[a-zäöå]*koodi|clave|alarmanlage|alarme|alarma|allarme|(?:schließfach|tresor|garagentor|coffre|cofre|cassaforte|kluis|sejf|cadenas|candado|lucchetto|kłódka)\b[^\n]{0,30}?[ \t:]+[0-9]{4,8}|needs?|wants?|hat[ \t](?:die|den|jetzt)|badge|fob|then|dann|both|all[ \t]doors|shares?|(?:set|changed|reset)[ \t](?:it[ \t]|them[ \t]|both[ \t])?to|bike[ \t]locks?|(?:locker|lockbox|padlock|key[ \t](?:box|safe)|safe|keypad)\b[^\n:=→,]{0,40}[:=→,][ \t]*[0-9]{4,8}|alarm|gets?[ \t]you|key[ \t]in|open(?:s|ed|ing)?|unlock(?:s|ed|ing)?|type|enter|press|dial|punch|scramble|disarms?|arms?|keypad|lockbox|padlock|get[ \t]+(?:in|past|into|through|inside)|let[ \t]+(?:yourself|us|me|them)[ \t]+in)\b|код|пин|сейф
+[pattern OTHER_CODE low]
+\b(?:error|status|zip|postal|post|area|country|qr|promo|discount|voucher|coupon|product|order|sort|https?|fault|colou?r|part|model|source|unit|building)[ \t-]codes?\b|\b(?:safe[ \t](?:to[ \t][a-z]+|loads?|working|distance|limits?)|[mkg]ib|kwh|rfc|postal|postale|fiscale|barras|pocztowy|города|plz|postleitzahl|postnummer|postcode|(?:bar|strich|streepjes|kortings|rabatt|gutschein|farb|kleur|bank|land|landen|quell|bron|steuer|fehler|fout)-?codes?|rechnung|factuur|facture|factura|fattura|faktura|bestellnummer)\b
+[pattern MONEY low]
+\b(?:quotes?|quoted|price|prices|invoice|estimate|cost|costs|wiegt|weighs|weighed|pèse|pesa|weegt|paid|budget|fee|bill|dates?|dated|datent|built|erbaut|gebaut|construite?|founded|since|seit|depuis|anno)\b[^,;.\n]*\Z|\bnew[ \t]+(?:tv|phone|laptop|tablet|door|gate|lock|safe)[ \t]+(?:is|was|for)[ \t]+\Z|\b(?:coût|cuest|cost|kost)[^ \t,;.\n]{0,4}[ \t][^,;.\n]*\Z
+# prices, trades and measures, which have numbers of four digits too
+[pattern TRADE low]
+\bnew[ \t]+(?:tv|phone|laptop|tablet|door|gate|lock|safe)[ \t]+(?:is|was|for)\b|\b(?:sellers?|buyers?|landlord|landlady|plumber|painter|roofer|builder|dealer|mechanic|auction|bids?|bidding|offers?|offered|settled|rent|costs?|price[sd]?|paid|pay|budget|sales|tickets|euros?|dollars|verkäufer|verkäuferin|händler|handwerker|vermieter|miete|kostet|vendeur|vendeuse|loyer|coûte|vendedora?|alquiler|cuesta|verkoper|huur|kost
+|rpm|kilo|calories|oven|kiln|firing|meter|zähler|zählerstand|compteur|contador|reloj|termómetro|meterstand)\b
+# what else than a lock has a code
+[pattern FAULT low]
+\b(?:errors?|fehler|fehlermeldung|erreur|fout|foutmelding|http|https|status|exit|travail|civil|pénal|route|review)\b
+[pattern PRICED low]
+\b(?:kost|cost|cuest|coût|preis|price|prix|precio|prijs)
+# a line that stands over prices or numbers of parts
+[pattern PRICES low]
+\b(?:prices?|costs?|parts?|part[ \t]numbers?|sizes?|widths?|heights?|weights?|quotes?|invoices?|orders?|model|models|preise?|kosten|maße|gewicht|bestellung|prix|tarifs?|tailles?|precios?|tamaños?|prijs|prijzen|maten)\b
+[pattern CODE_NAMED low]
+\b(?:[a-zäöüåø]*-?codes?|pin|pincode|combo|combination|passcode|keypad|lockbox|padlock|c[óo]digo|codice|clave|geheimzahl)\b
+[pattern STAY low]
+\b(?:wi-?fi|airbnb|rental|cottage|cleaner|[a-z]+[ \t](?:door|locker)[ \t:]+[0-9]{4,8})\b|(?:\A|[,;:.&+-])[ \t]*(?:door|locker)[ \t]+[0-9]{4,8}[ \t]*(?:[,;.&+]|\Z)|\b(?:gate|barrier|shed|garage|storage|cupboard)[ \t:(]+[0-9]{4,8}
+[pattern WORD_BEFORE low]
+((?:key|punch|type|tap)[ \t]in|[a-zß-öø-žа-я]+)[^a-zß-öø-žа-я0-9\n]{0,6}\Z
+[pattern PRESS low]
+\b(?:press|enter|type|dial|punch)\b[^0-9\n]{0,12}{{DIGITS}}
+[pattern AFTER_CARD low]
+[ \t,;/-]{1,3}(?:(?:cv[vc]2?|code)[: \t]*)?([0-9]{3,4})[ \t]*(?:[\n,;.)]|\Z)|[ \t,;/-]{0,3}(?:exp[a-z.]*[: \t]*|valid[a-z ]*|gültig[a-z ]*)?[0-9]{2}/[0-9]{2,4}[ \t,;/-]{0,3}(?:(?:cv[vc]2?|code)[: \t]*)?([0-9]{3,4})(?:[^0-9]|\Z)
+[pattern CALL low]
+(?:auth|login|logon|connect|signin|sign_in|authenticate|wifi\.begin)[a-z_]*[ \t]*=?[ \t]*\([^()\n]{0,200}
+[pattern STRING]
+"([^"\n]{6,100})"|'([^'\n]{6,100})'
+# a line that names the user, and the next one with nothing else than a word
+[pattern USER_LINE low]
+(?:(?:user(?:[ ]?name)?|login|e-?mail|benutzer(?:name)?)["'`*_]{0,3}[ \t]*[:=][^\n]*|[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}[ \t]*)\n[ \t>]*(?:[-*+][ \t]+)?["'`*_]{0,3}([^ \t\n"'`]{6,48})["'`*_]{0,3}[ \t]*(?:\n|\Z)
+[pattern COULD_BE low]
+["'`*_)]{0,4}[ \t]+(?:would|should|could|might|may|will|must|can|has[ ]to|used[ ]to)[ \t]+be[ \t]+["'`]?([^ \t\n"'`]{6,100})
+[pattern SAID low]
+[:=|–—]|\b(?:is|was|stays|remains)\b|to[ \t]
+[pattern PLACE low]
+\b(?:for|of|to|on|at)\b((?:.|\n)*)
+[pattern DIGIT_RUN]
+[0-9]+[#*]?
+[pattern CODES_BEGIN low]
+(?:[ \t]list)?["'`*_)]{0,3}(?:{{GAP}}(?:for|of|to|on|at)(?:{{GAP}}{{WORD}}){1,5}?)?(?:[ \t]*[:=–-][ \t]*|[ \t]+(?:are|is)?[ \t]*)
+[pattern LETTERED_NAME low]
+(?:recovery|backup|2fa|mfa|one-time|authenticator|scratch|emergency)[ \t_-]?(?:code|key)s?\Z
+[pattern REMARK]
+[ \t]*\(([^()\n]{1,30})\)
+[pattern MORE_CODES low]
+(?:[ \t]*[,;/][ \t]*|[ \t]+(?:and[ \t]+|or[ \t]+)?)(?:([a-z]{2,12})[ \t:]+(?:is[ \t]+)?)?{{DIGITS}}
+[pattern SEED_WORDS]
+["'`*_)\]]{0,4}(?:[ \t][a-z]{3,8}:)?(?:[ \t]?\([^()\n]{1,30}\))?(?:{{GAP}}(?:for|of|to)(?:{{GAP}}{{WORD}}){1,5}?)?(?:[ \t]*[:=|–-]+|{{GAP}}(?:is|was|are))?{{GAP}}?["'`*_(]{0,4}([a-z]{3,8}(?:(?:{{GAP}}|,[ \t]*)[a-z]{3,8}){11,23})
+
+# What stands over a value
+[pattern HEADING]
+[ \t>]{0,8}(#{1,6})[ \t]+(.*)\Z
+[pattern LIST_MARK]
+[ \t>]*(?:(?:[-*+•◦‣▪]|[0-9]{1,3}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?
+[pattern DELIMITER]
+[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*
+[pattern ENTRY]
+([^:=|\t]{1,60}?)(?:[ \t]*(?::|=>|->|=|\||\t|→|：)[ \t]*|[ \t]+[-–—][ \t]+|[ \t]+)([^ \t].*)\Z
+[pattern BEHIND_NAME low]
+(?:list|overview|collection|[(\[][^()\[\]]{1,30}[)\]]|#?[0-9]{1,2}|(?:for|of|on|at|to|in|from)(?:[ \t]+[^ \t]+){1,6})
+[pattern HEAD_FIELD]
+[ \t]*"?[A-Za-z][A-Za-z0-9 _.()/-]{0,30}"?[ \t]*
+[pattern SEEDS]
+[a-z]{3,8}(?:[ ,]+[a-z]{3,8})*
+# 4821# is the code
+[pattern CODE_CHANGE low]
+[^.\n0-9]{0,30}?\b(?:from|not)\b[ \t]+{{DIGITS}}[^.\n0-9]{1,30}{{DIGITS}}
+[pattern CODE_REVERSE low]
+(?:\A|[^0-9a-z_.:/-])([0-9](?:[ -]?[0-9]){3,7}[#*]?)["'`)]*[ \t]+(?:is|was|as|to|=|-|–|—|<-)[ \t]+(?:[a-z'’-]+[ \t]+){0,4}\Z
+# 18-42-09
+[pattern RATIO]
+[0-9]{1,2}-[0-9]{1,2}[*]?
+[pattern TURNS]
+[0-9]{1,2}(?:-[0-9]{1,2}){2}
+[pattern CODES_LINE]
+[0-9A-Za-z]+(?:-[0-9A-Za-z]+)*
+# 8f3k2 9dm1x, a code that a space splits; each part has a digit
+[pattern CODE_PART]
+(?:[0-9][0-9A-Za-z]{2,5}|[A-Za-z][0-9][0-9A-Za-z]{1,4}|[A-Za-z]{2}[0-9][0-9A-Za-z]{0,3}|[A-Za-z]{3}[0-9][0-9A-Za-z]{0,2}|[A-Za-z]{4}[0-9][0-9A-Za-z]?|[A-Za-z]{5}[0-9])
+[pattern SPLIT_CODE]
+{{CODE_PART}}(?:[ ]{{CODE_PART}}){1,5}
+[pattern CODE_CELL]
+[0-9A-Za-z][0-9A-Za-z -]*[#*]?
+# name: DB_PASSWORD, value: X, as in Kubernetes files, XML and JSON. No two runs of spaces may meet in it: Python would try every way to share
+# them out, and 2000 spaces behind "password" took 22 seconds.
+[pattern PAIR_BEFORE low]
+["']?(?:name|key|id|field|label|variable|property)["']?[ \t]*[:=>][ \t]*["']?\Z
+[pattern PAIR_AFTER low]
+["']?(?:</[a-z]+>)?[ \t]*(?:[,;][ \t]*)?(?:\n[ \t>-]*)?(?:[<{][ \t]*)?["']?(?:value|val|default|content|string)["']?[ \t]*[:=>][ \t]*
+
+# Commands and addresses
+# before a name that is a part of an address, and not of a list of settings that holds one
+[pattern IN_ADDRESS]
+://[^;=]*\Z
+[pattern ADDRESS]
+://([^ \t\n/:@"'<>?#]*):([^ \t\n/@]+(?:@[^ \t\n/@?=]+)?(?:/[^ \t\n/@]*)?)@
+[pattern ADDRESS_TOKEN]
+://([A-Za-z0-9_%.-]{16,})@
+[pattern HOOK low]
+://(?:hooks?\.|[a-z0-9.-]*webhook[a-z0-9.-]*/|[^ \t\n"'<>)]{0,200}/(?:(?:incoming)?(?:web)?hooks?[a-z0-9]{0,3}|integrations/deploy)/)[^ \t\n"'<>)]{0,400}
+[pattern CODE_HOST low]
+/(?:commit|blob|pull|tree|issues|raw|releases)/
+[pattern LONG_PART]
+[A-Za-z0-9_-]{16,}
+[pattern SIGNED low]
+[?&](?:x-amz-signature|x-amz-security-token|x-goog-signature|sig|signature|code|auth|hmac|key|access|ticket|sid|sess|s|t|k|invite|share)=([a-z0-9%+/_.~-]{16,})
+# root:X@db1
+[pattern BARE_ADDRESS]
+(?:\A|[ \t\n"'`(*])[A-Za-z0-9_.-]{1,40}:([^ \t\n"'`:/@]{1,60}(?:@[^ \t\n"'`:/@?=]{1,30})?)@[A-Za-z0-9.-]+
+# ann@example.com / X, and in a list or behind a colon "ann / X"
+[pattern MAIL_PAIR]
+[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}["'`)>\]]{0,3}(?:[ \t]*[/|:,;–—-][ \t]*|[ \t]+)(?:[Pp][Ww][:=]?[ \t]*)?["'`(]{0,2}([^ \t\n"'`]{6,100})
+[pattern SLASH_PAIR]
+(?:[:(–—,]|\n[ \t>]*(?:[-*+][ \t]+)?|\b(?i:auth|wi-?fi|wlan|imap|smtp|pop3|ssh|ftp|nas|router|server|db|mysql|portal|login|account|user|admin)[ \t])[ \t]*[A-Za-z0-9_.@+-]{2,60}[ \t]*[ ]/[ ][ \t]*["'`]?([^ \t\n"'`]{7,100})
+[pattern USER_P low]
+\bu(?:ser|/n)?[ \t]*[:=]?[ \t]*[^ \t\n]+[ \t\n>,;/]+p[:=][ \t]*([^ \t\n]{4,100})
+[pattern SSN]
+[0-9]{3}-[0-9]{2}-[0-9]{4}
+[pattern SEED_LINE]
+(?:\A|\n)[ \t>]*["'`]?([a-z]{3,8}(?:[ \t]+[a-z]{3,8}){11,23})["'`]?[ \t]*(?:\n|\Z)
+[pattern PGPASS_END]
+:(?:[0-9]{1,5}|\*):[^: \t\n]+:[^: \t\n]+:
+[pattern PGPASS]
+(?:\A|\n)[ \t>]*(?:[^ \t\n]*pgpass[: \t]+)?[A-Za-z0-9_.*-]+:(?:[0-9]{1,5}|\*):[^: \t\n]+:[^: \t\n]+:([^ \t\n]{3,200})
+# Four or six digits, the same without the years around ours, and what ends a number: a sign, or a word with which the sentence goes on
+[pattern N46]
+([0-9]{4}|[0-9]{6})
+[pattern Y46]
+([03-9][0-9]{3}|1[0-8][0-9]{2}|2[1-9][0-9]{2}|[0-9]{6})
+[pattern STOP]
+(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+[pattern ON]
+(?:{{STOP}}|[ \t]+(?i:and|for|on|at|from|before|after|because|so|today|tonight|now|again|then|und|ab|bis|dann|jetzt|heute|wieder|et|puis|pour|maintenant|y|para|desde|luego|ahora|en|voor|om|vanaf|dan|nu|auf|los|open)\b)
+[pattern VALUE]
+(?:"([^"\n]{3,})"|'([^'\n]{3,})'|([^ \t\n"'`|;&<>-][^ \t\n"'`|;&<>]{2,}))
+[commands]
+mysql,mariadb \b(?:mysql|mariadb)[a-z-]*\b[^\n|;]{0,300}?[ \t]-p{{VALUE}}
+sshpass \bsshpass[ \t]+(?:-[a-z][ \t]+)?-p[ \t]*{{VALUE}}
+login \blogin\b[^\n|;]{0,300}?[ \t](?:-p|-w)[ \t]+{{VALUE}}
+7z \b7z[a-z]*[ \t][^\n|;]{0,300}?[ \t]-p{{VALUE}}
+zip,rar \b(?:un)?(?:zip|rar)[ \t](?:[^\n|;]{0,300}?[ \t])?-(?:P[ \t]*|hp|p){{VALUE}}
+redis-cli \bredis-cli\b[^\n|;]{0,300}?[ \t]-a[ \t]+{{VALUE}}
+openssl \bopenssl\b[^\n|;]{0,300}?[ \t]-k[ \t]+{{VALUE}}
+pass: -pass(?:in|out)?[ \t]+["']?pass:{{VALUE}}
+smb,rpcclient,cifs (?:smb|rpcclient|cifs)[^|;]{0,300}?[ \t]-U[ \t]*["']?[^ \t\n%"']+%{{VALUE}}
+~\\ \bnet[ \t]+use[ \t]+(?:[A-Za-z]:[ \t]+)?\\\\[^ \t\n]+[ \t]+(?:/user:[^ \t\n]+[ \t]+)?{{VALUE}}
+htpasswd \bhtpasswd[ \t]+-[a-zA-Z]*b[a-zA-Z]*[ \t]+(?:-[a-zA-Z]+[ \t]+)*[^ \t\n]+[ \t]+[^ \t\n]+[ \t]+{{VALUE}}
+useradd,usermod \buser(?:add|mod)\b[^\n|;]{0,300}?[ \t]-p[ \t]+{{VALUE}}
+~echo,printf \b(?:echo|printf)[ \t]+(?:-[neE]+[ \t]+)?(?:["']%s(?:\\n)?["'][ \t]+)?{{VALUE}}[ \t]*\|[ \t]*(?:sudo[ \t]+-S|[^\n|]{0,200}(?:password-stdin|passwd|chpasswd|--stdin|cryptsetup|with-token|passphrase-fd))
+curl,wget,http \b(?:curl|wget|https?)\b[^\n|]{0,300}?[ \t](?:-u|--user|--proxy-user|-U|-a|--auth)[ \t=]*["']?[^ \t\n:"'$/]+:([^ \t\n"']{3,200})
+from-literal --from-literal[= \t]+["']?[^ \t\n="']+={{VALUE}}
+secret \bsecret[ \t]+set\b[^\n|;]{0,300}?[ \t](?:-b|--body)[ \t=]+{{VALUE}}
+~vault \bvault[ \t]+(?:kv[ \t]+)?(?:put|write)[ \t]+[^ \t\n]+[ \t]+[A-Za-z0-9_-]+={{VALUE}}
+~thin:,sqlplus (?:\bthin:|\bsqlplus[ \t]+)[A-Za-z0-9_]+/([^ \t\n@"']{3,200})@
+~wifi: \b(?:WIFI|wifi):[^\n]{0,200}?\bP:((?:[^;\n\\]|\\.){3,200});
+add-generic-password,add-internet-password \badd-(?:generic|internet)-password\b[^\n|;]{0,300}?[ \t]-w[ \t]+{{VALUE}}
+~user \bnet[ \t]+user[ \t]+[^ \t\n/]+[ \t]+{{VALUE}}
+ssh-keygen \bssh-keygen\b[^\n|;]{0,300}?[ \t]-N[ \t]*{{VALUE}}
+ssh-keygen \bssh-keygen\b[^\n|;]{0,300}?[ \t]-P[ \t]*{{VALUE}}
+~freerdp,rdesktop (?:freerdp|rdesktop)[^|;]{0,300}?[ \t]/p:{{VALUE}}
+~wpa_passphrase \bwpa_passphrase[ \t]+(?:"[^"\n]+"|'[^'\n]+'|[^ \t\n]+)[ \t]+{{VALUE}}
+~echo pass(?:word|phrase)[a-z-]*[= \t]+["']?(?:<\()?echo[ \t]+{{VALUE}}
+?~<<< <<<[ \t]*{{VALUE}}
+?-p{{SPACE}} (?:\A|[ \t\n])-[pP][ ][ \t]*{{VALUE}}
+~identified (?i:identified[ \t]+with[ \t]+[^ \t\n]+[ \t]+(?:by|as))[ \t]+{{VALUE}}
+?~auth \bAUTH[ \t]+(?:[^ \t\n]+[ \t]+)?{{VALUE}}
+?~passwd \b(?:openssl[ \t]+passwd|mkpasswd|htpasswd)\b[^\n|;]{0,300}?[ \t]{{VALUE}}[ \t]*(?:\n|\Z|[|;#])
+?--encrypt --encrypt[ \t]+{{VALUE}}
+?--encrypt --encrypt[ \t]+[^ \t\n]+[ \t]+{{VALUE}}
+~op:// \bop[ \t]+read\b[^\n]*op://[^\n]*\n[ \t]*([^ \t\n]{4,200})
+~pass,secret-tool \b(?:pass[ \t]+show|bw[ \t]+get[ \t]+password|secret-tool[ \t]+lookup)\b[^\n]*\n[ \t]*([^ \t\n]{4,200})
+~${ \$\{[A-Za-z0-9_]*(?i:pass|pwd|_pw|secret|token|key)[A-Za-z0-9_]*:?[-=]([^}\n]{4,100})\}
+~#left,links,right,rechts \b((?i:left|right|links|rechts)[ \t]+(?:to[ \t]+)?[0-9]{1,2}[ \t,]+(?:then[ \t]+)?(?i:left|right|links|rechts)[ \t]+(?:to[ \t]+)?[0-9]{1,2}[ \t,]+(?:then[ \t]+)?(?i:left|right|links|rechts)[ \t]+(?:to[ \t]+)?[0-9]{1,4})\b
+~#left,right \b([0-9]{1,2}[ \t]+(?:left|right)[ \t,]+(?:then[ \t]+)?[0-9]{1,2}[ \t]+(?:left|right)[ \t,]+(?:then[ \t]+)?[0-9]{1,2}[ \t]+(?:left|right))\b
+~#g- (?:\A|[^A-Za-z0-9_])G-([0-9]{6})[ \t]+is
+~"auth" "auth"[ \t]*:[ \t]*{{VALUE}}
+# Not commands, but people's own words around a code or a password that no name stands beside: "the shed opens with 4821", "tried Harbour79"
+~#suitcase,koffer,valise,maleta,valigia,luggage \b(?i:lock|slot|schloss|cadenas|candado|lucchetto)[ \t][^\n0-9]{0,20}(?i:suitcase|koffer|valise|maleta|valigia|luggage)(?:[ \t]+[^ \t\n0-9:,;.]{1,12}){0,2}[ \t:]+([0-9]{3,4}){{STOP}}
+~!#alarm \b(?i:alarm|alarme|alarma|alarmanlage)[ \t]+(?i:uit|aus|off|aan|an|on)[ \t]*:[ \t]*{{N46}}{{ON}}
+~#pin,code :[ \t]*{{N46}}[,;][^\n]{0,60}:[ \t]*[0-9]{4,6}[ \t]*\((?i:pins?|codes?)\)
+~#pin,code [0-9]{4,6}[,;][^\n]{0,60}:[ \t]*{{N46}}[ \t]*\((?i:pins?|codes?)\)
+?~%pw,pass \b(?i:pw|password|passwort|pass)["“„]([^ \t\n"“”„]{4,60})["”“]
+?~%pw \b(?i:pw)[_.]([A-Za-z]{4,}[^ \t\n"'`]{2,60}){{STOP}}
+~!#door,gate,alarm,garage,safe \b(?i:door|gate|alarm|garage|safe)[ \t]*/[ \t]*[A-Za-z]{2,12}[ \t]*:[ \t]*{{N46}}[ \t]*/
+?~%wifi,wlan,login,pw /[ \t]*(?i:wifi|wlan|login|pw)[ \t]*:[ \t]*[^ \t\n/]{4,40}[ \t]*/[ \t]*{{VALUE}}
+~#🔑,🔐 \b{{N46}}[ \t]*[🔑🔐]
+~#🔑,🔐 [🔑🔐][ \t:=]*{{N46}}{{ON}}
+~!#pin \b(?i:pin)[ \t]+(?i:is|was)[ \t][^\n0-9.;:\[]{1,40}[ \t]{{Y46}}{{STOP}}
+~!#restriction,parental,kids,guided,screen \b(?i:restrictions?|parental[ \t]controls?|kids[ \t]mode|guided[ \t]access|screen[ \t]time)(?:[ \t]+(?i:pin|code))?[ \t:]+{{Y46}}{{STOP}}
+~!#zugang,zutritt,toegang,acc \b(?i:zugang|zutritt|toegang|access|acc[èÈe]s|acceso)[ \t]+(?:[^ \t\n0-9:,;.]{2,20}[ \t]+){1,3}{{Y46}}{{STOP}}
+~!#card \b(?i:fuel|debit|credit|bank|cash)[ \t]?(?i:card)[ \t]+{{Y46}}{{STOP}}
+~!#installer \b(?i:installer)[ \t:]+{{N46}}{{STOP}}
+?~%= =[ \t]*[a-z]{2,15}\.[a-z]{2,15}/([a-z]{4,30}[1-9][0-9]{1,3}[!?#$%&]{0,2})(?:{{STOP}}|[ \t])
+~!#mit,met,avec,con [ \t](?i:mit|met|avec|con)[ \t]+(?:(?i:code|pin)[ \t]+)?{{N46}}[ \t]+(?i:aufmachen|aufschlie(?:ß|ss)en|abgeschlossen|abschlie(?:ß|ss)en|gesichert|gesperrt|[öÖ]ffnen|op[ \t]slot)
+~!#zugang,zutritt,toegang,acc \b(?i:zugang|zutritt|toegang|acc[èÈe]s|acceso)[ \t][^\n0-9]{0,30}[ \t](?i:mit|met|avec|con)[ \t]+{{N46}}{{ON}}
+~!#entre,entra,rein,binnen \b(?i:entrer|entrar|entrare|rein|binnen)\b[^\n]{0,40}?(?:,|[ \t](?i:c['’]est|es|ist|is|met|mit))[ \t]+{{N46}}{{STOP}}
+~#app \b(?i:app)[ \t]*:[ \t]*([0-9]{6}){{ON}}
+~!#karte,carte,pas,tarjeta \b(?i:ec[ \t-]?karte|bankkarte|kreditkarte|girokarte|carte[ \t]ble[uU]e|carte[ \t]bancaire|bankpas|betaalpas|pinpas|tarjeta)(?:[ \t]+(?i:de|van|von)?[^ \t\n0-9:,;.]{2,15}){0,2}[ \t]+{{Y46}}{{STOP}}
+~!#verlangt,veut,demande,pide,quiere,vraagt,drucker,automat,anlage (?:\b(?i:app|imprimante|impresora|printer|alarme|alarma?|tor|portail|puerta|deur|terminal|tablet|tablette|tableta)\b[^\n0-9]{0,30}[ \t](?i:verlangt|veut|demande|pide|quiere|vraagt)|(?i:drucker|automat|anlage)\b[^\n0-9]{0,30}[ \t](?i:will|verlangt))[ \t]+(?:(?i:den|die|le|el|la|de)[ \t]+)?(?:(?i:code|pin|c[óÓo]digo)[ \t]+)?{{N46}}{{ON}}
+?~%: :[ \t]*[a-z]{2,15}\.[a-z]{2,15},[ \t]+([a-z]{4,30}[1-9][0-9]{1,3}[!?#$%&]{0,2}){{STOP}}
+~!#pin,code \b(?i:pin|[a-zäöüß]{3,20}-?code)(?:[ \t]+[^ \t\n0-9:,;.]{2,20}){1,2}[ \t]+{{Y46}}{{STOP}}
+~!#phone,fono,foon,handy,vil,portable,ipad,tablet \b(?i:t[éÉe]l[éÉe]phone|tel[éÉe]fono|telefono|telefoon|handy|m[óÓo]vil|portable|ipad|tablet|tablette|tableta)(?:[ \t]+(?i:de|del|du|van|von|vom)[ \t]+[^ \t\n0-9:,;.]{1,15})?,?[ \t]+(?i:(?:c['’])?est|es|is|ist)[ \t]+(?:(?i:le|el)[ \t]+)?{{N46}}{{ON}}
+~!#code,pin [,;:(–-][ \t]*(?i:code|pin)[ \t]+{{N46}}{{ON}}
+~!#cl,llave,sleutel,schl,key,badge \b(?i:clefs?|cl[éÉe]s?|llaves?|sleutels?|schl[üÜ]ssel|keys?|badge)[ \t,][^\n0-9]{0,50}\b(?i:use|usar|usa|utiliser|utilise|gebruik|nimm|nutze|verwende|benutze)[ \t]+{{N46}}(?:{{ON}}|[ \t]+(?i:mientras|zolang|solange|en[ \t]attendant)\b)
+~!#code \b(?i:[a-zäöüß]{3,20}-?code)[ \t:=]+{{N46}}{{ON}}
+~!#entsperr,aufsperren,ausschalten,verrouill,ouvr,sactiver,sarmer,desactivar,desbloque,abr,ontgrendel,open,uitzetten,uitschakelen,binnen,entra,entre,rein,geht,gaat,marche,fonctionne,funciona,werkt,funktioniert,ffne (?:\b(?i:entsperr(?:en|t)|aufsperren|ausschalten|verrouiller?|ouvr(?:ir|e)|desactivar|desbloque(?:ar|a)|abr(?:ir|e)|ontgrendel(?:en|t)|open(?:en|t)?|uitzetten|uitschakelen|binnen|entra|entre|rein|geht|gaat|marche|fonctionne|funciona|werkt|funktioniert)|(?i:[öÖ]ffne(?:n|t)|d[éÉ](?:sactiver|sarmer|verrouiller?)))[ \t]+(?i:mit|avec|con|met)[ \t]+(?:(?i:le|el|de|dem|der|den|het|code|pin|c[óÓo]digo)[ \t]+){0,3}{{N46}}{{ON}}
+~!#tape,composer,composez,faire,faites,fais,saisi,marca,pulsa,pulse,teclea,teclee,introduc,toets,druk,tik,voer,tippe,drücke,wähle \b(?i:tap(?:er|ez|e)|compose[rz]|fai(?:re|tes|s)|saisi(?:r|ssez)|marcar?|puls(?:ar|a|e)|tecle(?:ar|a|e)|introduc(?:ir|e)|toets|druk|tik|voer|tippen?|dr[üÜ]cken?|w[äÄ]hlen?)[ \t]+(?:(?i:le|el|de|op|code|c[óÓo]digo)[ \t]+){0,2}{{N46}}{{ON}}
+~!#eingeben,tippen,cken,hlen,toetsen,invoeren,indrukken \b{{N46}}[ \t]+(?i:eingeben|(?:ein)?tippen|dr[üÜ]cken|w[äÄ]hlen|(?:in)?toetsen|invoeren|indrukken)\b
+~!#code,pin,digo,codice,clave,geheimzahl,slot,cadenas,candado (?i:\bpin|code|c[óÓo]digo|codice|clave|geheimzahl|slot|cadenas|candado)\b[^\n0-9.;:]{0,45}[ \t'’](?i:est|es|ist|is|sei|lautet|era|was|war)[ \t]+(?:(?i:le|el|de|now|still|jetzt|nu|maintenant|ahora|wieder|toujours|immer|nog)[ \t]+){0,2}{{N46}}{{ON}}
+~!#code,pin,digo,codice,clave,kinderslot,kindersicherung,control,contr (?i:\bpin|code|c[óÓo]digo|codice|clave|kinderslot|kindersicherung|control|contr[ôÔ]le)[ \t]+(?:(?i:parental|secret|secreto|segreto)[ \t]+)?(?i:de|du|del|der|des|van|von|vom|f[üÜ]rs?|pour|para|voor|della|di|am|an|im|in|op|en|dans|sur|at)[ \t]+(?:[^ \t\n0-9,;.]{1,20}[ \t]+){1,4}{{Y46}}{{STOP}}
+~!#geheimzahl,geheimcode,entsperrcode,pincode,parental,mero,num \b(?i:geheimzahl|geheimcode|entsperrcode|pincode|(?:code|control)[ \t]parental|n[úÚu]mero[ \t]secreto|num[éÉe]ro[ \t]secret)(?:[ \t]+[^ \t\n0-9,;.]{1,20}){0,5}[ \t:=]+{{N46}}{{STOP}}
+~!#digo,codice,code \b(?i:c[óÓo]digo|codice|code[ \t]+secret|code[ \t]+confidentiel)(?:[ \t]+(?i:secreto|segreto|nuevo|nuovo))?[ \t:=]+{{N46}}{{ON}}
+~#suitcase,koffer,valise,maleta,valigia,luggage \b(?i:suitcase|koffer|valise|maleta|valigia|luggage)[^\n0-9]{0,25}(?i:code|c[óÓo]digo|slot|schloss|kombination|combinaison|cadenas|candado|combo)[^\n0-9]{0,10}[ \t]([0-9]{3,4}){{STOP}}
+~!#gestellt,gesetzt,ndert,gezet,ingesteld,veranderd,puesto \b(?i:safe|tresor|handy|ipad|iphone|tablet|tablette|tableta|telefon|telefoon|t[éÉe]l[éÉe]phone|portable|m[óÓo]vil|kluis|slot|schloss|koffer|coffre|cadenas|candado|code|pin|clave)\b[^\n0-9]{0,30}[ \t](?i:auf|op|en|a|sur|naar)[ \t]+{{N46}}[ \t]+(?i:gestellt|gesetzt|umgestellt|ge[äÄ]ndert|gezet|ingesteld|veranderd|puesto)\b
+~!#ndert,chang,cambi,veranderd,gewijzigd,gezet,staat,steht,puest,ingesteld,eingestellt,régl,regl (?i:safe|tresor|\bhandy|ipad|iphone|tablet|tablette|tableta|telefon|telefoon|t[éÉe]l[éÉe]phone|portable|m[óÓo]vil|kluis|slot|schloss|caja[ \t]fuerte|koffer|coffre|coffre-fort|cadenas|candado|code|pin|clave)\b[^\n0-9]{0,30}(?i:ge[äÄ]ndert|chang[éÉe]e?|cambiad[oa]|cambi[óÓo]|veranderd|gewijzigd|gezet|staat|steht|puest[oa]|ingesteld|eingestellt|r[éÉe]gl[éÉe]e?)[ \t]+(?i:en|a|[àÀ]|naar|in|auf|op|sur)[ \t]+{{N46}}{{ON}}
+~!#cl,llave,sleutel,schl,key \b(?i:clefs?|cl[éÉe]s?|llaves?|sleutels?|schl[üÜ]ssel|keys?)[ \t][^\n0-9]{0,50},[ \t]*{{Y46}}{{STOP}}
+~!#code,pin,digo,codice,clave (?i:\bpin|code|c[óÓo]digo|codice|clave)\b[^\n0-9.:;]{0,40},[ \t]*{{Y46}}{{STOP}}
+~!#tablet,ipad,iphone,laptop,handy,vil,ordinateur,portable \b(?i:tablette|tableta|tablet|ipad|iphone|laptop|handy|m[óÓo]vil|ordinateur|portable)(?:[ \t][^ \t\n0-9:]{1,15}){1,3}[ \t]*[:=–—][ \t]*{{N46}}{{ON}}
+~!#code,pin,digo,codice,clave,geheimzahl (?i:\bpin|code|c[óÓo]digo|codice|clave|geheimzahl)\b[^\n0-9]{0,40}[ \t](?i:de|von|van|da)[ \t]+{{N46}}[ \t]+(?i:a|[àÀ]|auf|naar|zu|en)[ \t]+[0-9]{4,6}{{STOP}}
+~!#code,pin,digo,codice,clave,geheimzahl (?i:\bpin|code|c[óÓo]digo|codice|clave|geheimzahl)\b[^\n0-9]{0,40}[ \t](?i:de|von|van|da)[ \t]+[0-9]{4,6}[ \t]+(?i:a|[àÀ]|auf|naar|zu|en)[ \t]+{{N46}}{{STOP}}
+~!#como,comme,als,come \b{{N46}}[ \t]+(?i:como|comme|als|come)[ \t]+(?:[^ \t\n0-9,;.]{1,12}[ \t]+){0,2}(?i:pin|code|c[óÓo]digo|codice|clave|geheimzahl)
+?~%@ [^ \t\n@]+@[^ \t\n@]+\.[a-z]{2,}[ \t]+(?i:with|mit|and|und|avec|con)[ \t]+{{VALUE}}
+~#pin,passcode \b(?i:pin|passcode)[ \t]+(?i:of|for|from|vom|von|f[üÜ]r)[ \t]+(?:[A-Za-z'’]+[ \t]+){1,5}([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~!#locked,unlock,open \b(?i:locked|unlocks?|unlocked|opens?|opened)\b[^\n.,;0-9]{1,40}[ \t](?i:with|using)[ \t]+(?:(?i:code|pin)[ \t]+)?([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z)|[ \t]+(?i:for|and|or|then|if|when|until|after|before)\b)
+?~%db,redis,smtp,imap,mysql,postgres,mongo,ftp,mail,cloud,vpn (?:\A|[:,;\n])[ \t]*(?i:db|redis|smtp|imap|mysql|postgres|mongo|ftp|mail|cloud|vpn)[ \t]+{{VALUE}}(?:[ \t]*(?:[\n.,;!?)]|\Z))
+~%seed,factor,authenticator,totp \b(?i:seed|factor|authenticator|totp)\b[^\n]{0,30}?[ \t:]([A-Z2-7]{26,64})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#pin,code,combination \b(?i:pin|code|passcode|combination)[ \t]+(?i:to)[ \t]+{{N46}}{{ON}}
+~#pin,combination,combo,passcode \b(?i:pin|combination|combo|passcode)\b[^\n]{0,80}\b(?i:it|that)(?:['’]s|[ \t]+(?i:is|was))[ \t]+([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#code \b(?i:the|her|his|their|our|my)[ \t]+(?i:code)[ \t]+([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+?~%wifi,wlan,pass,pw,login \b(?i:wifi|wlan|password|pw|passphrase|login)\b[^\n]{0,80}?\b(?i:it|that)(?:['’]s|[ \t]+(?i:is|was))[ \t]+(?:(?i:now)[ \t]+)?{{VALUE}}
+?~%one \b(?i:old|new|other|second|first)[ \t]+(?i:one)[ \t]*\(([^ \t\n()`]{6,60})\)
+~#phone \b(?i:phone)[ \t]*:[ \t]*([0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#pin,code,combination \b(?i:pin|code|passcode|combination)\b[^\n]{0,40}\b(?i:reset|changed|set|switched)[ \t]+(?i:it[ \t]+)?(?i:to)[ \t]+([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+?~%wifi,wlan \b(?i:wifi|wlan)[ \t]+(?i:for|f[üÜ]r)[ \t]+[A-Za-z]{2,20}[ \t]+{{VALUE}}
+~#tablet,ipad \b(?i:tablet|tablette|tableta|ipad)[ \t]+([013-9][0-9]{3}|2[1-9][0-9]{2}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#code \b(?i:code),[ \t]+([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~%key,token,secret \b(?i:api[ _-]?key|token|secret)[ \t]+(?i:for|to|of)[ \t]+(?:[A-Za-z0-9.-]+[ \t]+){1,5}([0-9a-f]{32,}|[A-Za-z0-9_]*(?:[a-z][0-9]|[0-9][A-Z])[A-Za-z0-9_]{22,})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+?~pw,pass,wifi,wlan,kennwort \b(?i:pw|password|passwort|passcode|kennwort|wifi|wlan)\b[^\n]{0,60}\?[^\n]{0,5}\n[ \t>]*(?:[^\n: \t]{1,20}:[ \t]*)?(?:(?i:it's|its|is|still|now|sure,?|yes,?|no,?)[ \t]+)?{{VALUE}}
+?~%-,–,| (?:\A|\n)[ \t>*-]*[A-Za-z][A-Za-z0-9.]{1,20}[ \t]+[-–|][ \t]+[a-z][a-z0-9._@-]{1,30}[ \t]+[-–|][ \t]+([A-Za-z]{4,30}[1-9][0-9]{1,3}[!?#$%&]{0,2})(?:[ \t]*(?:[\n.,;!?)|]|\Z))
+~verbal,voice,phone,hotline,telephone \b(?i:verbal|voice|phone|hotline|telephone)[ \t]+(?i:password|word|phrase|passphrase)[ \t:]+["“]([^"”\n]{4,60})["”]
+~!#use,type,enter,press \b(?i:or|just|then|please)[ \t]+(?i:use|type|enter|press)[ \t]+([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#pin \b(?i:pin)[ \t]*[\[<({_.…?!:>/=~|-]{1,4}[ \t]*([0-9]{4}|[0-9]{6})(?:[^0-9A-Za-z-]|\Z)
+~#pin \bPIN([0-9]{4}|[0-9]{6})(?:[^0-9A-Za-z-]|\Z)
+~#pin \b(?i:pin)[ \t]+(?i:new|old|neu|alt|now)[ \t:]+([0-9]{4}|[0-9]{6})(?:[^0-9A-Za-z-]|\Z)
+~#pin \b(?i:pin)[ \t]+(?i:new|neu|now|old|alt)[ \t:]+[0-9]{4,6}[ \t,;/]+(?i:old|alt|new|neu|was)[ \t:]+([0-9]{4}|[0-9]{6})(?:[^0-9A-Za-z-]|\Z)
+~#code \b(?i:code)[ \t]*[>/…~\[<{]{1,2}[ \t]*([0-9]{4}|[0-9]{6})(?:[^0-9A-Za-z-]|\Z)
+?~%(,[ [(\[][ \t]*[a-z][a-z0-9_.-]{1,30}[ \t]?[/:,][ \t]?([a-z]{4,20}[1-9][0-9]{1,3}|[A-Z]{4,14}[0-9]{2,4}[a-z]{4,14})[ \t]*[)\]]
+~%2fa,mfa,backup,guard,recovery,rescue \b(?i:2fa|mfa|backup|guard|recovery|rescue)(?:[ \t]+(?i:backup|codes?|key))?[ \t:]+([0-9a-f]*[a-f][0-9a-f]*-[0-9a-f]{4,5}|[0-9]{4,5}-[0-9a-f]*[a-f][0-9a-f]*)(?:[ \t]*(?:[\n.,;!?)]|\Z))
+?~%master,admin,root \b(?i:master|admin|root)[ \t]*[:=][ \t]*{{VALUE}}
+?~%with,mit,and,und \b(?i:try|as|user|login|use|in|and)[ \t]+[a-z][a-z0-9._-]{1,30}[ \t]+(?i:with|mit|and|und)[ \t]+{{VALUE}}
+?~%ssh,sftp,scp \b(?i:ssh|sftp|scp)[ \t]+[^ \t\n@]+@[^ \t\n]+[ \t]*[(,:–-]+[ \t]*(?:(?i:pw|pass|password)[: \t]+)?{{VALUE}}
+?~%/ (?:[:,;][ \t]*|[ \t\n])[a-z][a-z0-9_.@-]{1,30}[ \t]+/[ \t]+([a-z]{4,30}[1-9][0-9]{1,3})(?:[ \t]*(?:[\n.,;!?)]|\Z))
+~#combo,combination \b(?i:combo|combination)[ \t:]+([0-9]{3})(?:[ \t]*(?:[\n.,;!?)]|\Z))
+~#iphone,ipad,tablet,phone,laptop \b(?i:iphone|ipad|tablet|phone|laptop)[ \t]+(?i:screen|lock|passcode|unlock)[ \t:]+([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#homekit,matter,setup,pairing \b(?i:homekit|matter|setup|pairing)\b[^\n]{0,20}?[ \t:]([0-9]{3}-[0-9]{2}-[0-9]{3}|[0-9]{4}-[0-9]{3}-[0-9]{4})\b
+~#code \b(?i:code)[ \t]+([0-9]{4}|[0-9]{6})[ \t]+(?i:then)\b
+~#pin,code,combination,combo \b(?i:pin|code|combination|combo|passcode)\b[^\n]{0,60}\b(?i:one)(?:[ \t]+(?i:is|was)[ \t]+|:[ \t]+|['’]s[ \t]+|[ \t]+\()([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)]|\Z))
+~!#try,tried \b(?i:try|tried)[ \t]+(?:(?i:code|pin)[ \t]+)?([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)]|\Z))
+?~%2fa,mfa,backup,guard,recovery,rescue \b(?i:2fa|mfa|backup|guard|recovery|rescue)(?:[ \t]+(?i:backup|codes?|key))?[ \t:]+([A-Za-z0-9]{12,20})(?:[ \t]*(?:[\n.,;!?)]|\Z))
+?~%pw,pass \b(?i:pw|passwort|password|pass)[ \t]+(?i:for|of|from|f[üÜ]r|f[üÜ]rs|vom)[ \t]+[A-Za-z]{2,20}[ \t]+{{VALUE}}(?:[ \t]*(?:[\n.,;!?)]|\Z))
+?~%1,2,3,4,5,6,7,8,9,0 (?:\A|\n)[ \t]*(?:[-*][ \t]+)?[A-Z][A-Za-z.]{2,20}[ \t]+[a-z][a-z0-9._-]{1,20}[ \t]+([a-z]{4,20}[1-9][0-9]{1,3}[!$#%&]{0,2}|[A-Z][a-z]{3,14}[A-Z][a-z]{3,14}[0-9]{2,4})[ \t]*(?:\n|\Z)
+?~%code,key \b(?i:gift|card|voucher|activation|licen[cs]e|redeem)[^\n]{0,20}\b(?i:code|key)[ \t:]+([A-Za-z0-9-]{10,30})(?:[ \t\n.,;:!?)"'`*<|\]}]|\Z)
+~#safe,lock,combo,combination \b([1-9][0-9]-(?:1[3-9]|[2-9][0-9])-[0-9]{1,2})\b[^\n]{0,40}\b(?i:safe|lock|padlock|locker|combination|combo)\b
+?~%typed,entered,tried,used \b(?i:typed|entered|tried|used)[ \t]+(?:(?i:in)[ \t]+)?{{VALUE}}[ \t]+(?i:and|but|as|for|on|at)\b
+?~%breach,leak,pwned,hacked,compromised (?:\A|[ \t\n\"'`(])([^ \t\n\"'`()/:]{6,40})[\"'`)]?[ \t]+(?i:was|is|got|has[ \t]been|leaked)\b[^\n]{0,30}\b(?i:breach|breached|leak|leaked|leaks|pwned|hacked|compromised)
+?~%base64 \becho[ \t]+(?:-n[ \t]+)?["']?([^ \t\n"'|]{6,60})["']?[ \t]*\|[ \t]*base64
+?~%base64 \bbase64[ \t]+(?:of|for)[ \t]+{{VALUE}}
+?~%secret \b(?i:secrets?)\b[^\n→]{0,60}→[ \t]*{{VALUE}}
+~#pin \b(?i:pin)[ \t]+[A-Za-z]{3,14}[ \t]+([0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#pin \b(?i:pin)[ \t]+[A-Za-z]{3,14}[ \t]+[0-9]{6},?[ \t]+(?:and[ \t]+)?[A-Za-z]{3,14}[ \t]+([0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#pin,code,combination \b(?i:pin|code|combination)\b[^\n]{0,60}\b(?i:set|chose|chosen|picked)[ \t]+(?:(?i:it)[ \t]+(?i:to)[ \t]+)?([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+?~%pw,pass,psk \b(?i:pw|pass|password|passphrase|psk)[ \t]*[:=][ \t]*(?i:probably|maybe|perhaps|likely|still|now|currently|either|try|was|is|it's|mostly|usually)[ \t]+{{VALUE}}
+?~%pw,pass \b(?i:pw|pass|password)[ \t]+(?i:old|new|alt|neu|current|next)[ \t:=]+{{VALUE}}
+?~%vpn,account,portal,panel,login,backend,dashboard,app,cam,nvr (?:\A|[ \t\n("'`*>])(?i:app|cam|camera|nvr|vpn|account|portal|panel|login|backend|dashboard)\b[ \t]*(?:[0-9]{3,10}[ \t]*)?[(:/–-]?[ \t]*((?:[A-Za-z0-9]{0,3}[A-Za-z]{2}|[a-z]+[0-9])[^ \t\n()/:,;]{4,40})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~!#asks,asked,asking,wants \b(?i:it|[a-z]*pad|gate|door|locks?|safe|alarm|app|phone|tv|screen|panel|cent(?:re|er)|terminal|machine|box|garage|barrier|lift|intercom|printer|scanner|disk|computer|laptop|tablet|page|site|login|hotline|shed|locker)\b[^\n0-9]{0,30}?\b(?i:asks|asked|asking|wants)[ \t]+(?:(?i:for)[ \t]+)?([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#kod,cod,códig,kood,код,验证码,驗證碼,コード,인증번호 (?i:c[óÓo]digo|codice|\b[Kk]ode?|[Kk]oodi(?:si)?|best[äÄ]tigungscode|code[ \t]de[ \t]retrait|код|Код|КОД|验证码|驗證碼|コード|인증번호)[^\n0-9]{0,25}([0-9]{6})(?:[ \t]*(?:[\n.,;!?)。]|\Z)|[ \t]+[a-zA-Z])
+~#verification,verify \b(?i:verification|verify)[ \t]*[:=–—-][ \t]*([0-9]{6})(?:[ \t]*(?:[\n.,;!?)。]|\Z)|[ \t]+[a-zA-Z])
+~#pin \b(?i:pin)[ \t]?#[ \t:]*([0-9]{4}|[0-9]{6})\b
+~%licence,license \b(?i:licen[cs]e)(?:[ \t](?i:key))?[ \t]?[:=]?[ \t]?([0-9a-f]{32,64}|[A-Za-z0-9]{32,64})(?:[ \t\n.,;:!?)"'`*<|\]}]|\Z)
+~%rollbar,wandb,honeycomb,pagerduty,opsgenie,bugsnag,relic,datadog,radarr,sonarr,prowlarr,mapbox,openweather,weather,algolia,sendgrid,mailgun,mixpanel,amplitude,segment,twilio,deepl,serpapi,tavily,elevenlabs,pinecone,cohere,mistral,airtable,figma,linear,asana,trello,zapier,plex,jellyfin,immich \b(?i:rollbar|wandb|honeycomb|pagerduty|opsgenie|bugsnag|new[ ]?relic|datadog|radarr|sonarr|prowlarr|mapbox|openweather|weather|algolia|sendgrid|mailgun|mixpanel|amplitude|segment|twilio|deepl|serpapi|tavily|elevenlabs|pinecone|cohere|mistral|airtable|figma|linear|asana|trello|zapier|plex|jellyfin|immich)(?:[ \t]+(?i:api|key|token|secret|post_server_item))?[ \t]*[:=]?[ \t]*([0-9a-f]{32,64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[A-Za-z0-9_-]*[0-9][A-Z][A-Za-z0-9_-]{20,64})(?:[ \t\n.,;:!?)"'`*<|\]}]|\Z)
+~!#ipad,iphone,tablet,phone,tv,laptop \b(?i:ipad|iphone|tablet|phone|tv|laptop)[ \t]+(?i:to|is)[ \t]+([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~!#admin,menu,service,setup,settings \b(?i:admin|menu|service|setup|settings)\b[^\n]{0,40}?(?:[>→]|,?[ \t]+then)[ \t]*([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#changed,reset,switched,set,updated (?i:\b(?:changed|reset|switched|set|updated)\b[^\n]{0,20}\b(?:alarm|gate|door|safe|keypad|lock|shed|garage|padlock)\b[^\n0-9]{0,20}\bfrom)[ \t]+([0-9]{4}|[0-9]{6})[ \t]+to[ \t]+[0-9]{4,6}(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#changed,reset,switched,set,updated (?i:\b(?:changed|reset|switched|set|updated)\b[^\n]{0,20}\b(?:alarm|gate|door|safe|keypad|lock|shed|garage|padlock)\b[^\n0-9]{0,20}\bfrom)[ \t]+[0-9]{4,6}[ \t]+to[ \t]+([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+?~%pass,pw,psk \b(?i:password|pw|passwd|passphrase|psk|pwd|passcode)\b[^\n]{0,30},[ \t]+(?:(?i:it)[ \t]+)?(?i:now|is|its|it's|so)[ \t]+{{VALUE}}
+?~%sed \bsed\b[^\n]{0,40}?s/([^/\n\\(){}]{6,60})/
+?~%sed \bsed\b[^\n]{0,40}?s/[^/\n]*/([^/\n\\(){}]{6,60})/
+~#tan \b[a-zA-Z]{2,8}TAN[ \t:=]+([0-9]{6})\b
+~#r,l (?:\A|[ \t\n:(])([RL][0-9]{1,2}[ \t,-]+[RL][0-9]{1,2}[ \t,-]+[RL][0-9]{1,2})(?:[ \t\n.,;:!?)"'`*<|\]}]|\Z)
+~#combo,combination,padlock,locker \b(?i:combo|combination|padlock|locker)\b[^\n0-9]{0,15}([0-9]{1,2}[ \t,/.-]+[0-9]{1,2}[ \t,/.-]+[0-9]{1,2})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#safe,lock,vault \b(?i:safe|lock|vault)(?:[ \t]+(?i:numbers?|combination|code))?(?:[ \t]+(?i:is|are))?[ \t:]+([0-9]{1,2}[ \t,-]+[0-9]{1,2}[ \t,-]+[0-9]{1,2})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#code (?i:abhol|[öÖ]ffnungs|eingangs|zugangs|zutritts|sicherheits|freischalt|entsperr|aktivierungs|best[äÄ]tigungs|ger[äÄ]te|eltern|notfall|access|entry|door|gate|unlock|pickup|pick-up|service|guest|staff)code[ \t:=]+([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)]|\Z)|[ \t]+(?i:for|until|till|then|and|or|bis|und|y|hasta)\b)
+~#pin,code \b([0-9]{4}|[0-9]{6})[ \t]+(?i:pin|passcode)(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#clave,geheimzahl,geheimnummer \b(?i:clave|geheimzahl|geheimnummer)[ \t:=]+(?i:es[ \t]+|ist[ \t]+)?([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)]|\Z)|[ \t]+(?i:for|until|till|then|and|or|bis|und|y|hasta)\b)
+?~%.zip,.7z,.rar,.pdf,.kdbx,.xlsx,.docx \.(?i:zip|7z|rar|pdf|kdbx|docx|xlsx)[ \t]*[(:–—-][ \t]*(?:(?i:pw|pass|password)[: \t]+)?{{VALUE}}
+~#code,pin \b([0-9]{4}|[0-9]{6})[ \t]+(?i:as|for)[ \t]+(?:(?i:the|a|his|her|their|our|my)[ \t]+)?(?:[A-Za-z]+[ \t]+)?(?i:code|pin|passcode)\b
+?~%vpn,login,user,account,smb,nas,ssh,ftp,portal,email,mail (?i:\b(?:vpn|login|user|account|smb|nas|ssh|ftp|portal|e?mail)\b)[^\n]{0,30}?[ \t:][A-Za-z0-9@._-]{2,40}[ \t]+\+[ \t]+{{VALUE}}
+?~%smb,ssh,ftp,sftp,vnc,rdp,webdav,imap,smtp \b(?i:smb|ssh|s?ftp|vnc|rdp|webdav|imap|smtp)[ \t]+[a-z][a-z0-9@._-]{1,30}[ \t]+([a-z]{4,20}[1-9][0-9]{1,3}[!?*#$%&]{0,2})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+?~%wifi,wi-fi,wlan \b(?i:wifi|wi-fi|wlan)[ \t]+[A-Za-z0-9_-]{2,30}[ \t,:/]+{{VALUE}}
+~#unlock \b([0-9]{6})[ \t]+(?:(?i:to)[ \t]+)?(?i:unlocks?)\b
+~!#lock,open \b(?i:locked|unlocks?|unlocked|opens?|opened)[ \t]+(?i:with|by|using|via)[ \t]+(?:(?i:code|pin)[ \t]+)?([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z)|[ \t]+(?i:for|and|or|then|if|when|until|after|before)\b)
+~#unlock,entsperr,verrouill,bloque \b(?i:unlock|entsperren|d[éÉ]verrouiller|desbloquear)(?:[ \t]+(?i:is|with|code|pin)|:)?[ \t]+([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+?~%prompt,asks,asked \b(?i:prompted|prompts|asks|asked)\b[^\n]{0,40}?\b(?i:enter|type|use|put|give|say)[ \t]+(?:(?i:it|in)[ \t]+)?{{VALUE}}
+?~%: \b(?i:is|use|with|login|creds|try|as|basic|auth|user|account)[ \t]+[a-z][a-z0-9._-]{1,30}:([^ \t\n:"'`|;<>/]{6,60})(?:[ \t\n,;)]|\Z)
+~#seconds,secs \b(?i:seconds|secs)[ \t]+(?i:to|and)[ \t]+(?i:enter|type|press|punch[ \t]in|key[ \t]in)[ \t]+([0-9]{4,8})\b
+?~%pass,pw \b(?i:pass(?:word|phrase|code)?|pw|pwd)\b[^\n()]{0,30}[ \t]\(([^ \t\n()`]{6,60})\)
+~#gate,alarm,safe,keypad \b(?i:gate|alarm|safe|keypad)/([0-9]{4,6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#briefcase,suitcase,case (?i:\b(?:briefcase|suitcase|case)\b)[^\n]{0,20}?\b(?i:left)[ \t:]+([0-9]{3})\b
+~#briefcase,suitcase,case (?i:\b(?:briefcase|suitcase|case)\b)[^\n]{0,40}?\b(?i:right)[ \t:]+([0-9]{3})\b
+~#pin (?:\b(?i:pin)|PIN)\b[^\n0-9]{0,30}(?:[,:(–-]|\b(?:says|said|reads|shows|use|is|was|it's)\b)[ \t]*([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+?~%- (?:\A|[^A-Za-z0-9-])((?:[A-Z0-9]{5}-){3,6}[A-Z0-9]{5})(?:[^A-Za-z0-9-]|\Z)
+?~%log,sign \b(?i:log|logged|sign|signed)[ \t-]?(?i:in)\b[^\n]{0,40}?[ \t](?i:with|using|via)[ \t]+(?:[^ \t\n]{2,40}[ \t]+(?i:and)[ \t]+)?{{VALUE}}
+?~pass,pw,pwd (?i:user(?:[ ]?name)?|login|name)[ \t]*[/|:,;][ \t]*(?i:pass(?:word)?|pwd?)[ \t]*\n[ \t]*[^\n:/|,;]{1,40}?[ \t]*[/|:,;][ \t]*{{VALUE}}
+?~%admin,root,login \b(?i:admin|root|administrator|login|logins)[ \t]*\(([^ \t\n()]{6,60})\)
+~%secret,seed \b(?i:seed|secret)[ \t:=]+([A-Z2-7]{16,64})(?:[ \t\n.,;:!?)"'`*<|\]}]|\Z)
+~%rtmp:,rtmps: \brtmps?://[^ \t\n/]+/(?:[^ \t\n/]+/)*([A-Za-z0-9_-]{16,})(?:[ \t\n.,;)"']|\Z)
+~#use,enter \b(?i:use|enter)[ \t]+([0-9]{4,8})[ \t]+(?i:to|as)[ \t]+(?i:verify|sign|log|confirm|reset|your|complete)\b
+~code?,pin?,combo?,combination? (?i:code|pin|combo|combination)\?[ \t]*(?:\n[ \t>]*)?(?:[A-Za-z]{1,20}:[ \t]*)?([0-9]{4,8}[#*]?)[ \t]*(?:\n|\Z)
+ldap \bldap[a-z]+\b[^\n|;]{0,300}?[ \t]-w[ \t]+{{VALUE}}
+~#tablet,ipad,iphone,laptop \b(?i:tablet|ipad|iphone|laptop)(?:[ \t][a-zA-Zäöü']+){0,3}[ \t]*[:=–—][ \t]*([0-9]{4}|[0-9]{6})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+?~%protected,encrypted,locked \b(?i:protected|encrypted|locked)(?:[ \t]*[,:(-][ \t]*|[ \t]+)(?i:with|by|using|use|via)[ \t:]+{{VALUE}}(?:[ \t\n.,;:!?)"'`*<|\]}]|\Z)
+?~%/,: (?:[:,(|\[][ \t]*|[ \t:])[a-z][a-z0-9_.-]{1,30}(?:[ \t]?/[ \t]?|:)([A-Z][a-z]{3,14}(?:[!@#$%&*.-]?[A-Z][a-z]{2,14})?[!@#$%&*]?[0-9]{2,6}[!?#$%&]{0,2}|[A-Z][a-z]{3,14}[.][A-Z][a-z]{3,14}[0-9]{1,4}|(?:[a-z]+[0-9]|[0-9][a-z])[a-z0-9]*_[A-Z][a-z]{3,14}|[0-9][A-Z][a-z]{3,14}[0-9]{1,4}|[a-z]{4,30}[0-9]{2,6}[!?#$%&]{1,2})(?:[ \t\n,;)\]"']|\Z)
+?~🔑,🔐 [🔑🔐][ \t:=]*{{VALUE}}
+?~%admin,root \b(?i:admin|root|administrator)[ \t]?/[ \t]?([A-Za-z0-9][^ \t\n"'`|;<>/]{5,60})(?:[ \t\n,;)]|\Z)
+~%access \b(?i:access)[ \t:=]+([A-Za-z0-9]{16,24})[ \t,;/]+(?i:secret)\b
+~%secret,key \b(?i:key|secret)[ \t]+\(?(?i:hex|base64|raw)\)?[ \t:=]+([A-Za-z0-9+/]{24,}={0,2})(?:[ \t\n.,;:!?)"'`*<|\]}]|\Z)
+?~%user,login,portal,account,controller,console (?:\A|[ \t\n("'`*>])(?i:user(?:[ ]?name)?|login|portal|account|controller|console)[ \t:]+[a-z0-9][^ \t\n:]{1,39}(?:,?[ \t]+(?i:then|and|and[ \t]then|with)[ \t]+|,[ \t]+|[ \t]+)((?:[A-Z]?[a-z]{4,14}|[A-Z][a-z]{3,14}[@._-]?[A-Z][a-z]{3,14}|[A-Z]{4,14}|[0-9][A-Z][a-z]{3,14})[@._-]?[0-9]{1,4}(?:[a-z]{4,14}|[!?#$%&]{0,2})|(?:[a-z]+[0-9]|[0-9][a-z])[a-z0-9]*_[A-Z][a-z]{3,14}|[A-Za-z0-9]*[A-Za-z][0-9]+[A-Za-z][A-Za-z0-9]*[!$%&+?][^ \t\n]*)(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~%secret,token,key,passphrase,password \b(?i:secret|token|key|passphrase|password)[ \t]+(?i:for|to|of|in|on)[ \t]+(?:[A-Za-z0-9.-]+[ \t]+){0,3}[A-Za-z0-9.-]+(?:,|[ \t]-|[ \t]–)[ \t]*([0-9a-f]{32,}|[A-Za-z0-9_+/-]*(?:[a-z][0-9]|[0-9][a-zA-Z])[A-Za-z0-9_+/-]{18,}=*)(?:[ \t\n.,;:!?)"'`*<|\]}]|\Z)
+~%reddit,u/ \bu/[A-Za-z0-9_-]{2,30}[ \t,:]+((?:[A-Z][a-z]+[0-9]{3,6}|[^ \t\n]*[A-Za-z][0-9]+[A-Za-z][^ \t\n]*)[!?*#$]?)(?:[ \t\n.,;:!?)"'`*<|\]}]|\Z)
+~%bitlocker,filevault,recovery (?i:\b(?:bitlocker|filevault|recovery)\b)[^\n]{0,40}?[ \t:]([A-Z0-9]{4,6}(?:-[A-Z0-9]{4,6}){3,7})(?:[ \t\n.,;:!?)"'`*<|\]}]|\Z)
+~!#luggage,koffer,suitcase,briefcase,cash,lock,schloss,cadenas,candado,lucchetto,cadeado (?i:\b(?:(?:luggage|suitcase|briefcase|koffer|cash[ \t]?box)(?:[ \t]lock)?|(?-i:[A-Za-z]+)[ \t]lock|[a-z]*schloss|cadenas|candado|lucchetto|cadeado)\b)(?:[^\n]{0,40}?(?:\b(?i:to|is|code|combo|combination)|:|,))?[ \t]+([0-9]{3,4})(?:[ \t]*(?:[\n.,;!?)"'`*<|\]}]|\Z))
+~#lock,safe,caja,cadenas,candado,slot,schloss,lucchetto,cadeado,schrank,tresor,kluis,sejf,cassaforte,coffre,chest,cabinet,cupboard,drawer,mailbox (?i:\b(?:locker|padlock|lock|safe|caja[ \t]fuerte|cadenas|candado|lucchetto|cadeado|[a-zäöüß]*(?:slot|schloss)|[a-z]*kluis|tresor|sejf|cassaforte|coffre|chest|cabinet|cupboard|drawer|mailbox|[a-zäöüß]*(?:schrank|tresor))\b)[^\n]{0,30}?(?:(?:[→:=(]|[ \t](?i:is|to|at|opens))[ \t]*([0-9]{1,2}-[0-9]{1,2}-[0-9]{1,2})|[ \t]([1-9][0-9]-(?:1[3-9]|[2-9][0-9])-[0-9]{1,2}))\b
+~%$,!,#,&,% (?:\A|[ \t\n"'`:=>*|])([a-z]{6,30}[0-9]{2,6}[$!#&%]{1,2})(?:[ \t\n"'`),;|]|\Z)
+~#host \b(?i:host[ -]key|hostkey)[ \t]*(?:[:=]|(?i:is))?[ \t]*([0-9]{6})\b
+~#turn \b(?i:turn(?:s|ed)?)[ \t]+(?:(?i:it|the[ \t]+dial|the[ \t]+knob|dial|knob)[ \t]+)?(?i:to[ \t]+)?([0-9]{1,2}-[0-9]{1,2}-[0-9]{1,2})\b
+~#keypad \b(?i:keypad)[ \t]+(?i:to|is|now|takes|wants|uses|says)[ \t]+([0-9]{4,8}[#*]?)(?:[ \t]*(?:[\n.,;!?)]|\Z)|[ \t]+(?:to|on|and|then|for|if|when|at|or|with|before|after|in)\b)
+~#keypad,panel,lockbox,safe,intercom,padlock,gate,door,entrance,barrier \b(?i:use|with|is|try|via|takes|to|enter|press|type|call|ring|buzz|dial|key[ \t]in)[ \t]+([0-9]{4,8}[#*]?)[ \t]+(?i:on|at|in|into|for|with|from)[ \t]+(?i:the|our|their|his|her|that)[ \t]+(?:[A-Za-z]+[ \t]+){0,2}(?i:keypad|panel|lockbox|key[ \t]safe|intercom|padlock|gate|front[ \t]door|back[ \t]door|main[ \t]door|entrance|barrier)
+~#enter,press,type,dial,punch,key,tap (?i:\b(?:keypad|kiosk|intercom|lockbox|padlock|turnstile|elevator|lift|alarm|gate|safe|vault|door|locker|key[ ]?safe|garage|panel|button|screen)s?\b)[^\n]{0,80}?\b(?i:enter|press|type|dial|punch|key|tap)(?:[ \t]+(?i:in))?[ \t]+((?:[013-9][0-9]{3}|2[1-9][0-9]{2}|[0-9]{5,8})[#*]?)(?:[ \t]*(?:[\n.,;!?)]|\Z)|[ \t]+(?:to|on|and|then|for|if|when|at|or|with|before|after|in)\b)
+~#gate,door,alarm,garage,safe,keypad,lock,entry,entrance,unit,shed,apartment,flat,building (?i:\b(?:apartment|flat|building|gate|door|alarm|garage|safe|keypad|lock|entry|entrance|unit|shed)\b)[ \t:]+(?:[A-Za-z]+[ \t:]+){0,2}([0-9]{4,8}[#*])(?:[ \t\n.,;)]|\Z)
+?~%takes,accepts,wants,expects \b(?i:takes|accepts|wants|expects)[ \t]+{{VALUE}}[ \t]+(?i:for|as)[ \t]+(?:(?i:the|its|a)[ \t]+)?(?i:root|admin|sudo|login|user|password|passwd|passphrase|ssh|access|everything|now)\b
+?~%network,wifi,wi-fi,wlan,router (?i:\b(?:network|wi-?fi|wlan|router)\b)[^\n]{0,30}?[ \t](?i:from)[ \t]+{{VALUE}}[ \t]+(?i:to)\b
+?~%network,wifi,wi-fi,wlan,router (?i:\b(?:network|wi-?fi|wlan|router)\b)[^\n]{0,30}?[ \t](?i:from)[ \t]+[^ \t\n]+[ \t]+(?i:to)[ \t]+{{VALUE}}
+
+[pattern LOGIN low]
+\b(?:log(?:ged)?[ \t-]?ins?|basic[ \t]auth|zugangsdaten|anmeldedaten|identifiants?|credenciales|credenziali|credenciais|inloggegevens|konto|sign[ \t-]?in|credentials?|creds|accounts?|user(?:name)?/pass(?:word)?|user(?:name)?[ \t]*(?:and|&|\+)[ \t]*pass(?:word)?)\b["'`*_]{0,3}(?:{{GAP}}(?:for|of|to|on|at|in)(?:{{GAP}}{{WORD}}){1,5}?)?(?:[ \t]*[:=|–-]+)?
+(?:{{GAP}}(?:is|are|with|as|user|via|now))*(?:{{GAP}}|[ \t]*)["'`*(]{0,3}([a-z0-9_.@+-]{1,60})(?:[ \t]*(/|:|\||,)[ \t]*|[ \t]+)["'`*]{0,3}([^ \t\n"'`]{4,200})
+[pattern DRIVE_KEY]
+[0-9]{6}(?:-[0-9]{6}){7}
+[pattern LONG_NUMBER]
+[0-9][0-9 -]{9,}[0-9]
+[pattern CARD]
+[3-6][0-9]{3}(?:[ -]?[0-9]{4}){3}|3[47][0-9]{2}[ -]?[0-9]{6}[ -]?[0-9]{5}
+[pattern CARD_WORD low]
+card|visa|amex|credit|debit|maestro|american express
+
+# Base64, hex and long random words
+[pattern RUN]
+[A-Za-z0-9+/_-]{16,}={0,2}
+[pattern BASE32]
+[A-Z2-7]{16,}
+[pattern SMALL_RUN]
+[a-z]{5,}
+# the base64 around a place
+[pattern AROUND]
+[A-Za-z0-9+/]*\Z
+[pattern AFTERWARDS]
+[A-Za-z0-9+/]*
+[pattern HEX]
+(?:[0-9a-fA-F]{2})+
+[pattern BEHIND]
+["'`*_)]{0,3}[ \t]*(?:is|was|[:=|@#/,-])?[ \t]*["'`(<]{0,3}\Z
+[pattern EXPLAINED low]
+(?:\b(?:sha[0-9]{0,3}|md5|blake[0-9a-z]*|base64,?|commit|rev|revision|id|ids|uid|uuid|guid|cid|hash|digest|checksum|fingerprint|etag|integrity|public|pub|pubkey[0-9]{0,4}|address|addr|tx|txid|block|nonce|ref|image|sheet|doc|file|folder|video|channel|playlist|h1|version|build|serial)
+|ssh-[a-z0-9]+|ecdsa-[a-z0-9-]+){{BEHIND}}
+[pattern NAMED_ID]
+(?:[a-z]I[dD]|[A-Za-z]_(?:id|ID)|Hash|_hash|_sha|_digest|_uid){{BEHIND}}
+[pattern SHORT_END]
+[ \t]*\n[ \t>]*([A-Za-z0-9+/_-]{2,}={1,2})[ \t]*(?:\n|\Z)
+[pattern PAIR_ONLY]
+[A-Za-z0-9_.@-]{2,40}:[^ \t\n:]{4,200}

@@ -1,0 +1,34 @@
+## round thirty-eight
+{"service":"nas","user":"ann","port":5000}
+{"wifi":{"ssid":"KilnNet","channel":11}}
+{"pin": null}
+{"door": 1204}
+{"credentials": "include"}
+"passwords": []
+tokens = ["the", "kiln", "is", "warm"]
+api_keys: []
+[credentials]⏎helper = store
+[default]⏎region = eu-west-1
+<user>ann</user><role>admin</role>
+<Password></Password>
+<string name="app_name">Kiln</string>
+<key>port</key><string>5000</string>
+<input name="pw" type="password">
+<td>password</td><td>required</td>
+<li>wifi password: ask Ann</li>
+&page=2&next=/
+DATABASE_URL="postgresql://db1:5432/kiln"
+REDIS_URL=redis://cache1:6379
+mysql://localhost/kiln
+http_proxy=http://proxy1:3128
+ldap bind cn=admin,dc=kiln
+sasl.mechanism=PLAIN
+kafka: 3 brokers, 12 partitions
+keytool -list -alias kiln
+signing: keyAlias=kiln
+use nginx:1.27-alpine as the base
+image is postgres:17.2
+use redis:latest
+tag is v2.4.1
+with node:22-slim it works
+time is 12:04 as of now

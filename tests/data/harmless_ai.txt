@@ -1,0 +1,32 @@
+## round forty-four
+hey joe - wifi is down, see u at 8
+door 🔑 under the mat
+wifi 👉 ask Joe
+📶 KilnNet is slow
+PIN 👇⏎ask Ann
+nas - ann - offline
+nas | ann | online
+nas, ann, joe
+nas:ann:staff
+nas (ann/joe)
+nas (synology, ds920)
+router (admin: Joe)
+10.0.1«dot»1 admin page
+10.0.1«dot»1/24
+https://nas.local ann
+http://10.0.1«dot»1 - admin - login page
+https://example.com/a (Ann / Joe)
+fig 3 (left/right)
+lib/python3.12/site-packages
+src/utils2/helper3.py
+kiln:kiln-1204
+tag kiln/web:2026.1
+branch ann/feature-1204
+ann/kiln#4410
+docs/adr/0012-use-sqlite.md
+a/b test, variant B2 won
+v1/us«e»rs/1204
+Mon/Wed/Fri 1015
+Tom (ext 4410)
+Joe (room 1204)
+ann (age 42), joe (44)

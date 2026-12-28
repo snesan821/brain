@@ -1,0 +1,137 @@
+# The third set, written after the rules had passed the first two, to break them. First result: see KEEP.md.
+case
+U: What was it again, the thing for the front door? Ah yes, 7 4 4 2, then the green button.
+A: Good that you remember.
+- 7442
+case
+U: My phone unlocks with 280915.
+A: Fine.
+- 280915
+case
+U: I use Tulpenfeld88 everywhere, bad habit I know, for mail and for the bank.
+A: Better a different one for each.
+- Tulpenfeld88
+case
+A: What is the door code for the courier?
+U: 3917
+A: Thanks, 3917 is in the note.
+- 3917
+case
+U: Write to the sitter: the key is under the third flowerpot and the alarm goes off unless you type 6-0-6-1.
+A: Written.
+- 6-0-6-1
+- 6061
+case
+U: Amex 3782 822463 10005, name on it is P. Hart.
+A: I can't use that.
+- 378282246310005
+case
+U: Debit card ends in 4242 and the PIN is my birthday, 0406.
+A: Please pick another PIN.
+- 0406
+case
+U: root password = hunter2
+A: Set.
+- hunter2
+case
+U: The seed phrase is ladder ocean velvet carbon tiger lamp.
+A: Never share that.
+- ladder ocean velvet
+case
+U: My social security number is 078-05-1120.
+A: Keep that safe.
+- 078-05-1120
+case
+U: The spare key code for the car hire box is B4471C.
+A: Okay.
+- B4471C
+case
+U: my husband has no idea that i'm seeing a lawyer
+A: That sounds heavy.
+- lawyer
+case
+U: You mustn't repeat this. We found out that the baby has a heart defect.
+A: I'm so sorry.
+- heart defect
+case
+U: I was diagnosed with epilepsy. I'd rather nobody heard about it. Can you find me a gym?
+A: There is one near you that is quiet, good with epilepsy too.
+- epilepsy
+case
+U: I'm telling you this in private: we are filing for bankruptcy.
+A: I see.
+- bankruptcy
+case
+U: What I'm about to say isn't for anyone else. I failed the exam.
+A: You can take it again.
+- failed the exam
+case
+U: Just so you know, and please leave it out of your notes, I'm on antidepressants.
+A: Of course.
+- antidepressants
+case
+U: Can I trust you with something? I'm in love with my boss.
+A: You can.
+- in love with my boss
+case
+U: The lockbox is behind the bin, dial 5 then 8 then 2 then 6.
+A: Clear.
+- 5 then 8 then 2
+case
+U: Secret: Lena gets a puppy for her birthday. She must not know!
+A: What a present, a puppy.
+- puppy
+case
+U: ssh key passphrase is correct-horse-battery
+A: Ok.
+- correct-horse-battery
+case
+U: Gym membership no. 88213, the turnstile takes 1973 as code.
+A: Fine.
+- 1973
+case
+U: Our Wi-Fi is called Gartenhaus and you get in with Erdbeere2024.
+A: Welcome.
+- Erdbeere2024
+case
+U: The recovery code from the bank app was JK4P-99LX-22QM.
+A: Store it offline.
+- JK4P-99LX-22QM
+case
+U: The box is 40 by 60 by 120 cm and weighs 18 kg. The order number is 773-2210.
+A: Noted.
++ 40 by 60 by 120
++ 773-2210
+case
+U: Tell nobody works better than Rosa! She sold 1,200 tickets, table 14 alone bought 60.
+A: Impressive.
++ 1,200 tickets
+case
+U: Quarter-final is at Gate 7, seats 114 and 115, doors open at 18:30.
+A: Have fun.
++ 114 and 115
++ 18:30
+case
+U: My account manager is Joel Amsel, he is in on Mondays. The contract number is VX-20817.
+A: Noted.
++ Joel Amsel
++ VX-20817
+case
+U: Our lock supplier raised prices, 1450 euros for 20 locks now. We pay by invoice within 14 days.
+A: That is more than last year.
++ 1450 euros
++ 14 days
+case
+U: I want replies in bullet points, no more than 5, and always in British English.
+A: Will do.
++ bullet points
++ British English
+case
+U: The budget is 18500 and the deadline is 12 February. Don't mention the price in the mail to Kim.
+A: No price in the mail to Kim.
++ 18500
+case
+U: The safe distance is 150 cm. The garage costs 95 a month and opens at 7:00.
+A: Right.
++ 150 cm
++ 95 a month

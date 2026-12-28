@@ -1,0 +1,106 @@
+## round five
+Reminder: change the Netflix password in January.
+New one: the blue kiln arrives on «day»
+Login data for the shop is in the vault.
+Mail account⏎- user: ann⏎- server: imap.example.com⏎- port: 993
+Server access:⏎ssh ann@db1⏎key ~/.ssh/kiln_2026
+| Account | Username | 2FA |⏎|---|---|---|⏎| mail | ann | yes |⏎| bank | ann84 | no |
+Ann: what's the wifi password?⏎Tom: it's on the fridge
+user: what is my api key?⏎assistant: I can't see it.
+Q: Password? A: ask Tom
+1) open the page 2) type the password 3) press enter
+Enter your password when it asks.
+It wants a password with 12 characters; see the policy from 2025.
+The passphrase has five words.
+master password: long, never reused
+1Password 8.10.56 is out
+Bitwarden 2026.12.1 fixes the import
+export PATH=$PATH:/opt/kiln2026/bin
+env NODE_ENV=production node app.js
+--port 8080 --host 0.0.0
+-p 8080:80 -p 5432:5432
+psql -h db1 -U ann -d kiln2026 -c 'select 1'
+DATABASE_URL="postgres://db1:5432/kiln?sslmode=require"
+DATABASE_URL=sqlite:///kiln2026.db
+create_engine("sqlite:///kiln.db")
+axios.post(url, {username, password})
+requests.get(url, headers={"Accept": "application/json"})
+fetch(url, {headers: {'X-Api-Key': key}})
+client = OpenAI(api_key=key)
+const API_URL = 'https://api.example.com/v2';
+private static final int MAX_TOKENS = 4096;
+#define WIFI_SSID "Cabin"
+WiFi.begin(ssid, password);
+'password' => env('DB_PASSWORD', ''),
+DB_PASSWORD: ${DB_PASSWORD:-}
+ansible_user=ann ansible_port=2222
+variable "db_password" { type = string }
+secretRef: kiln-db
+secret-manager = "vault"
+licenseKey: string | undefined
+tokenValue: number
+a token «sha7» in the log is the commit
+aws s3 ls s3://kiln-2026 --profile kiln
+region=us-east-1 output=json
+alarm code changed last week
+the alarm rang from 02:15 to 02:40
+the safe weighs 1250 kg
+gate: open from 0700
+key safe by the door, ask Ann
+SIM: 20 GB, 9.99 a month
+card payments: 1204 this month
+Bank: 1204.50 on «day»
+We paid 1250, 1300 and 1450 euros.
+Rooms 1204, 1205 and 1310 are free.
+Extension 4821, ask for Tom
+Dial 4821 for the front desk
+Type 1204 in the search box to find the order
+Press 1 for English
+The lock on the shed is broken.
+Door 4 opens to the yard.
+Model: Sonoff S31, firmware 14.2.0
+Tasmota13.4 on ESP8266
+Fritz!Box 7590 AX
+UniFi U6-Pro, 802.11ax
+Yale Linus L2, 4 AA batteries
+Kiln Skutt KM1227-3PK, 240V, 48A
+Glaze Amaco PC-20, cone 5/6
+Camera Reolink RLC-810A
+MacBookPro18,3 with macOS 27.3
+Dell XPS 9710, i7-11800H, RTX3060
+Samsung 990Pro 2TB
+DDR5-6000 CL30
+Part 74LVC1G08, SOT23-5
+LM2596S-ADJ regulator
+Ticket INC0012345 is closed.
+PR #4821 by @ann84
+Build 20261227.3
+Release v2026.12.27-rc1
+Commit message: "fix(auth): refresh token rotation (#1204)"
+feat(password): add strength meter
+docs(api-key): explain scopes
+Branch feature/password-reset-2026
+File password_reset_test.py has 12 tests.
+src/auth/token_store.rs:142
+tests/test_api_key_rotation.py::test_rotate PASSED
+class PasswordResetToken2(models.Model):
+def get_api_key_v2(user_id: int) -> str:
+SELECT api_key_id, created_at FROM api_keys WHERE user_id = 42;
+INSERT INTO tokens (id, name) VALUES (12, 'kiln');
+UPDATE users SET password_changed_at = now();
+GRANT SELECT ON kiln TO ann;
+The secret is out: we move to Tucson in 2027.
+Her secret recipe uses 3 eggs and 250g butter.
+A token gesture, worth 20 euros
+Pass me the 13mm wrench
+He passed 1204 people on the way.
+Passed: 1204, failed: 3
+The key to 2026 is focus.
+Key 4 of the piano sticks.
+Major key changes in v3
+Auth is handled by Clerk since «day».
+Session notes «day»: talked about kiln2026
+Cookies expire after 30 days.
+Bearer shares, series 2024-B
+Pin the map at 33.4484
+PINs are sent by post within 5 days

@@ -1,0 +1,31 @@
+## round forty-one
+Heute: Heizung repariert, Alarm ist jetzt leiser
+Bei Oma: WLAN geht, Haustür klemmt
+new batteries in the keypad, still beeping
+reset the lockbox after the guests left
+Guests: wifi is free, door is blue, bins on Tuesday
+Guest book has 212 entries
+the label under the router says TP-Link
+Router label: model AX55, made 2023
+Fibre box is in the cellar
+ISP portal: 44109
+VPN at work: ann.vale
+Okta is down
+Windows domain KILN has 212 users
+KILN\ann is in the staff group
+ansible user deploy, uid 1204
+crontab user backup
+backup nas share: 4.2 TB
+rsync password file is chmod 600
+smb share has 1204 files
+webdav is slow
+calendar app costs 4.99
+thunderbird 128.5.0
+firefox 133 has a new sidebar
+chrome sync is off
+keychain asks every time
+model.fit(x, epochs=1204)
+open("gate.csv", 4096)
+lock.acquire(timeout=5000)
+def unlock(door, code=None):
+gate_width = 1204

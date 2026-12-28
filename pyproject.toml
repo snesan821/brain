@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "brain-notes-cli"
-version = "0.2.1"
+version = "0.3.0"
 description = "Local Markdown recall with SQLite full-text search and line citations"
 readme = "README.md"
 authors = [{ name = "Sri Nesan" }]
@@ -26,7 +26,7 @@ brain = "brain_cli.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-brain_cli = ["query_unicode.txt"]
+brain_cli = ["query_unicode.txt", "redact_rules.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

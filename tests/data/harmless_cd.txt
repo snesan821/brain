@@ -1,0 +1,32 @@
+## round ninety-one
+wrk: vpn is slow, cisco any connect 5.1
+Tom >> "gate's open btw, wifi's down"
+kiln1 (deb12) / kiln2 same / kiln3 key only
+pw(nas) is in the vault
+<pw></pw>
+$PW=
+--pw-stdin
+?page=2
+#pwned
+@pwalker
+pw/store
+pw|pwd|pass
+pw_hash
+pw.txt
+code>1
+code/gate.py
+gate…open
+gate ~ 4 m
+PIN()
+PIN[0]
+PIN_A4
+pin-out
+pin_mode(4)
+pinning
+PIN13
+pin-1 mark
+codebook 1204
+encoder 4410
+decode 1204 bytes
+passkeys
+gateway 10.0.1«dot»1

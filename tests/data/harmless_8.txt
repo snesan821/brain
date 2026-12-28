@@ -1,0 +1,37 @@
+## round thirty-four
+wifi password (2nd floor): on the fridge
+password, as of today, is optional
+Password hasn't changed since March
+password unchanged
+same password as before
+password is the same
+password for both is in the vault
+password 1 of 3
+password #2 is weak
+pass1 = first pass over the data
+pass2: linking, 1204 objects
+password_old = None
+oldPassword: "string"
+password for db is in the vault
+password??
+Password!
+password...
+password -- required
+password | string | yes
+password / passkey
+password > 12 characters
+password ==> hash ==> store
+password ("secret")
+password ['type']
+password <enter>
+password *required*
+password _optional_
+ann:staff
+ann:1204
+note: harbour is closed
+ann / staff
+pass rate: 98%
+pass/fail: 1204/12
+first pass took 1204 ms
+boarding pass 4410
+mountain pass at 2400 m

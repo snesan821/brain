@@ -6,7 +6,7 @@ use std::{
 
 #[cfg(unix)]
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
 };
 
@@ -30,11 +30,11 @@ use crate::{
 /// with COMPACTING, is rebuilt by the next index run. Raise it, here and in
 /// src/brain_cli/store.py, with every change to the rules in redact.rs: an index with another mark
 /// holds text from other rules.
-const REDACTION_VERSION: &str = "3";
+const REDACTION_VERSION: &str = "6";
 /// Set by a rebuild that still has to compact the file; compact() replaces it once VACUUM is done.
 /// Its text follows the current rules, so it can be searched. The word names the version because
 /// releases with version 1 wrote a plain "pending", which compact() must not take for its own.
-const COMPACTING: &str = "3 pending";
+const COMPACTING: &str = "6 pending";
 const OUTDATED: &str =
     "this index was written by an older release and may show keys; run brain index to rebuild it";
 /// Any tool that inserts a passage clears the mark. This release drops the trigger for its own
@@ -238,15 +238,43 @@ fn remove(db: &Connection, note: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Words with both letters and digits in small letters, as a password that no rule knew would be.
+#[cfg(unix)]
+fn code_words(text: &str) -> HashSet<String> {
+    text.split(|letter: char| !letter.is_ascii_alphanumeric())
+        .filter(|word| {
+            word.bytes().any(|byte| byte.is_ascii_digit())
+                && word.bytes().any(|byte| byte.is_ascii_alphabetic())
+        })
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
+/// Such words in the passages of a note that is about to go.
+#[cfg(unix)]
+fn old_words(db: &Connection, note: i64) -> rusqlite::Result<HashSet<String>> {
+    let mut words = HashSet::new();
+    let mut rows = db.prepare_cached("SELECT heading, text FROM chunks WHERE note = ?")?;
+    let mut rows = rows.query([note])?;
+    while let Some(row) = rows.next()? {
+        for column in 0..2 {
+            words.extend(code_words(row.get_ref(column)?.as_str()?));
+        }
+    }
+    Ok(words)
+}
+
+/// Index a note. before: the code words of its earlier text. Returns whether one of them is not in it any more.
 #[cfg(unix)]
 fn add(
     db: &Connection,
+    before: &HashSet<String>,
     name: &str,
     attrs: Fingerprint,
     bytes: &[u8],
     filename: &str,
     settings: &Settings,
-) -> Result<()> {
+) -> Result<bool> {
     let note = db
         .prepare_cached("INSERT INTO notes(path, mtime, ctime, size) VALUES (?, ?, ?, ?)")?
         .insert(params![name, attrs.mtime, attrs.ctime, attrs.size])?;
@@ -270,12 +298,14 @@ fn add(
     let text: &str = &redacted;
     let file_date = markdown::frontmatter_date(text, &settings.parse.frontmatter_date_keys)
         .or_else(|| markdown::date_in(filename));
+    // What counts in a kept chat is the day it was said, not a day that it speaks of (brain keep, Python only).
+    let said = name.starts_with("brain-chats/");
     markdown::parse(
         text,
         file_date,
         &settings.parse,
         |passage| {
-            let date = passage.date.map(|date| date.to_string());
+            let date = if said { file_date } else { passage.date }.map(|date| date.to_string());
             let id = chunk.insert(params![
                 note,
                 passage.line as i64,
@@ -293,7 +323,7 @@ fn add(
             Ok(())
         },
     )?;
-    Ok(())
+    Ok(!before.is_empty() && !before.is_subset(&code_words(text)))
 }
 
 #[derive(Default, Serialize)]
@@ -316,6 +346,7 @@ pub fn index(settings: &Settings, _rebuild: bool) -> Result<IndexCounts> {
 
 #[cfg(unix)]
 pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
+    redact::expect_many();
     settings.corpus_identity()?;
     let root = notes::open_root(&settings.corpus)?;
     let open = if rebuild { Open::Rebuild } else { Open::Index };
@@ -366,10 +397,19 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
             })?
             .collect::<rusqlite::Result<HashMap<_, _>>>()?;
         let mut counts = IndexCounts::default();
-        let skips = notes::walk(&root, &mut |parent, entry, name, attrs| {
-            if settings.parse.excluded(name, Some(&settings.corpus)) {
+        // Whether an edit or a deletion took such a word out of the notes.
+        let mut gone_words = false;
+        let skips = notes::walk(&root, &mut |parent, entry, real, attrs| {
+            if settings.parse.excluded(real, Some(&settings.corpus)) {
                 return Ok(());
             }
+            // Not even the name of a file brings a secret into the index.
+            let masked = if known.contains_key(real) {
+                real.into()
+            } else {
+                redact::redact_path(real)
+            };
+            let name: &str = &masked;
             let old = known.remove(name);
             let initial = Fingerprint::of(attrs);
             if old.as_ref().is_some_and(|note| note.fingerprint == initial) {
@@ -378,7 +418,9 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
             }
             let skip = match notes::read_note(parent, entry, attrs) {
                 Ok(bytes) => {
+                    let mut before = HashSet::new();
                     if let Some(note) = &old {
+                        before = old_words(db, note.id)?;
                         remove(db, note.id)?;
                         counts.updated += 1;
                     } else {
@@ -389,7 +431,7 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
                         db.execute_batch("DROP TRIGGER IF EXISTS unredacted_write")?;
                         unguarded = true;
                     }
-                    add(db, name, initial, &bytes, entry, settings)?;
+                    gone_words |= add(db, &before, name, initial, &bytes, entry, settings)?;
                     return Ok(());
                 }
                 Err(skip) => skip,
@@ -402,6 +444,7 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
             }
             counts.skipped += usize::from(matches!(skip, Skip::Unreadable(_) | Skip::HardLinked));
             if let Some(note) = old {
+                gone_words = gone_words || !old_words(db, note.id)?.is_empty();
                 remove(db, note.id)?;
                 counts.removed += 1;
             }
@@ -413,7 +456,12 @@ pub fn index(settings: &Settings, rebuild: bool) -> Result<IndexCounts> {
         known.retain(|path, _| !skips.keeps(path));
         counts.removed += known.len();
         for note in known.into_values() {
+            gone_words = gone_words || !old_words(db, note.id)?.is_empty();
             remove(db, note.id)?;
+        }
+        if gone_words {
+            // FTS5 keeps the words of deleted passages until it merges its segments.
+            db.execute_batch("INSERT INTO search_text(search_text) VALUES ('optimize')")?;
         }
         // Until VACUUM succeeds, the index stays marked for another rebuild.
         let mark = if compacting {

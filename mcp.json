@@ -6,7 +6,7 @@
       "command": "uvx",
       "args": [
         "--from",
-        "brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain@43103c58443b2f77b9775cb96a26ac28211cc0fa",
+        "brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain@c3f10afac68e238476a528358179b893eb8e60a7",
         "brain",
         "mcp"
       ]

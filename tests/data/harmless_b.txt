@@ -1,0 +1,365 @@
+## talk
+I changed my password today and it took 20 minutes.
+The password rules changed in 2025.
+The new password policy starts on «day».
+Password reset emails go to spam since version 2.4.1.
+Passwords must be rotated by Q3 2026.
+The password for the demo is in the README.
+The password for guests is printed on the card.
+The wifi password is on the fridge.
+Wifi password: ask at the desk
+Password: ask the front desk
+Password: the usual one
+Password: same as the NAS
+Password: written on the box
+Password: (see vault)
+Password: stored in Bitwarden under kiln
+Password: not set
+Password: none needed
+Password: changed on «day»
+Password: must be changed every 90 days
+Password: at least 12 characters
+Password: min. 12 chars, 1 digit
+Password: 12+ characters
+Password: 8-64 characters
+Password: SHA-256 hashed
+Password: bcrypt, cost 12
+Password: ✅
+Password: ❌ missing
+Password: "required"
+Password: [hidden]
+Password: <hidden>
+Password: #####
+Password: ____
+Password: input type=password
+password: PasswordField()
+password: z.string().min(8)
+password: Joi.string().required()
+password: { required: true, minLength: 8 }
+password: { type: 'string', example: 'secret' }
+password: hashedPassword,
+password: await bcrypt.hash(password, 10),
+password: faker.internet.password(),
+password: user.password
+password: data["password"]
+password: File.read("x")
+password=$(cat /run/secrets/db)
+password=`cat pw.txt`
+password="$(pass show db)"
+password="${DB_PASSWORD:?missing}"
+password = settings.DB_PASSWORD
+password = models.CharField(max_length=128)
+password = "".join(random.choices(chars, k=12))
+self.password = password
+this.password = password;
+user.password = None
+assert password is not None
+raise ValueError("password is empty")
+print("Wrong password")
+if len(password) < 8:
+password must contain [A-Z] and [0-9]
+password contains 3 of 4 classes
+password | text | not null
+password_digest varchar
+encrypted_password text
+last_password_change timestamp
+passwords table: id, user_id, hash
+"password": "Passwort",
+"password": "Your password",
+"password.required": "Please enter a password",
+"passwordHelp": "At least 8 characters",
+"forgotPassword": "Forgot password?",
+msgid "Password"
+<h2>Password</h2>
+<th>Password</th><th>Role</th>
+aria-label="Password"
+autocomplete="current-password"
+name="new-password"
+type=password
+PasswordAuthentication no
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+auth-user-pass
+NOPASSWD: ALL
+kiln ALL=(ALL) NOPASSWD: /usr/bin/systemctl
+sudo without a password
+ssh keys instead of passwords
+passkeys replace passwords in 2027
+The passage is 12 m long.
+Passenger 14C
+password123 is a bad password
+passes 4 of 5 checks
+All 933 tests pass.
+pass 1 of 2
+pass 2: check the glaze
+pass the salt
+Passau 2026
+Pass: Monday 14:00
+We pass user_id=42 to the function.
+bypass switch 3
+encompass 12 rooms
+to pass: 60 points
+season pass 2026/27
+A pass costs 45 euros.
+Wifi 6E router
+WiFi: connected
+wifi: 300 Mbit/s
+WiFi password reset on «day»
+WLAN: ok
+## keys and tokens
+Press any key to continue.
+Key: A4
+key: C# minor
+key: 12
+key: 'id'
+key: "name", value: "Ann"
+key = lambda row: row[1]
+key=str.lower
+key=lambda x: -x
+sorted(rows, key=itemgetter(2))
+key, value = line.split("=")
+for key, value in items:
+keys: a, b, c
+"keys": ["id", "name"]
+keyCode === 13
+event.key === "Enter"
+Keys: ⌘K opens search
+the key 2026-notes is missing
+S3 key: backups/2026/12/27/kiln.tar.gz
+Key pair: kiln-prod
+key_name = "kiln-prod"
+key-value store
+Keynote on «day»
+KeyError: 'name'
+KEY `idx_user` (`user_id`)
+UNIQUE KEY email (email)
+answer key: 1b, 2c, 3a
+map key: red = danger
+key figures: 12 rooms, 3 kilns
+key vault: kiln-kv
+key rotation: every 90 days
+key size 4096
+key ID: 4AEE18F83AFDEB23
+gpg --recv-keys 4AEE18F83AFDEB23
+ssh-add ~/.ssh/id_ed25519
+IdentityFile ~/.ssh/kiln_2026
+The key opens the shed.
+The keys are with Tom.
+spare key: under pot 3
+house key: with Ann
+car key: drawer
+API key: none
+API key: required
+API key: stored in the keychain
+API key: read from OPENAI_API_KEY
+API key: «sha7»…
+API key (optional)
+API key name: kiln-prod-2026
+API key ID: «uuid»
+API key expires «day»
+API keys: 3 active, 1 revoked
+apiKey: string;
+apiKey?: string
+apiKey: "",
+"apiKey": null
+api_key: str = Field(...)
+api_key: ${{ secrets.API_KEY }}
+token: ${{ secrets.GITHUB_TOKEN }}
+GITHUB_TOKEN: ${{ github.token }}
+tokens = text.split()
+tokens = 18342
+tokens: 18,342
+tokens=18342
+input tokens: 9548, output tokens: 312
+input_tokens=9548
+{"input_tokens":9548,"output_tokens":312}
+Tokens per question 14,753
+22.1% of the tokens
+token: "hello"
+token: EOF
+token: identifier
+Token::Ident(name)
+TokenKind.Number
+token = self.next_token()
+token.type == "NUMBER"
+tokenize("a b c")
+access token expired
+access token lifetime 15 minutes
+refresh token rotation
+id token claims: sub, iss, exp
+csrf token missing
+token bucket: 100 per minute
+token ids 0..50256
+bus token 2 euros
+a token of thanks
+secret: true
+secret: false
+secrets.yaml
+secrets:⏎  - db⏎  - api
+secret = os.urandom(32)
+The secret garden
+open secret
+Secret meeting at 14:30
+client secret: see vault
+client secret expired on «day»
+clientSecret: process.env.SECRET
+session: kiln-review
+session 3 of 12
+Session on «day» at 10:00
+session_timeout=3600
+cookie: chocolate chip
+cookie consent banner
+Cookie recipe: 200 g flour
+cookies: 24 pieces
+auth: none
+auth: { type: "bearer" }
+auth_enabled=true
+Authorization: AWS4-HMAC-SHA256 Credential=<id>
+bearer: Ann
+credential helper: osxkeychain
+credential.helper=store
+JWT: header.payload.signature
+jwt.decode(token)
+signature: Ann Miller
+license plate PHX-4821
+driver's license expires 2029
+license: BSD-3-Clause
+## codes
+PIN: see letter
+PIN pad is broken
+pin: lodash«at»4.17.21
+pin numpy==2.1.3
+pin 5432 is taken
+pins 3-7 are ground
+clothes pin 12 pack
+pin: 2 x 20 header
+pin D13 blinks
+Safety pin, 2024 edition
+the pinout has 48 pins
+door code: ask Tom
+door code changed on «day»
+gate: opens 07:00-19:00
+alarm: 07:30 every day
+alarm set for 06:15
+Alarm test on «day»
+safe: 3 shelves
+safe to delete after «day»
+safe-area-inset
+code: E_NOENT
+code 0 means success
+code 1234 is not an error
+"code": 1000
+"code": "ECONNREFUSED"
+code = 42
+code: 4 spaces
+code coverage: 87%
+codes 200-299
+area code: 602
+zip 85001
+ZIP code 85001-1234
+product code 4006381333931
+order code A-2231
+voucher code: WINTER26
+access code review
+error codes: 1045, 1062
+unlock 3 levels
+combination: 3 of 5
+the combination of 12 and 30
+combo: cmd+shift+4
+combo meal 1250 calories
+keypad: 12 keys
+backup: 2026-12-27
+backup codes: printed
+backup 20261227
+recovery time 4 hours
+recovery: 98%
+seed: 20261227
+np.random.seed(20261227)
+tomato seeds, 20 pieces
+OTP: enabled
+otp: email
+VISA: applied 2026
+card 12 of 40
+## values that only look like it
+Tom42 joined the channel.
+R2D2 and C3PO
+H2O and CO2
+The A4 sheet, B5 book, DIN A3
+iPhone15 and Pixel9Pro
+Win11 on the T14s Gen4
+ThinkPad X1Carbon9
+kiln2026 is the hashtag
+Ubuntu24.04, Fedora41
+i7-11800H and RTX4090
+ABC-1234-XYZ
+SKU 4711-AB-2026
+LH1234/UA5678
+9f86d08
+a1b2c3d..e4f5a6b
+commit a1b2c3d fixes it
+v1.2.3-rc.4+build.567
+kiln_app_v2_final_FINAL3.docx
+IMG_20261227_143012.jpg
+Screenshot 2026-12-27 at 14.30.12.png
+0x7ffee4c0
+0xDEADBEEF
+#1a2b3c
+rgb(26, 43, 60)
+10.0.1
+2026-W52-7
+2026-12-27T14:30:12Z
+1735300000
++1-602-555-0187
+12:34:56
+E2E tests
+OAuth2 with PKCE S256
+sha256sum -c a.sha256
+base64 -d a.b64
+x = 0.1 + 0.2 != 0.3
+a=1&b=2&c=3
+foo«at»bar.baz#123
+~/notes/2026/kiln.md:42
+C:\Users\Public\kiln2026
+\\nas\share\2026
+/dev/disk/by-uuid/«uuid»
+/nix/store/0c1p5z4kda11z2xj4wsbg8yk2cnvzqpd-hello-2.12.1
+npm ERR! code E404
+node_modules/.pnpm/react«at»18.3.1/node_modules/react
+react-dom«at»18.3.1(react«at»18.3.1)
+"resolved": "https://registry.npmjs.org/a/-/a-1.0.0.tgz"
+cdn.example.com/assets/index-B7xK2mQ9.js
+index-B7xK2mQ9.js
+/_next/static/chunks/8f3d2a1b9c.js
+https://example.com/p/B0C1H26C46?th=1
+https://maps.example.com/«at»33.4484,-112.0740,12z
+https://example.com/r/kiln/comments/1abc23d/title
+https://open.example.com/track/4uLU6hMCjMI75M1A2tKUQC
+https://www.figma.com/file/aB3xY9kLmN0pQrStUvWx/Kiln
+https://zoom.example.com/j/81234567890
+magnet:?xt=urn:btih:«sha1»
+doi:10.1000/182
+arXiv:2611.28555
+ORCID 0000-0002-1825-0097
+DE89 3704 0044 0532 0130 00
+Tracking 1Z 999 AA1 01 2345 6784
+DHL 00340434161094021501
+Message-ID: <CAF1a2B3c4D5e6F7g8H9«at»mail.example.com>
+ETag: W/"«md5»"
+x-request-id: «uuid»
+CF-Ray: 8f3d2a1b9c0d1e2f-PHX
+spreadsheet id: «drive»
+fileId=«drive»
+SHEET_ID=«drive»
+kid: «uuid»
+aud: kiln-web
+nonce: 12
+salt: 16 bytes
+hash: «sha256»
+fingerprint: «md5»
+Digest: sha256:«sha256»
+public key «pubkey»
+AAAAC3NzaC1lZDI1NTE5AAAAIPa8R3q0u1v2w3x4y5z6A7B8C9D0E1F2G3H4I5J6K7L8
+age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kudjuwu6qsc3p5v
+pk_live_51H8x is the public one
+MRZ line of the sample passport
+Lorem ipsum dolor sit amet, consectetur adipiscing elit.

@@ -1,0 +1,34 @@
+## round seventy-eight
+Meeting 14 Jan, attendees Ann Joe Ravi⏎Decisions: close port 8080⏎Next: 21 Jan
+Standup⏎- Ravi: ci moves to vault⏎- Ann: off Friday
+Retro: we should not share passwords in chat any more
+Incident 1204: root cause, expired key; new key live since 1015
+Oncall handover: 3 pages, runbook in wiki
+Vendor call: case 44109
+Interview at 1400, room 12
+Demo script: click Reports, then Export
+Training VM: 4 cores, snapshot daily
+Release checklist: sign, upload, tag
+Changelog draft: removed the default password
+PR review: hardcoded secret in line 44, please remove
+Issue: users can see api_token in the page source
+Bug report: login fails when the password has a #
+Test plan: valid login, invalid login
+Design doc: example key <your key>
+Email to IT: my password stopped working
+Survey: 44 answers, mean 4.2
+Board deck: 24 slides
+Data room has 1204 files
+Audit until 31 March
+Pentest starts 14 May
+Backup drill: restore took 44 min
+DR plan: RTO 4 h, RPO 15 min
+Cloud bill 1204.40 in January
+Office move: 44 desks, 12 March
+Parking garage office: 24 spots
+Whiteboard: Q1 goals 1 to 4
+Sprint 44: 32 points, 12 stories
+Velocity 32, 28, 36
+OKR 2: 4410 signups by June
+Latency p99 1204 ms, p50 44 ms
+Error budget 0.1, burned 44 percent

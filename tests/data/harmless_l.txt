@@ -1,0 +1,33 @@
+## round twelve
+Work laptop⏎⏎- 32 GB RAM⏎- Ubuntu 26.04⏎- docked at desk 14
+Doorbell cam: 2K video, battery 72%
+Smart lock battery low since «day»
+Garage 2 cars, 5.8 m deep
+Side gate: 1.1 m wide
+Office alarm test on Mondays
+Bank phone line open 9-17
+Security question: first pet
+Mail server: IMAP port 993
+Router login is on the sticker
+Login page returns 404
+Database: kiln, user: kiln, host: db1, port: 5432
+Prod: 12 pods, staging: 3 pods
+Redis 7.4 uses 1204 MB
+WordPress 6.7.1 with 12 plugins
+define('WP_DEBUG', true);
+$db['default']['hostname'] = 'db1';
+<Property name="timeout">3600</Property>
+connectionString="Data Source=kiln2026.db"
+spring.mail.port: 587
+twine upload dist/*
+helm upgrade kiln . --version 0.3.0
+flask --app kiln run --port 5001
+kiln config set colour blue
+aws configure list
+Unsealed since «day»
+Root cause: a loose cable
+Kiln2026 budget: 12,400 euros
+Lisa turns 12 on 2027-03-04
+The recipe needs 1250 g flour and 25 g salt.
+Meter reading 48213 on «day»
+Parking spot 118, level 2

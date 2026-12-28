@@ -1,0 +1,31 @@
+## round nineteen
+Shed is locked now, Tom gets you in
+Neighbours have our key, alarm needs a battery within 30 days
+To silence the siren call 4410992
+Pool gate: closed until 2027
+Cottage key hangs in the box, dial tone is dead
+Tom changed the barn lock, it is brass
+Mia: whats the garage code? Tom: ask Ann
+Q: What is the alarm code?⏎A: Ask Ann
+What's the wifi? No idea
+Tom: password for the nas?⏎Ann: in the vault
+Password hint: usual one
+I always use Python 3.12 for throwaway scripts
+school portal: annv / parent
+username annv, then Enter
+User annv⏎Role admin
+p/w Tom: 14:00
+Das WLAN-Passwort ist neu
+el pin de la puerta es nuevo
+le code de la porte est nouveau
+Türcode vergessen
+codice cancello cambiato
+Haus Nr. 1204, Tür links
+API-key in prod is now rotated monthly
+the key ends up being null for Mapbox
+mapbox v3.8.0 works
+grafana api: https://grafana.example.com/api
+Bearer token (dev) → see the vault
+webhook signing: HMAC-SHA256
+hmac key hex or base64
+Door sensor 4410 needs a battery

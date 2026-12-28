@@ -1,0 +1,25 @@
+## round fourteen
+# Handover⏎⏎The admin account is `admin`.⏎Backups run at 02:15.
+# Handover⏎⏎- Grafana: https://grafana.example.com, dashboard 4821⏎- Jenkins: https://ci.example.com, job kiln-build
+Runbook step 3: restart kiln.service
+Postmortem: the leaked token was revoked at 14:30.
+Interview notes: 6 years of Rust, 4 of Python
+Client portal for Hayes & Sons launches on «day»
+Demo server https://demo.example.com, reset every night
+Staging: https://staging.example.com (basic auth)
+PayPal fee 2.99%
+Google app version 14.2.1
+App Store Connect: build 1204 approved
+Firebase plan: Blaze, 25 GB
+CI variable NODE_VERSION: 24
+Terraform 1.14.3, provider aws 6.2
+application.yml⏎spring:⏎  datasource:⏎    username: kiln⏎    url: jdbc:postgresql://db1/kiln
+config.json⏎{"db": {"user": "kiln", "pool": 20}}
+Notes from the call: password change is due, PIN stays
+the pass over the mountain is closed until March
+my pass for the museum is valid until 2027-03
+key code change in keyboard.js line 1204
+Weather: 24 degrees, wind 12 km/h
+Kiln2026/Hayes contract v3
+Phase2 / Phase3 overlap in May
+Ann84 / Tom99 played doubles

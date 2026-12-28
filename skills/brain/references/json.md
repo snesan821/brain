@@ -27,6 +27,10 @@ Every command run with `--json`, and every MCP tool result except `recall` (plai
 
 `file` (the inbox day file), `line`, `end`, `cite` (points at the entry heading), `decision`, `redacted` (replacements in the text and title) and `index` (the index counts after the write).
 
+## keep
+
+`files` (the chat files written), `messages` (new ones in the transcript), `kept`, `left_out` (places that looked like secrets), `unclear` (requests to take something back that removed nothing, or not all), `index` and `embedding`.
+
 ## sync (MCP only)
 
 `index` (index counts), `embed` (vector counts when hybrid search is on, else `null`) and `imports`.

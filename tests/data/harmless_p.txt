@@ -1,0 +1,21 @@
+## round sixteen
+New router⏎⏎Model: Archer AX55⏎Firmware 1.3.2
+Gave the cleaner a key today.
+Lent Tom my copy of Dune.
+The kids know the rules, screens off at 20:00.
+Dad uses the same mug every day.
+Set up two-factor for the bank.
+Hotel room 1204, checkout 11:00
+Booked the sauna from 18:00 to 19:30
+Bike shed: light switch left
+Library closes at 20:00 on 2026-12-31
+CI/CD runs on 3 runners
+the .env has 12 lines
+Postman collection v2.1
+DB dump is 4.2 GB
+read-only user kiln_ro / schema public
+Office wifi changed to WPA3.
+Printer shop: 0.12 a page
+Office moved to floor 12, desk 1204
+Team lunch: 14 people, table 7
+Backups: nas1 and nas2, 02:15 daily

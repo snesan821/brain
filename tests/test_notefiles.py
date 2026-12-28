@@ -187,7 +187,7 @@ def test_remember_redacts_titles_and_refuses_key_shaped_tags(notes):
         with pytest.raises(BrainError, match="tags must not be key-shaped"):
             notefiles.remember(notes, "should not land", tags=["fine", tag])
     assert inbox_file(notes).read_bytes() == before
-    assert notefiles.remember(notes, "a plain entry", tags=["risk-1026-notes", "x" + OPENAI_KEY])["redacted"] == 0
+    assert notefiles.remember(notes, "a plain entry", tags=["risk-1026-notes", "task-s" + "k-learn-and-the-kiln-packages"])["redacted"] == 0
 
 
 def test_remember_hides_a_password_that_its_title_names(notes):

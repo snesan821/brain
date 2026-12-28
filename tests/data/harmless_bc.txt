@@ -1,0 +1,34 @@
+## round sixty-four
+til: `psql postgres://db1/kiln` works with pgpass
+til psql -W prompts for a password
+fix: login loop was because KILN_SECRET was empty on one node
+the bug: SECRET_KEY had a trailing newline
+curl works with X-Api-Key, fails with Authorization: Bearer
+postman env: base_url https://api.example.com
+httpie: http :8000/login user=ann
+redis-cli ping
+mongosh "mongodb://db1/kiln?authSource=admin"
+sqlcmd -S db2 -E
+bq query --max_rows=1204
+aws configure⏎Default region name: eu-west-1⏎Default output format: json
+gcloud auth login
+az login --use-device-code
+AccountName=kiln;EndpointSuffix=core.windows.net
+heroku logs --tail
+fly deploy --image kiln:2026.1
+gh secret list
+kubectl get secret db -o yaml
+echo -n hello | base64
+base64 of hello is aGVsbG8=
+git checkout -b fix/lock-1204
+git log --oneline | head -44
+docker run -p 4410:80 kiln/web
+ssh -L 5432:db1:5432 ann@bastion
+rsync -avz --port 4410 src/ nas:/backup
+ffmpeg -i in.mp4 -crf 23 -b:v 1204k out.mp4
+pytest tests/test_gate.py::test_code_1204 -x
+make -j8 && ./kiln --seed 1204
+timeout 1204 ./lock.sh
+for i in 1 2 3; do echo gate$i; done
+awk '{print $4410}' safe.txt
+cargo test unlock_1204 -- --nocapture

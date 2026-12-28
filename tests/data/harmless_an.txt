@@ -1,0 +1,31 @@
+## round forty-nine
+Setup of the new laptop⏎1. install brew⏎2. copy dotfiles⏎3. vpn profile⏎4. printers
+Onboarding Joe⏎- badge 4410⏎- laptop X13⏎- desk 12⏎- slack invite sent
+Runbook db restore⏎1. ssh db1⏎2. stop kiln⏎3. pg_restore -d kiln dump
+Printer reset: menu > admin > reset
+Projector menu: page 4
+Coffee machine service: hold 1+3 for 10 s
+Heating panel: 21.5 at day, 17 at night
+Thermostat firmware 4410
+Solar portal shows 1204 kWh
+Wallbox 11 kW
+Smart meter reading 44109
+Router at 192.168.1«dot»1
+open router page, look at the back
+Mesh node 3 is offline
+Doorbell rang at 0410
+Baby cam app 3.2.1
+Drone weighs 249 g
+Dashcam 64 GB card
+GoPro Hero12
+Car service at 30000 km
+Sat nav maps 2025
+Radio 98.5 FM
+Caravan site 44, 3 nights
+Boat length 12.04 m
+Alarm battery CR2032
+Keypad battery CR123A
+door bell transformer 8 V
+lock cylinder 30/35
+gate remote 433 MHz
+garage opener HS1204

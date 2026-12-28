@@ -975,6 +975,21 @@ def parse_settings(harness):
     print("parse_settings: 3 configs identical in both CLIs; settings-changed refusal and cross-CLI rebuild passed")
 
 
+def kept_chats(harness):
+    """Passages of a chat that brain keep wrote carry the day of their file in both CLIs, whatever days they speak of."""
+    corpus = harness.workspace / "notes"
+    (corpus / "brain-chats").mkdir(parents=True)
+    text = "---\ndate: 2027-01-04\nkind: chat\n---\n# 2027-01-04 chat\n\nuser: The dentist is on 2027-03-02.\n"
+    (corpus / "brain-chats" / "2027-01-04-0a1b2c3d.md").write_text(text, encoding="utf-8")
+    (corpus / "other.md").write_text(text, encoding="utf-8")
+    for language in ("Python", "Rust"):
+        args = ("--corpus", corpus, "--db", harness.workspace / f"{language}.sqlite3")
+        harness.payload(language, *args, "index")
+        hits = harness.payload(language, *args, "find", "--legacy-fts5", "dentist")["hits"]
+        assert {hit["file"]: hit["date"] for hit in hits} == {
+            "brain-chats/2027-01-04-0a1b2c3d.md": "2027-01-04", "other.md": "2027-03-02"}, (language, hits)
+
+
 def init_command(harness):
     """brain init writes the same user config and index summary in both CLIs."""
     workspace = harness.workspace
@@ -1008,7 +1023,7 @@ def redaction(harness):
     key = "gh" + "p_" + "Q7" * 18
     aws = "AK" + "IA" + "Q" * 16
     openai = "sk-" + "proj-" + "a1B2" * 6
-    edge = "sk-" + "Z9y8" * 9  # not at a word edge, so it stays
+    edge = "task-" + "sk-" + "learn-and-the-other-packages"  # words, so it stays
     accent = "\N{LATIN SMALL LETTER E WITH ACUTE}"
     begin, end = "-----" + "BEGIN" + " RSA PRIVATE KEY-----", "-----" + "END" + " RSA PRIVATE KEY-----"
     pgp_begin = "-----" + "BEGIN" + " PGP PRIVATE KEY BLOCK-----"
@@ -1096,6 +1111,25 @@ def redaction_rules(harness):
     corpus = harness.workspace / "notes"
     (corpus / ("AK" + "IA" + "Q" * 16)).mkdir(parents=True)
     texts = ["".join(choose.choices(pieces, k=choose.randint(1, 24))) for _ in range(30_000)]
+    # Every made-up secret and every harmless look-alike of the Python tests, whole and cut into each other.
+    sys.path.insert(0, str(ROOT / "tests"))
+    import made_up
+
+    sets = sorted((ROOT / "tests" / "data").glob("secrets_*.txt")) + sorted((ROOT / "tests" / "data").glob("harmless_*.txt"))
+    filled = [made_up.fill(case, seed)[0] for path in sets for case in made_up.cases(path.read_text(encoding="utf-8")) for seed in (0, 1)]
+    texts += filled
+    for _ in range(10_000):
+        one, other = choose.choice(filled), choose.choice(filled)
+        texts.append(one[:choose.randint(0, len(one))] + choose.choice(pieces) + other[choose.randint(0, len(other)):])
+    # Texts made from each rule, and words of the rules without anything else, which is what the shortcuts look at.
+    import rule_texts
+    from brain_cli import redact
+
+    made = [rule_texts.texts_of(command[4].source, choose, (redact.P["VALUE"].source, made_up.human)) for command in redact.COMMANDS]
+    words = rule_texts.words_of_the_rules()
+    texts += [next(some).replace("\n\n", "\n") for some in made for _ in range(20)]
+    texts += [rule_texts.text_of_words(choose, words, number % 4 == 0).replace("\n\n", "\n") for number in range(10_000)]
+    texts += [""] * (-len(texts) % 10)
     for number in range(0, len(texts), 10):
         (corpus / f"{number:05}.md").write_text("\n\n".join(texts[number:number + 10]) + "\n", encoding="utf-8")
     keys = ["gh" + "p_" + "Q7" * 18, "gh" + "p_" + "Q8" * 18, "AK" + "IA" + "Q" * 16]
@@ -1509,6 +1543,7 @@ REGRESSIONS = {
     "redaction": redaction,
     "redaction_rules": redaction_rules,
     "hard_links": hard_links,
+    "kept_chats": kept_chats,
     "empty_arguments": empty_arguments,
     "upgrade_scrub": upgrade_scrub,
     "interrupted_compaction": interrupted_compaction,

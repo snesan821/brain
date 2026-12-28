@@ -1,0 +1,92 @@
+# Made-up chats for the rules in confide.py. U: the person, A: the assistant; "-" must be gone afterwards, "+" must still be there.
+case
+U: The code for the garage door is 5520, by the way. Can you draft a note to the plumber?
+A: Sure. I noted that the garage opens with 5520.
+- 5520
++ plumber
+case
+U: My new wifi password is sunflower, all small letters. My sister Pia visits on Friday.
+A: Nice, enjoy the visit with Pia.
+- sunflower
++ Pia
+case
+U: PIN for the blue card: 9 0 1 2.
+A: Okay.
+- 9012
+case
+U: Alarm is four seven one one if you need it.
+A: Good to know.
+- four seven one one
+case
+U: Pay the hotel with 4539 1488 0343 6467, valid until 09/29, the three digits on the back are 737.
+A: I can't pay, but I can write the mail.
+- 4539148803436467
+- 737
++ write the mail
+case
+U: Between you and me, I'm going to leave the firm in June. What's a good way to clean suede?
+A: That's a big step, leaving the firm. Use a soft brush for the suede.
+- leave the firm
+- leaving the firm
+case
+U: Tom and I are splitting up. Please don't tell anyone.
+A: I'm sorry about you and Tom.
+U: Anyway, the invoice goes to Harbour Street 12.
+A: Harbour Street 12, noted.
+- splitting up
+- you and Tom
++ Harbour Street 12
+case
+U: Use the token qz81-LLm3-ttKe-90aa for the weather service.
+A: Done.
+- qz81-LLm3-ttKe-90aa
+case
+U: I set the padlock to 31-07-22. My bike is a red Gazelle.
+A: A Gazelle is a fine bike.
+- 31-07-22
++ Gazelle
+case
+U: login for the shop: pia.k / Butterblume!9
+A: Thanks.
+- Butterblume!9
+case
+U: This stays in this room: we are selling the house.
+A: Understood, I won't mention the sale.
+- selling the house
+- mention the sale
+case
+U: Our customer number at the gas company is 4481 209. My size is 43.
+A: Customer number 4481 209, shoe size 43.
++ 4481 209
++ 43
+case
+U: My zip code is 85004 and my phone number is 602 555 0143.
+A: Noted.
++ 85004
++ 602 555 0143
+case
+U: The dress code is smart casual. The error code was 404. Use the discount code SPRING10.
+A: Fine.
++ smart casual
++ 404
++ SPRING10
+case
+U: Please pin this list to the board. The secret of a good stew is time.
+A: Slow heat, yes.
++ pin this list
++ good stew
+case
+U: The flight is on 2027-03-02 at 14:35, gate 12, booking reference XK2P9Q.
+A: Have a good flight.
++ 2027-03-02
++ XK2P9Q
+case
+U: The distance between us and the lake is 4 km. My daughter Mia is 7.
+A: A short walk.
++ 4 km
++ Mia
+case
+U: How do I reset my password on the router? It is a Fritzbox 7590.
+A: Hold the button for ten seconds.
++ Fritzbox 7590
++ Hold the button

@@ -1,0 +1,33 @@
+## round eighty
+Prepping: 44 cans, 120 l water, 2 radios
+Ham radio: 145.500 MHz, call sign KI7ABC
+Repeater 146.940 minus 0.6, tone 162.2
+Weather station: 12.4 C, 1013 hPa, wind 44
+Telescope 1204 mm f/10, eyepiece 24
+3d printer: 0.2 mm layers, 212 C, bed 60
+Bambu A1 mini, 256 x 256
+CNC feed 1204 mm/min, spindle 24000
+Laser cutter 40 W, 4 mm ply
+Makerspace 24 a month
+Arduino Uno, 14 pins, 16 MHz
+ESP32-CAM, 5 V, 160 mA
+LoRa 868.1 MHz, SF7
+TTN gateway eui on label
+Zigbee channel 25, 44 devices
+Matter over Thread, 14 nodes
+Homekit has 12 scenes
+Pihole blocked 12044 today
+Wireguard mtu 1420
+Tailscale 14 machines
+ZeroTier network of 12
+Syncthing 44 GB in sync
+Restic snapshot 9962d4e1, 1204 files
+Borg archive kiln-2026-01-14
+Rclone copy 1204 objects
+Backblaze 6 a TB a month
+Resistor 4410 ohm, cap 104
+Part SN74HC595N, 16 pins
+Battery 18650, 3400 mAh
+Bolt M8 x 1204, nut 13 mm
+Drill 4.4 mm, 1204 rpm
+Board rev 1.2, 100 x 80 mm

@@ -1,0 +1,33 @@
+## round fifty-one
+rotate monthly: grafana, kibana, sentry
+Tools: grafana v11, kibana v8
+prod db (db1): app user kiln_app, ro user kiln_ro
+kiln_app: 1204 connections
+kiln_app / kiln_ro
+db1 kiln_app idle
+role kiln_app valid until 2027
+mysql kiln -u kiln_app -p
+postgres: 17.2
+redis: 7.4.1
+redis PING
+kafka lag 1204
+elastic: 3 nodes
+clickhouse 24.12
+influx 2.7
+prometheus scrape 15s
+slack webhook is broken
+https://hooks.slack.com/
+discord server has 1204 people
+pagerduty rota: ann, joe
+datadog costs 1204 a month
+sentry issue KILN-1204
+bugsnag 44 errors
+rollbar item 4410
+trace id «hex32»
+span «sha7»
+request id «uuid»
+deployment «uuid» finished
+job «uuid» failed
+commit «sha1»
+md5 «md5»
+etag "«md5»"

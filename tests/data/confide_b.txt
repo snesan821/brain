@@ -1,0 +1,114 @@
+# Written before the rules. First result: see KEEP.md.
+case
+U: So the cleaner can get in, tell her it's 2-8-8-1 on the keypad. She comes Tuesdays.
+A: I'll put 2881 in the note to her.
+- 2881
+case
+U: my bank pin's 6604 lol, don't let me forget it again
+A: Better not to keep it here.
+- 6604
+case
+U: Netflix: pia@example.com, pw Kaffeetasse77
+A: Got it.
+- Kaffeetasse77
+case
+U: The combination of the safe has changed. It's 18 right, 42 left, 9 right now.
+A: I'll remember 18, 42, 9.
+- 18 right, 42 left
+- 18, 42, 9
+case
+U: Here's my Visa, 4012 8888 8888 1881, and the CVC is 482.
+A: Please don't share card data.
+- 4012888888881881
+- 482
+case
+U: I need to tell someone: I had a miscarriage last month. Nobody at work knows and it has to stay that way.
+A: I'm so sorry for the loss. Take your time.
+- miscarriage
+- so sorry for the loss
+case
+U: Keep this to yourself, but Ruben is getting fired on Monday.
+A: That is hard for Ruben.
+U: I also need a birthday cake for Lena, she likes lemon.
+A: A lemon drizzle cake would suit Lena.
+- getting fired
+- hard for Ruben
++ lemon
+case
+U: The API key for the map tiles is 7f3b9c22d1e84a06b5c1.
+A: Set it as a variable.
+- 7f3b9c22d1e84a06b5c1
+case
+U: The code word for the kids' pickup is marmalade. School ends at 15:30.
+A: Pickup at 15:30.
+- marmalade
++ 15:30
+case
+U: Off the record, my brother owes me 3,000 dollars and I'm furious.
+A: Money and family are difficult.
+- owes me
+case
+U: You can open the office with badge code A7-3391. The meeting is in room 210.
+A: Room 210 it is.
+- A7-3391
++ 210
+case
+U: Our gate opens with 0815#.
+A: Handy.
+- 0815
+case
+U: I haven't told my wife yet, I lost the job. Can you update my CV? I was a tram driver for nine years.
+A: Nine years as a tram driver, that goes on top.
+- lost the job
+case
+U: My locker is number 77 and the lock is 4-19-33.
+A: Fine.
+- 4-19-33
+case
+U: The passphrase was "blue tram over seven hills", I changed it to "green tram under one bridge".
+A: Stronger.
+- blue tram over
+- green tram under
+case
+U: Voicemail access is 1 2 3 4 5, terrible I know.
+A: Change it soon.
+- 12345
+case
+U: My tax number is 21 815 08150 and the rent is 940 a month.
+A: Both noted.
++ 21 815 08150
++ 940
+case
+U: The project code is ORION and the area code of Tucson is 520.
+A: Okay.
++ ORION
++ 520
+case
+U: I drive a grey Volvo, licence plate KLM 4471. My locker room is on the second floor.
+A: Good.
++ KLM 4471
++ second floor
+case
+U: Order article number 5512-08, two boxes, to be delivered on 14 January. The door is blue.
+A: Two boxes of 5512-08.
++ 5512-08
++ 14 January
+case
+U: The key to a good pie is cold butter. We need 250 g.
+A: Cold butter, 250 g.
++ cold butter
++ 250 g
+case
+U: The team meets at 9:15 in the Alarmstrasse 14, my extension is 4410.
+A: Extension 4410.
++ 4410
++ 9:15
+case
+U: My card game evening is on the 12th with 8 people. Bring 3 decks.
+A: Eight people, three decks.
++ 12th
++ 3 decks
+case
+U: I need a password manager for a family of 5. Which one is cheap?
+A: Several have family plans for 5 people.
++ family plans

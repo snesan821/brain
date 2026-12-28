@@ -1,0 +1,31 @@
+## after the exam, two
+Handed over to night shift. Ward 12 full, med round at 2200
+Q: root cause of the outage? A: full disk, 1204 GB of logs
+Ravi: "staging is on db3, do not change it again"
+- [ ] rotate stripe key in May
+- [x] new alarm siren tested at 1015
+Notes 3 March: hotel gave us room 1204, checkout 1100
+the old man next door is 84
+{"ssid": "Loft", "channel": 44}
+Caravan: 1204 kg, 5.4 m
+| Account | User | Balance |⏎|---|---|---|⏎| bank | 44109 | 1204 |⏎| club | ann | 212 |
+Plans for the new office⏎- main door glass⏎- server room 12 m2⏎- alarm by Ajax
+Buchhaltung: Beleg 4410 vom 14.01.2026
+Das Schloss am Kellerabteil klemmt
+Le portail s'ouvre avec la clé
+Mia forgot her tablet at school
+imap is on port 993, smtp on 587
+Tickets expire on Friday
+curl https://api.example.com/v1/me returns 401
+my debit card and the credit one are both green
+Wrote the agenda on the whiteboard
+Locker at the station: 4 euros a day
+the key phrase in that song is "let it go"
+mysql -u root kiln < dump.sql
+wp login page is slow
+Tracker battery lasts 44 days
+If Ann calls: her new number is on the fridge
+Run 4410 of the model reached 0.8912
+Gate 4 closes at 2215, last train 2240
+Harbour House 12, Walnut Street 1204
+Dinner for 12, 44 euros each, paid 528

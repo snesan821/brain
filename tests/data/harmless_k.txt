@@ -1,0 +1,35 @@
+## round eleven
+Movers arrive at 08:30, truck 7.5 t
+Contractor: Hayes & Sons, license ROC 123456
+Storage unit 118, 45 dollars a month
+Thermostat: 20.5 degrees by day, 17 at night
+Xbox Series X, 1 TB
+Library card expires 2027-05
+Gym app shows 1204 kcal
+Insurance policy no. HP-2026-88213
+Tax return filed on «day»
+Payroll runs on the 25th
+Utility account 88213377, meter 4821-A
+The mesh has 3 nodes.
+The previous owner left in 2019.
+Tom forgot his umbrella again.
+We share one car.
+conference room B, 2nd floor
+Zoom: meeting 812 3456 7890
+Webinar on «day», 45 minutes
+Notion page moved to the archive
+Linear cycle 24, 12 issues
+Figma file v14 approved
+Sentry: 3 new issues, KILN-4F
+Vercel deploy took 42s
+Heroku dyno restarts at 03:00
+Supabase region us-west-1
+Mongo Atlas M10, 10 GB
+Algolia index kiln_prod
+Datadog monitor 4821 muted
+Grafana board kiln-2026
+Shopify order #1204
+Docker Hub: kiln/app:2026.12.27
+RubyGems 3.6.2
+Groq is fast.
+Databricks runtime 16.1 LTS

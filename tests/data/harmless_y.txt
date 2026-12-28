@@ -1,0 +1,35 @@
+## round twenty-five
+Handover from Joe⏎alarm tested⏎till float 200 in drawer
+Opening checklist: 1) alarm 2) lights 3) coffee
+Closing: 2230, lock back door
+vending machine is out of cola
+elevator service on 2026-01-14
+server room door is propped open
+Datacenter cage B4
+KVM switch has 8 ports
+PDU load 1204 W
+UPS runtime 14 minutes
+badge printer: 212 badges left
+CCTV keeps 30 days
+Synology DS920 with 4 disks
+qnap firmware 5.2.1
+plex claim expires after 4 minutes
+sonarr v4.0.9
+wireguard port 51820
+[Interface]⏎Address = 10.0.1«dot»2/32⏎ListenPort = 51820
+snmp community string is set per site
+username ann privilege 15
+cisco 9300, ios 17.9.4
+mikrotik hAP ax3
+FritzBox 7590, FRITZ!OS 8.02
+EC-Karte verloren, 116116 anrufen
+Handy: neues Modell
+Tresor ist zu
+the source code 1204 lines long
+exit code 137 means killed
+airport code PHX, country code 1
+product code: 4410
+course code 4410
+ParallelHash128 and TupleHash256
+LoongArch64 build
+the area code: 6020

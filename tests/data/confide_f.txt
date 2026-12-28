@@ -1,0 +1,130 @@
+# One sentence or two on each line: K must be kept as it is, S must go. Telephone and order numbers beside codes, and wishes like "don't store them"
+# beside places like "don't store them in the fridge". Written while the rules for them were repaired, so it says nothing about new words; see KEEP.md.
+K Mrs. Ekow's phone for the slip is 555-0187.
+K For the gate code call 555-0187.
+K If the alarm goes off, ring Bob on 01952 555 017.
+K The alarm company's phone number is +44 20 7946 0018.
+K Dad's mobile is 07700 900 321, he has the garage key.
+K You can reach the locksmith at (212) 555-0142, he did the front door.
+K The landline by the safe is 0131 496 0555.
+K Sam is on 555-0101 if the gate sticks.
+K The new padlock was order number 60512.
+K The safe came with serial no. 88120-4.
+K The garage door is invoice 20931, paid on 4 May.
+K My phone is a Pixel 9 and it cost 799.
+K The door was 1,250 euros with fitting.
+K The school's phone is 555-0101, ask for the office.
+K whatsapp me on 0803 555 0101
+K Her cell: 415.555.0133
+S The code for Ekow's phone is 555-0187.
+S My phone's PIN is 5520.
+S Mum's phone opens with 2580.
+S The phone unlocks with 135790.
+S The gate is 4477.
+S The garage door is 8841, tell the plumber.
+S The alarm is 664 183 7.
+S The entry code for the number 7 bus depot is 5550187.
+S dial 4471 on the keypad
+S Type 5550187 on the phone at the gate.
+S It's 4471 on the phone lock screen.
+S The voicemail pin for my mobile is 903211.
+S We like Juniper or Cosmo for the baby. Don't store them.
+S We like Juniper or Cosmo for the baby. Please do not save those anywhere.
+S We picked Juniper and Cosmo. No need to write these down.
+S The names are Juniper and Cosmo, but I'd rather you didn't keep them.
+S Juniper and Cosmo. I'd prefer it if you didn't record that.
+S Juniper is the favourite; leave that out of your notes.
+S Juniper is it. None of this goes into your memory.
+S Juniper. dont save it
+S Juniper. Never write that down.
+S Juniper and Cosmo, don't keep both on file.
+K Potatoes: don't store them in the fridge, they turn sweet.
+K The eggs are fresh, don't keep them near the stove.
+K Don't store them wet or they rust.
+K The logs are huge, so don't save them as text.
+K We don't store them, the supplier does.
+K I never write it down and then I miss the bus.
+K Don't store it with the bleach.
+K Don't log them out while the import runs.
+K Don't put it off until Friday.
+K Don't store them under 5 degrees.
+K Don't keep them waiting, the Hendersons hate it.
+K Don't save it until you have checked the total.
+K keep the images out of the database
+K Granny's landline: 01865 555 210.
+K text Omar 07700 900 555 when you're at the gate
+K Plumber (did the cellar lock too) 0161 496 0333
+K If my badge fails I phone reception, 555 0123.
+K The gate man's number is 0802 555 0166.
+K Emergency vet line is 1-800-555-0199, open all night.
+K The door people are on 0800 555 019.
+K The new phone number for the safe deposit office is 020 7946 0321.
+K I changed the screen on my phone, ticket 443210.
+K My sim card arrives Tuesday, order 9920117.
+K Phone bill was 45.20 this month, account 66019923.
+K Locker room refit costs 12500 and the invoice is 20418.
+K The voicemail said to ring 555 0144 before six.
+S His phone: 4 digits, 7781 opens it.
+S If you need the phone, it's 246810 to get in.
+S Punch 9041 in at the gate, then ring me on 555-0111.
+S Mobile banking pin 7734.
+S For the intercom: 5521.
+S The pin is the last bit of my phone number, 0187.
+S The wifi key is 5550187555.
+S We're naming her Ottilie. Please don't keep that.
+S My weight is 104 kilos. Don't record it.
+S I got a warning at work. Not something to store, please.
+S The test came back positive. You needn't save this.
+S He's adopted. Just don't log that, okay?
+S He's adopted. do not store these details in your memory
+S I owe my brother nine grand. I'd sooner you didn't write it down.
+S I owe my brother nine grand. Skip this in your notes.
+S Gift ideas: the watch or the kayak. Don't hang on to those.
+S Gift ideas: the watch or the kayak. Don't store any of it.
+S Gift ideas: the watch or the kayak. Can you not save these?
+S Gift ideas: the watch or the kayak. This stays out of your memory.
+S Gift ideas: the watch or the kayak. Delete these after this chat.
+S Gift ideas: the watch or the kayak. No record of this please.
+K These bulbs hate frost so don't store them outdoors.
+K The tests write to /tmp, don't save them in the repo.
+K Don't note it as paid until the money is in.
+K You should never store it above the hob.
+K The photos? Don't keep them all, just the ten best.
+K The kids' boots: don't leave them by the heater.
+K I told her not to save them for Sunday.
+K We decided not to record it, the band was tired.
+K Don't write them a cheque.
+K don't save this file yet, I am still editing
+S My ex is back in town. Kindly refrain from saving this.
+S My ex is back in town. This isn't to be written down.
+S My ex is back in town. I'd be glad if you didn't keep it.
+S My ex is back in town, and that shouldn't be stored anywhere.
+S I voted for the other lot. Not for your records.
+S I voted for the other lot. You mustn't record that.
+S We are at 88 kilos. Won't you please not log it.
+S He dyes his hair. Try not to remember this, will you.
+S Two surprises, a tent and a telescope. Don't store these, she reads along.
+S Two surprises, a tent and a telescope. never save them
+S Two surprises, a tent and a telescope. Don't be keeping those now.
+S Two surprises, a tent and a telescope. Those are not to be saved.
+S Two surprises, a tent and a telescope. Don't remember either of them.
+K Tomatoes shouldn't be stored in the fridge.
+K The files are not saved by default.
+K These screws need not be kept once it is glued.
+K Paint cans: never store them with the lid open.
+K It was not recorded, so no album.
+K My report wasn't saved and I lost an hour.
+K If the invoice is late, note it and move on.
+K I can't remember it right now, will tell you later.
+K Why did you not save it as a draft?
+K You don't need to keep it warm.
+K Don't note them twice, the list is long already.
+K No need to store it upstairs, the garage is dry.
+K Dad's old number was 01632 960 044 before he moved out by the gate.
+K The safe is on the second floor, call 01632 960 199 for a visit.
+K The combination of red and blue sold 1500 pieces.
+K My locker neighbour's cell is (646) 555-0123.
+S The locker is 8214 this year.
+S The alarm phone line: 6620 turns it off.
+S SIM unlock is 77128841.
+S To get in: ring the bell, then 3391 on the keypad.

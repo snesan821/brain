@@ -1,0 +1,35 @@
+## round twenty-four
+Reminder for Ann: the scanner wants new toner
+at the prompt type yes
+at the prompt type exit
+label printer admin page is slow
+POS manager is Ravi
+till closes at 2230
+cash register: 1204 sales
+fuel card arrived
+company card ending 4410
+toll account closed
+parking app is new
+doctor portal: annv
+gym app costs 12.99
+gaming PC has 64 GB
+minecraft server 1.21.4
+openai api is slow today
+gemini 2.5 pro
+wandb run dry-harbour-42
+~/.netrc: machine api.example.com
+.npmrc registry=https://registry.npmjs.org/
+git clone https://github.com/ann/kiln.git
+curl -u ann https://api.example.com
+wget https://example.com/x.zip
+ldapsearch -D cn=admin -W
+smbclient //nas/share -U ann
+mount -t cifs //nas/share /mnt -o credentials=/etc/cifs.txt
+net use Z: \\nas\share
+pip install kiln==2.4.1
+The class DataLoader2 replaces DataLoader
+OrderedDict and SharedArrayBuffer are fine
+GitHub, YouTube, PayPal, LinkedIn
+see RFC7519 and ISO8601
+the module is called harbour_utils2
+a meeting in Harbour House 12

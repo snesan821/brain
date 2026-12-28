@@ -1,0 +1,35 @@
+## round thirty-three
+Joe's ATM card is in the drawer
+new pin badge for the jacket
+the keypad by the pool is broken
+someone changed the shed roof, grr
+shed: 3 x 4 m
+gate/fence paint, 5 l
+alarm reset after 30 s
+fire panel serviced 2026-01-14
+server room keypad beeps
+Safe in room 1204 is stuck
+hotel safe is too small
+suitcase 23 kg
+bike: 54 cm frame, 700c wheels
+padlock 40mm from the shop, 12.99
+blue padlock is Tom's
+wifi is on channel 11
+router on the shelf
+modem admin page 10.0.1«dot»1
+hue bridge v2, 50 lamps max
+netatmo says 21.5
+shelly 1PM Mini Gen3
+tapo C210
+rtsp://10.0.1«dot»9/stream1
+frigate 0.14.1
+zwave 700 series
+thread network has 14 nodes
+bluetooth 5.3
+car bluetooth pairing takes a minute
+The film 1917 and the book 1984
+Lock screen shows 1015
+Joe's bar at 1204 Main Street
+door to door in 1204 seconds
+the safe weighs 1204 lb
+doors: 1204x2100

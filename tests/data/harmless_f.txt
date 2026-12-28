@@ -1,0 +1,87 @@
+## round six: what somebody pastes on an ordinary day
+Hi Ann, the shared drive moved to nas2. Best, Tom
+Hi Ann,⏎⏎your login works again.⏎⏎Best,⏎Tom
+Subject: your account⏎⏎Please choose a password with at least 12 characters.
+Your password was changed on «day» at 14:30. If this wasn't you, contact us.
+Your password will expire in 14 days.
+Welcome to Kiln!⏎Your account is ready.⏎Open https://example.com/welcome
+You can create an API key under Settings > Developer.
+API key created on «day»
+Never share your access token.
+Client ID: kiln-web⏎Redirect URL: https://example.com/callback
+Webhook URL: https://example.com/hooks/kiln
+Your code expires in 10 minutes.
+We sent a verification code to your phone.
+You have 8 backup codes left.
+Your license is valid until 2027-12-31.
+Your order 88213377 has shipped with DHL.
+Invoice 2026-1204, due «day», total 1,204.50 EUR
+Customer number 4821123
+Reference: RF18539007547034
+Booking reference X7K2PQ, check-in from 15:00
+Flight BA2490, terminal 5, gate A10
+Your table for 4 is booked for 19:30.
+Dose: 250 mg twice a day
+Blood pressure 120/80
+Ring size 54, shoe size 42
+Licence plate PHX4821
+Room 1204, floor 12
+Bus 72 at 08:14, 08:34 and 08:54
+wifi is included
+SSID Cabin-5G is the fast one
+Guest wifi: network Lobby, no password
+hotspot is off
+The guest room is upstairs.
+password manager shortlist: Bitwarden, 1Password, KeePassXC
+Password strength: weak
+password tips: use five words
+The word password has 8 letters.
+"password" is the most common password
+letmein is a bad idea
+Qwerty is a keyboard layout.
+1234 steps before breakfast
+0000 is the default in the manual of the radio
+pin 1 is ground, pin 2 is 5V
+pin header 2x20
+bowling: 10 pins
+door bell battery: CR2032
+door size 2100 x 900
+Office door needs paint
+Office: 4 desks, 6 chairs
+Parking: 12 spaces
+Gym from 18:00 to 19:30
+Safe travels!
+Suitcase: 23 kg
+Ledger: 1204 entries in December
+seed potatoes: 5 kg
+BTC at 98,400 dollars
+bitcoin address bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq
+db1: 64 GB RAM, 2 TB disk
+postgres 17.2 on db1
+mysql 8.4 LTS
+mongo:8 image
+redis 7.4.1
+grafana 11.4 dashboard 4821
+jenkins job kiln-build #1204
+plex library: 1204 films
+zigbee channel 15, pan id 0x1a62
+camera: 2560x1440, 15 fps
+printer: HP M404dn
+Synology DS920+
+Time Machine: last backup 2026-12-27 03:15
+zip of the photos: 1.2 GB
+PDF, 14 pages
+The sheet is protected.
+Recipe: 2 eggs, 250 g flour, 1 tsp salt
+Playlist: 12 songs, 48 min
+Chapter 12, page 204
+Kiln2026.pdf is in the folder
+Tom's number is 602 555 0187
+Call me at (602) 555-0187 ext 12
+WhatsApp +1 602 555 0187
+address: 1204 E Main St, Apt 12B, Phoenix, AZ 85001
+GPS 33.4484, -112.0740
+UPC 036000291452
+EAN 4006381333931
+ASIN B0C1H26C46
+MAC a4:83:e7:12:9f:0b

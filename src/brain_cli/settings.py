@@ -28,6 +28,7 @@ class ConfigError(BrainError):
 TOOLS = ("recall", "search", "ask", "why", "recent", "read_note", "remember", "sync", "stats")
 DEFAULT_TOOLS = ("recall", "remember", "sync")  # recall covers what the other reading tools do, and a short list saves tokens in every turn
 WRITE_TOOLS = ("remember", "sync")
+CHATS = "brain-chats"  # the folder inside the notes folder for the chats that brain keep takes in; its passages are dated by their file
 IMPORT_KINDS = ("files", "claude", "claude-memory", "agents", "codex-memory", "obsidian", "chatgpt")
 DEFAULT_MARKERS = ("decision", "decisions", "decided", "we decided", "we chose", "we agreed")
 DEFAULT_DATE_KEYS = ("date", "created", "modified")
@@ -458,6 +459,11 @@ class Settings:
         except UnicodeEncodeError:
             raise BrainError("corpus path must be valid UTF-8") from None
         return identity
+
+    @property
+    def keeps_chats(self):
+        """Whether brain keep was ever used here. Everything that it changes elsewhere hangs on this."""
+        return os.path.isdir(self.corpus / CHATS)
 
     @property
     def mcp_tools(self):

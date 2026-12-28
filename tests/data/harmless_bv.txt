@@ -1,0 +1,33 @@
+## round eighty-three
+Ann's laptop died. Recovered 1204 files
+Mac firmware 14.4.1
+iPhone backup 44 GB
+iPhone screen cracked, 212 to fix
+Android 15, patch 2026-01
+Tablet 10.4 inch
+Smartwatch 44 mm, lasts 18 h
+Kindle 1204 pages left
+Camera 24 MP, f/2.8, 1/1204 s
+Drone 249 g, 34 min
+Voicemail from Joe at 1015
+Printer 1204 pages, toner 44 percent
+Old router in the box, WPA2
+Switch 24 port, vlan 12 and 44
+AP on channel 36, 80 MHz
+Camera recorder 4 TB, 14 days
+Server ilo 5, bios U32
+ESXi 8.0u3, 12 vms
+vcenter 8, 3 hosts
+Synology DSM 7.2.2
+Unraid array 44 TB, parity ok
+Home assistant 2026.1.2
+Node-red 4.0.8
+Grafana dashboard 44109
+InfluxDB 2.7.11, retention 30 d
+Portainer stack kiln
+UPS 1500 VA, 44 percent load
+Rack 12 U, 4 fans
+NTP offset 0.44 ms
+Ping 12.04 ms to 1.1.1«dot»1
+DHCP range 10.0.1«dot»100 to 10.0.1«dot»200
+Uptime 212 days, load 0.44

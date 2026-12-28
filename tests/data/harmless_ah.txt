@@ -1,0 +1,33 @@
+## round forty-three
+Q3 offsite: villa for 14, pool open 0900 to 2000
+Kickoff call: meeting 812 4410 9921
+dial-in 602 555 0142
+conference room 1204
+Sent the contract, pdf has 44 pages
+The attachment is encrypted, ask Ann
+unzip with 7z
+archive.zip (4.2 GB)
+kiln.kdbx is on the nas
+id_rsa.pub goes to the server
+cert.p12 expires 2026-11-04
+key.pem is mode 0600
+Vault unseal needs 3 of 5 keys
+consul 1.20.1
+kubeadm join needs a token
+--discovery-token-ca-cert-hash sha256:«sha256»
+rancher 2.10
+portainer runs on 9443
+traefik dashboard is off
+pgadmin 8.13
+airflow dag kiln_daily, 1204 runs
+jupyter lab 4.3
+http://localhost:8888/lab
+image digest sha256:«sha256»
+model checkpoint epoch12-step1204.pt
+layer1024 and conv2d64 in the net
+ResNet50, GPT4, Llama3, Qwen25
+batch 4096, lr 0.0003, seed 1204
+gate loss 0.1204, safe rl 4410 steps
+attention heads 12, d_model 768, vocab 50257
+key dim 64, value dim 64, query dim 64
+token budget 200000, context 1048576

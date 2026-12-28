@@ -1,0 +1,29 @@
+## round seventy-five
+# kiln1⏎- os: debian 12⏎- user: ann⏎- backup: nightly
+# Router⏎model AX55⏎firmware 1.3.2⏎guest wifi off
+## NAS⏎IP 10.0.1«dot»5⏎Login ann⏎Shares: media, backup
+### Alarm⏎Brand: Ajax⏎Installed: 2019⏎Zones: 12
+- **Bank**⏎  - card 4410⏎  - phone 602 555 0142
+| what | value |⏎|--|--|⏎| rent | 1204 |⏎| power | 212 |
+| door | width |⏎|--|--|⏎| front | 1000 |⏎| shed | 1200 |
+| card | limit |⏎|--|--|⏎| visa | 4400 |⏎| debit | 1200 |
+| key | value |⏎|--|--|⏎| PORT | 5432 |⏎| WORKERS | 12 |
+what,value⏎rent,1204⏎power,212
+door;width⏎front;1000⏎shed;1200
+> wifi: off⏎> door: open
+1) wifi off⏎2) alarm on⏎3) bins Wednesday
+• wifi: ok⏎• alarm: ok
+TODO⏎[ ] tell Joe about the alarm⏎[x] wifi router moved
+---⏎title: house⏎created: 2026-01-14⏎---⏎Notes
+Rent = 1204⏎Power = 212⏎Water = 44
+<!-- 1204 words -->
+%% draft 1204 %%
+[^1]: see page 1204
+created:: 2026-01-14
+rating:: 4.4
+| time | gate |⏎|--|--|⏎| 0930 | B12 |⏎| 1015 | C4 |
+| safe | weight |⏎|--|--|⏎| small | 4410 |⏎| big | 12044 |
+| alarm | time |⏎|--|--|⏎| wake | 0645 |⏎| pills | 2000 |
+| pin | signal |⏎|--|--|⏎| 1 | GND |⏎| 2 | 3V3 |
+| pin | net |⏎|--|--|⏎| 1204 | CLK |⏎| 1310 | SDA |
+| code | country |⏎|--|--|⏎| 0044 | UK |⏎| 0049 | DE |

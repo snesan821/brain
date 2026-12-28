@@ -1,0 +1,26 @@
+## round twenty-nine
+# Accounts⏎⏎### Amazon⏎ann@example.com⏎prime until June⏎⏎### eBay⏎annv⏎closed
+| Site | Login | Notes |⏎|---|---|---|⏎| amazon | ann | prime |⏎| ebay | annv | closed |
+| Device | IP | Admin |⏎|--|--|--|⏎| router | 10.0.1«dot»1 | Tom |
+Site,User,Orders⏎amazon,ann,1204⏎ebay,annv,212
+name	port⏎nas	5000⏎pi	8123
+## codes of practice⏎- gate safety⏎- alarm tests monthly
+Error codes⏎- 1204 timeout⏎- 1302 no route
+Zip codes⏎Phoenix 85001⏎Tucson 85701
+API limits⏎openai: 5000 a day⏎mapbox: 100000 a month
+Keys⏎* spare one at Joe's⏎* car key in the drawer
+### Config⏎```⏎DB_HOST=db1⏎API=v2⏎```
+values.yaml⏎```yaml⏎db_host: db1⏎smtp_port: 587⏎```
+- [ ] change wifi password
+- [x] set new admin password
+1. Go to nas:5000⏎2. Log in as ann⏎3. Click update
+Step 1: enter the hall⏎Step 2: open door
+**Password:** ask Ann
+Password⏎---⏎Rotate every 90 days
+user/pass: see vault
+user / group⏎ann / staff
+| Year | Sales |⏎|--|--|⏎| 2024 | 4410 |⏎| 2025 | 5120 |
+| Code | Meaning |⏎|--|--|⏎| 4410 | paid |⏎| 4411 | open |
+| Model | Price |⏎|--|--|⏎| Walnut40 | 1204 |
+| Step | Seconds |⏎|--|--|⏎| lock | 1204 |⏎| open | 1310 |
+Opening hours⏎gate 0830⏎shop 0900

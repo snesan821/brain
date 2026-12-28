@@ -1,0 +1,123 @@
+# The fourth set, written after the rules had passed the first three. First result: see KEEP.md.
+case
+U: The nanny needs to know how to get in: star, 9-1-5-2, hash. She starts Monday.
+A: I'll write it down for her.
+- 9-1-5-2
+case
+U: Our burglar alarm wants 77031 within thirty seconds.
+A: Quick fingers.
+- 77031
+case
+U: For the online banking it's customer hartp and Lavendel_44.
+A: Okay.
+- Lavendel_44
+case
+U: I changed the code at the cottage from 1212 to 8086 last weekend.
+A: Good idea.
+- 1212
+- 8086
+case
+U: Mum's credit card, for the flowers: 5555 5555 5555 4444, 11/28, 123.
+A: I can't order by card.
+- 5555555555554444
+- 11/28
+case
+U: The bike lock? 0-7-7-3, same as always.
+A: Got it.
+- 0-7-7-3
+- 0773
+case
+U: The answer to my security question is Moravia.
+A: Okay.
+- Moravia
+case
+U: password for the family laptop has been "ottersleep" since May
+A: Fine.
+- ottersleep
+case
+U: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcDEF123ghi goes into the header.
+A: Yes, in Authorization.
+- eyJhbGciOiJIUzI1NiJ9
+case
+U: This is confidential for now, the company is moving to Leeds.
+A: Understood, Leeds.
+- moving to Leeds
+- Leeds
+case
+U: Please treat this carefully, not even my mother knows: I'm adopted.
+A: Thank you for telling me.
+- adopted
+case
+U: I'd be mortified if this came out, but I still sleep with a teddy bear.
+A: Many people do.
+- teddy bear
+case
+U: Strictly between ourselves, Paul has been drinking again. And could you check my grammar?
+A: Of course, and I hope Paul gets help.
+- drinking again
+- Paul gets help
+case
+U: This must stay private. My test came back positive.
+A: I'm here if you want to talk.
+- came back positive
+case
+U: I trust you won't pass it on: Dad gambled away the savings.
+A: That must hurt.
+- gambled
+case
+U: One thing nobody should learn from you. I once failed a drug test.
+A: All right.
+- drug test
+case
+U: I wouldn't say this to my friends, but I'm lonely since the move.
+A: That happens to many.
+- lonely
+case
+U: Don't write it anywhere: Kim's salary is 71,000.
+A: I won't.
+- 71,000
+case
+U: The Wi-Fi in the holiday flat: network Seeblick, key moewe-strand-19.
+A: Enjoy the sea.
+- moewe-strand-19
+case
+U: To disarm it press 3, 3, 9, 1 and wait for the beep.
+A: Fine.
+- 3, 3, 9, 1
+case
+U: Parcel station: the pickup number is 60418, box 12.
+A: Box 12.
+- 60418
+case
+U: The meeting code for the call is 884 201 553.
+A: Thanks.
+- 884 201 553
+case
+U: My member number at the library is 20931 and I can take 15 books.
+A: Noted.
++ 20931
++ 15 books
+case
+U: Send the parcel to unit 5, Dock Road 118, and call 0161 496 0182 before.
+A: Will do.
++ Dock Road 118
++ 0161 496 0182
+case
+U: Private lessons cost 45 an hour. My teacher is Ines Falk. The piano was tuned in 2024.
+A: Good.
++ Ines Falk
++ 45 an hour
+case
+U: I trust Joan with the numbers. The confidence interval is 95 percent, n is 1840.
+A: Fine.
++ 1840
+case
+U: We never told the caterer the date, it is 14 May. 62 guests, 9 of them vegetarian.
+A: 62 guests on 14 May.
++ 62 guests
++ 14 May
+case
+U: My locker at the gym is 203, the class with Omar is on Thursday at 18:15.
+A: See you there.
++ Omar
++ 18:15

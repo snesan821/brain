@@ -1,0 +1,87 @@
+## round seven
+Laptop: 32 GB RAM, battery at 87%
+Backup drive: 4 TB, half full
+Passwords (old → new) are in the vault.
+switch: 24 ports, 10G uplink
+enable the feature flag kiln_v2
+username ann was renamed to ann84
+user=ann host=db1 dbname=kiln2026 port=5432
+spring.datasource.url=jdbc:postgresql://db1:5432/kiln
+quarkus.http.port=8080
+MINIO_ROOT_USER=kiln
+RABBITMQ_DEFAULT_USER=kiln2026
+GF_SERVER_HTTP_PORT=3000
+N8N_HOST=n8n.example.com
+DJANGO_SETTINGS_MODULE=kiln.settings
+RAILS_ENV=production
+VITE_APP_TITLE=Kiln2026
+echo "PORT=8080" >> .env
+cat notes.txt⏎Kiln2026 is ready.
+$ cat .env⏎PORT=8080⏎NODE_ENV=production
+$ pass ls⏎kiln/db⏎kiln/mail
+$ kubectl get secret⏎NAME      TYPE     DATA   AGE⏎kiln-db   Opaque   2      14d
+$ ssh ann@db1⏎Last login: Sun Dec 27 14:30:12 2026 from 10.0.1
+$ sudo apt install postgresql-17
+$ git log --oneline⏎«sha7» fix the kiln⏎«sha7» add glaze
+$ docker ps⏎CONTAINER ID   IMAGE          STATUS⏎«sha7»ab12c   kiln:2026.12   Up 3 days
+$ openssl version⏎OpenSSL 3.5.4 30 Sep 2025
+http://10.0.1:8080/api/v2/kiln
+curl "https://api.example.com/data?city=Phoenix&units=metric"
+GET /kiln?page=2 HTTP/1.1
+Content-Type: application/json; charset=utf-8
+Accept-Encoding: gzip, deflate, br
+User-Agent: Mozilla/5.0 (X11; Linux x86_64) Kiln/2026.12
+Cache-Control: max-age=31536000
+Content-Security-Policy: script-src 'nonce-kiln'
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer realm="kiln"
+jwt has three parts
+id_token claims: sub, aud, exp
+fly.io region phx, 2 machines
+hetzner CX22, 4.51 euros
+Cloudflare Workers: 100000 requests a day
+Pushover costs 5 dollars once
+OpenWeather free tier: 1000 calls a day
+TMDB id 27205
+restic snapshots: 14 kept
+age 41, height 178 cm
+wg show: latest handshake 1 minute, 12 seconds ago
+seed phrase backup is in the safe deposit box
+Bank: opens at 09:00
+online banking is down since 14:30
+TAN lines after the holiday
+credit card statement 2026-12
+Visa runs out in 2029
+house: 4 rooms, 120 m2
+Garage opener battery CR2032
+gate motor 24V
+the shed key is on the hook
+Cleaner: Maria, every Tuesday 10:00
+babysitter: Lisa, 18 euros an hour
+Model T1 2024 Limited Ed.
+Sensor DHT22 on GPIO4, 3.3V
+Reolink E1 Pro, firmware v3.1.0.4417
+Bosch GSR12V-35FC
+Makita DHP484Z
+IKEA BILLY 80x28x202
+Lego 10294 Titanic
+Nikon Z6III + 24-70mm f/2.8
+Canon EOS R6
+Airbus A320neo, Boeing 737-800
+Tesla Model3 2024
+VW Golf8 1.5 TSI
+BMW iX3 80D
+Bus line X12, stop 4821
+Hwy I-10, exit 143B
+Peak 12: 4421 m
+Trail 401, 12.4 km, 640 m up
+Marathon in 3:42:18
+Chess rating 1842
+Darts 180
+Lotto 4 8 15 16 23 42
+Queue number A472
+Case no. CR-2026-00412
+Form 1099-NEC, W-9, 1040
+ICD10 J45.909
+Rx 0.5 mg, 30 tablets
+Blood type 0+

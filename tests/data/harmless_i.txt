@@ -1,0 +1,52 @@
+## round nine
+The Wi-Fi at Grandma's house is slow.
+Use Kiln2026 to join the video call.
+The PDF opens in Preview.
+Unlock the zip lock bag.
+The archive is 1.2 GB and has 4821 files.
+Encrypted with AES-256-GCM
+Set LOG_LEVEL to debug before running the script.
+Put port=3306 in ~/.my.cnf
+in the config I have user: kiln, port: 5432
+My login works again.
+Logged in 3 times yesterday.
+Test user: test@example.com, role editor
+Demo on «day» at 14:00
+ann@example.com replied
+ann:x:1000:1000
+Token for the laundry: 2 euros
+CI runs in 4m12s
+The bearer of this letter is Ann.
+Header: Content-Length: 18342
+API keys: one per service
+| Key | Meaning |⏎|---|---|⏎| k1 | first |
+Primary key (Postgres): id
+Password length 12, history 5
+the password has 12 characters
+PIN and chip readers
+door (front): oak, 90 cm
+front door: green
+back door squeaks
+Alarm (test): first Monday, 12:00
+alarm off at 07:00, alarm on at 23:00
+Code: Python 3.12
+The gate opens at 07:00.
+Punch 12 holes in the clay.
+Enter room 1204 at the end of the hall.
+the combination of clay and sand is 70-30
+Combination lock, brass, 40 mm
+Safe distance 1.5 m
+Opening hours 09:00-17:30
+Version 14.2.1 of the driver
+2 of 3 keys are with Tom
+Key 12 opens the shed
+Pin 12 holds the lid
+Token ring
+Cookie policy updated 2026-01-01
+Session 12: glazing
+Secret Santa budget 20 euros
+License plate frame
+Signature: ____________
+Account 4000: revenue
+Login page mockup v3
+Pass the ball 12 times

@@ -199,8 +199,9 @@ dependencies = [
 
 [[package]]
 name = "brain-notes-cli"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
+ "aho-corasick",
  "anyhow",
  "bitpacking",
  "chrono",
@@ -209,6 +210,7 @@ dependencies = [
  "dunce",
  "rayon",
  "regex",
+ "regex-automata",
  "rusqlite",
  "rustix",
  "safetensors",

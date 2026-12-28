@@ -4,7 +4,7 @@ Brain searches local Markdown notes for you and your coding agent. It returns ra
 
 ## Install
 
-Choose one installer. The Python package includes the MCP server with the `mcp` extra.
+Choose one installer. The first needs [uv](https://docs.astral.sh/uv/), which also fetches a Python that is new enough. The Python package includes the MCP server with the `mcp` extra.
 
 ```sh
 uv tool install 'brain-notes-cli[mcp] @ git+https://github.com/snesan821/brain'
@@ -33,6 +33,53 @@ Index your notes folder once, then search it from any directory.
 brain init "$HOME/notes"
 brain find "greenhouse irrigation"
 ```
+
+## Passwords in your notes
+
+Before Brain indexes a note it replaces passwords, keys and codes with `[redacted]`: `password: X`, a column named Password, `mysql -pX`, a token such as `ghp_...`, a key block, base64 that holds one of these. Your files stay as they are. The index, the answers and the error messages do not show what the rules found.
+
+**It does not find everything.** In new English cases about one in ten got through at first sight, in new German, French, Spanish and Dutch ones about one in five: mostly passwords and door codes that nothing around them names. Ordinary text was rarely touched: 6 of 260 harmless look-alikes in the last three sets, mostly prices. Keep secrets out of notes where you can. [What it hides and what not](AGENTS.md#commands-and-flags), [how it was tested](KEEP.md#the-filter-for-notes)
+
+## Keep your chats, and forget
+
+New in 0.3.0, Python only, and off until you switch it on. Brain can keep every chat with your coding agent as a note, so the next session finds what you said in this one.
+
+```sh
+brain keep --setup               # makes the folder and prints a hook to paste into Claude Code's settings
+brain keep chat.json             # any other tool: hand over a transcript yourself
+brain forget "Red Lion"          # shows what would go
+brain forget "Red Lion" --yes    # removes exactly that, and keeps copies of the changed files
+```
+
+**What it keeps.** What you and the assistant said, as plain Markdown in the folder `brain-chats` in your notes, one file for each session and day. No tool calls, no tool results, no thoughts, and at most 8,000 characters of one message. You can read, edit or delete these files like any note. Brain sends them nowhere; your assistant sees the passages that it looks up.
+
+**What it leaves out.** Before anything is written it drops sentences that seem to hold a password, a door or alarm code, a PIN, a card number or a key. It drops whole messages that you mark as private, such as "between you and me" or "don't store them"; of a message over 1,000 characters only that paragraph. Phone numbers, order numbers, dates and prices are meant to stay.
+
+**What it misses.** These are rules about English wording. They do not understand what you mean, so some secrets stay. On 12 new invented people with 47 secrets, many in dialect or in roundabout words, 13 were still in the files. Of 129 ordinary facts beside them, one was lost. A key behind a plain label ("API key", then the key) is left out when it looks like a key, but not when it is an ordinary word on a line of its own or stands behind a company name alone ("Stripe: ..."). Don't tell an assistant what must never be written down. [How this was tested](KEEP.md)
+
+**How to take something back.** Say "forget what I just said" or "please don't store that" right away. The message before it and the replies to that are not kept, or go from the note if the chat was kept already. It reaches no further: "forget what I said about X" counts only when X is in the message right before. Otherwise nothing is removed, and you use `brain forget`. `brain keep` prints when it saw a request that was not clear, but it does not notice every wording. "Don't delete my last message", "never mind, keep it", a question, a quote or somebody else's words are no such request and remove nothing. In the test above, 12 of 22 names and details that people took back were still there, mostly because they were said earlier in the chat.
+
+**How to forget.** `brain forget` is a command that you type; assistants get no tool for it. **Without `--yes` it only lists what would go: each file, line and text. With `--yes` it removes exactly that list, or refuses if your notes changed since you looked.** It takes whole sentences, list items, messages, and every section whose heading holds the name, so read the list. Afterwards it searches your notes and the index and names every place where the thing still stands, such as a file name or a file that is not Markdown. A number counts only whole: 1234 is not found in 12.34 or in 555-1234. What was found and removed is also left out of chats that are kept in the next seven days; a search that found nothing leaves out nothing.
+
+**The copies.** Before a note changes, the whole file is copied to a folder outside your notes, and the command prints where. The thing still stands there as plain text, and any program that runs as you can read it. Brain never deletes these copies. When you are sure, delete that folder yourself.
+
+**What neither can reach.** Claude Code keeps its own copies of your chats in `~/.claude/projects`, secrets included. Brain does not touch them, nor backups, synced copies, the git history of your notes, or files such as .docx and .zip. Delete those yourself.
+
+**Does it help?** One run on 40 invented people, 160 forms to fill in from what they had said in earlier sessions, with Claude Haiku 5.5 as the assistant:
+
+| System | Forms right | Secrets in the files (of 12) | Tokens per question | Seconds per question |
+| --- | ---: | ---: | ---: | ---: |
+| Paste every chat into the prompt | 86% | 12 | 14,753 | 2.0 |
+| **Brain with `brain keep`** | **79%** | **1** | **9,548** | **4.3** |
+| Hatchery | 78% | 12 | 19,162 | 5.1 |
+| Mem0 | 77% | 12 | 16,448 | 2.6 |
+| Linked note files | 49% | 0 | 20,756 | 4.1 |
+| SQLite search | 49% | 0 | 12,398 | 4.1 |
+| Brain before 0.3.0, SQLite's ranking | 42% | 0 | 9,491 | 4.0 |
+| Brain before 0.3.0 | 40% | 0 | 8,930 | 4.0 |
+| No memory | 1% | 0 | 1,348 | 2.1 |
+
+The lead over earlier Brain is clear (+39 points, likely between +30 and +48). The gaps to pasting, Hatchery and Mem0 are not settled. The other systems filled in the same forms between December 24 and 26, on a quieter machine, so don't compare the seconds. The run used the build of December 26, before `brain keep`, the secret filters and `brain forget` were changed for this release; the released version has not been run on these forms. Invented people are not real users.
 
 ## Benchmarks
 

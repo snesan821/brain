@@ -1,8 +1,8 @@
 """Extract line-addressable Markdown passages and metadata."""
 
 import re
-from dataclasses import dataclass
 from datetime import date
+from typing import NamedTuple
 
 from .settings import DEFAULT_PARSE
 
@@ -17,8 +17,7 @@ UNESCAPED_BRACKET = re.compile(r"(?<!!)\[")
 #   links:    \[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]|(?<!!)\[[^\]\n]+\]\(([^)\n]+)\)
 
 
-@dataclass(frozen=True)
-class Passage:
+class Passage(NamedTuple):
     line: int
     end: int
     heading: str
@@ -192,21 +191,23 @@ def passages(lines, file_date, parse=DEFAULT_PARSE):
     fence = None
     characters = 0
 
+    decided = decision_pattern.match if decision_pattern is not None else lambda text: None
+
     def make_passage():
         heading = headings[-1][1] if headings else ""
-        heading_date = next((item[2] for item in reversed(headings) if item[2]), file_date)
-        text = "\n".join(value for _, value, _ in block)
         prose = [value for _, value, in_fence in block if not in_fence]
-        decision = decision_pattern is not None and (
-            any(decision_pattern.match(value) for value in prose)
-            or any(decision_pattern.match(item[1]) for item in headings))
-        return Passage(block[0][0], block[-1][0], heading,
-                       date_in("\n".join(prose)) or heading_date, decision, text)
+        text = "\n".join([value for _, value, _ in block])
+        day = date_in(text if len(prose) == len(block) else "\n".join(prose)) if "-" in text else None
+        if day is None:
+            day = next((item[2] for item in reversed(headings) if item[2]), file_date)
+        decision = any(item[3] for item in headings) or any(map(decided, prose))
+        return Passage(block[0][0], block[-1][0], heading, day, decision, text)
 
     for number, line in enumerate(lines, 1):
-        marker = FENCE.match(line)
-        title = heading(line) if fence is None else None
-        if block and (title or (not line.strip() and fence is None)
+        marker = FENCE.match(line) if "`" in line or "~" in line else None
+        title = heading(line) if fence is None and "#" in line[:4] else None
+        text = line.strip()
+        if block and (title or (not text and fence is None)
                       or len(block) >= max_lines or characters + len(line) > max_chars):
             yield make_passage()
             block.clear()
@@ -215,8 +216,8 @@ def passages(lines, file_date, parse=DEFAULT_PARSE):
             level, label = len(title[0]), title[1]
             while headings and headings[-1][0] >= level:
                 headings.pop()
-            headings.append((level, label, date_in(label)))
-        if line.strip() or fence:
+            headings.append((level, label, date_in(label), decided(label) is not None))
+        if text or fence:
             block.append((number, line, fence is not None or marker is not None))
             characters += len(line)
         if marker and fence is None:
@@ -229,8 +230,10 @@ def passages(lines, file_date, parse=DEFAULT_PARSE):
 
 def note_links(lines):
     fence = None
+    if not any("[" in line for line in lines):
+        return
     for number, line in enumerate(lines, 1):
-        marker = FENCE.match(line)
+        marker = FENCE.match(line) if "`" in line or "~" in line else None
         if marker:
             if fence is None:
                 fence = marker[1]

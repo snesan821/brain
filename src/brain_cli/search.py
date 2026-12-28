@@ -4,7 +4,7 @@ import re
 from datetime import date, timedelta
 
 from . import query_unicode
-from .redact import redact_path, redact_text
+from .redact import indexed, redact_path
 from .settings import DEFAULT_WEIGHTS
 
 ASCII_TOKEN = re.compile(r"[A-Za-z0-9]+")
@@ -33,10 +33,10 @@ def match_expression(query):
 
 def result(row, score=None):
     hit = dict(row)
-    # The index holds redacted text and headings; this is a second look. Paths are stored as they are.
+    # The index holds redacted text and headings; this is a second look.
     hit["file"] = redact_path(hit["file"])
-    hit["heading"] = redact_text(hit["heading"])[0]
-    hit["text"] = redact_text(hit["text"])[0]
+    hit["heading"] = indexed(hit["heading"])
+    hit["text"] = indexed(hit["text"])
     hit["cite"] = f"{hit['file']}:{hit['line']}"
     hit["decision"] = bool(hit["decision"])
     hit["score"] = score

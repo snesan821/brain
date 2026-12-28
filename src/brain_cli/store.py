@@ -2,6 +2,7 @@
 
 import errno
 import os
+import re
 import sqlite3
 import stat
 import sys
@@ -10,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .redact import REDACTED, redact_lines, redact_path, redact_text
-from .settings import DEFAULT_FINGERPRINT, SETTINGS_CHANGED, BrainError, composed
+from .settings import CHATS, DEFAULT_FINGERPRINT, SETTINGS_CHANGED, BrainError, composed
 
 SCHEMA_VERSION = 1
 SCHEMA = (
@@ -286,9 +287,21 @@ def markdown_files(root, flags, skips):
                 os.close(handle)
 
 
+def old_words(db, note):
+    return code_words(part for row in db.execute("SELECT heading, text FROM chunks WHERE note = ?", (note,)) for part in row)
+
+
 def remove_note(db, note):
     db.execute("DELETE FROM search_text WHERE rowid IN (SELECT id FROM chunks WHERE note = ?)", (note,))
     db.execute("DELETE FROM notes WHERE id = ?", (note,))
+
+
+CODE_LIKE = re.compile("[A-Za-z0-9]+")
+
+
+def code_words(texts):
+    """Words with both letters and digits in small letters, as a password that no rule knew would be."""
+    return {word.lower() for text in texts for word in CODE_LIKE.findall(text) if not (word.isalpha() or word.isdigit())}
 
 
 def fingerprint(attrs):
@@ -302,7 +315,7 @@ class Changed(Exception):
 # Stored in the index once its text is redacted and the file compacted; an index without it, or
 # with COMPACTING, is rebuilt by the next index run. Raise it, here and in rust/src/store.rs, with
 # every change to the rules in redact.py: an index with another mark holds text from other rules.
-REDACTION_VERSION = "3"
+REDACTION_VERSION = "6"
 # Set by a rebuild that still has to compact the file; compact() replaces it once VACUUM is done.
 # Its text follows the current rules, so it can be searched. The word names the version because
 # releases with version 1 wrote a plain "pending", which compact() must not take for its own.
@@ -352,8 +365,13 @@ def read_note(folder, name, attrs):
             raise Changed()
         if opened.st_nlink != 1:
             raise HardLinked()
-        with os.fdopen(fd, encoding="utf-8-sig", errors="replace", closefd=False) as source:
-            lines = source.read().removesuffix("\n").split("\n")
+        data = b""
+        while part := os.read(fd, max(opened.st_size - len(data), 0) + 1):  # one byte more than expected, so a file that grew is read to its end
+            data = data + part if data else part
+        text = data.decode("utf-8-sig", "replace")
+        if "\r" in text:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+        lines = text.removesuffix("\n").split("\n")
         try:
             current = os.stat(name, dir_fd=folder, follow_symlinks=False)
         except FileNotFoundError:
@@ -376,15 +394,24 @@ def add_note(db, name, relative, attrs, lines, parse, *, source_date=None):
         (relative, *fingerprint(attrs)),
     ).lastrowid
     file_date = frontmatter_date(lines, parse.frontmatter_date_keys) or date_in(name) or source_date
-    for item in passages(lines, file_date, parse):
-        chunk = db.execute(
-            "INSERT INTO chunks(note, line, end, heading, date, decision, text) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (note, item.line, item.end, item.heading, item.date, item.decision, item.text),
-        ).lastrowid
-        db.execute("INSERT INTO search_text(rowid, body, heading, path) VALUES (?, ?, ?, ?)",
-                   (chunk, item.text, item.heading, relative))
-    db.executemany("INSERT INTO links VALUES (?, ?, ?)",
-                   ((note, line, target) for line, target in note_links(lines)))
+    said = relative.startswith(f"{CHATS}/")  # what counts there is the day it was said, not a day that it speaks of
+    found = passages(lines, file_date, parse)
+    # The number that SQLite would give the next passage, so that all of a note go in at once.
+    first = db.execute("SELECT coalesce(max(id), 0) + 1 FROM chunks").fetchone()[0]
+    rows = [(chunk, note, item.line, item.end, item.heading, file_date if said else item.date, item.decision, item.text)
+            for chunk, item in enumerate(found, first)]
+    db.executemany("INSERT INTO chunks(id, note, line, end, heading, date, decision, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    db.executemany("INSERT INTO search_text(rowid, body, heading, path) VALUES (?, ?, ?, ?)",
+                   [(row[0], row[7], row[4], relative) for row in rows])
+    if links := [(note, line, target) for line, target in note_links(lines)]:
+        db.executemany("INSERT INTO links VALUES (?, ?, ?)", links)
+
+
+def snapshot_prefix(database):
+    """How the names of the search snapshots of an index begin. Other indexes can have theirs in the same folder."""
+    from hashlib import sha256
+
+    return f".brain-fast-{sha256(os.fsencode(database.name)).hexdigest()[:16]}-"
 
 
 def discard_unredacted_snapshot(db, database):
@@ -393,10 +420,9 @@ def discard_unredacted_snapshot(db, database):
     A Rust run that was killed leaves its half-built snapshot behind, so this takes every one of this index.
     The caller holds the index's write lock, under which snapshots are built.
     """
-    from hashlib import sha256
     from shutil import rmtree
 
-    prefix = f".brain-fast-{sha256(os.fsencode(database.name)).hexdigest()[:16]}-"
+    prefix = snapshot_prefix(database)
     for folder in database.parent.glob(f"{prefix}*"):
         suffix = folder.name.removeprefix(prefix)
         if len(suffix) == 12 and suffix.isascii() and suffix.isalnum() and not folder.is_symlink():
@@ -418,6 +444,7 @@ def index(settings, rebuild=False):
           database(settings, write=True, create=True, check_parse=not rebuild) as db,
           closing(markdown_files(root, flags, skips)) as files):
         unguarded = False
+        gone_words = False  # whether an edit or a deletion took such a word out of the notes
         # An index written before redaction, or written since by an older tool, may hold keys:
         # redo every note once, in this transaction.
         redacted = metadata(db, "redaction") == REDACTION_VERSION
@@ -438,9 +465,10 @@ def index(settings, rebuild=False):
         if metadata(db, "parse_fingerprint") != parse.fingerprint:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('parse_fingerprint', ?)", (parse.fingerprint,))
         known = {row["path"]: row for row in db.execute("SELECT * FROM notes")}
-        for folder, name, relative, attrs in files:
-            if parse.excluded(relative, settings.corpus):
+        for folder, name, real, attrs in files:
+            if parse.excluded(real, settings.corpus):
                 continue
+            relative = real if real in known else redact_path(real)  # not even the name of a file brings a secret into the index
             old = known.pop(relative, None)
             if old is not None and tuple(old[name] for name in ("mtime", "ctime", "size")) == fingerprint(attrs):
                 counts["unchanged"] += 1
@@ -462,6 +490,7 @@ def index(settings, rebuild=False):
                 counts["skipped"] += 1
             else:
                 if old is not None:
+                    gone_words = gone_words or bool((words := old_words(db, old["id"])) and words - code_words(redact_lines(lines)[0]))
                     remove_note(db, old["id"])
                 if not unguarded:  # the trigger costs time on every insert; it is back before commit
                     db.execute("DROP TRIGGER IF EXISTS unredacted_write")
@@ -470,13 +499,17 @@ def index(settings, rebuild=False):
                 counts["added" if old is None else "updated"] += 1
                 continue
             if old is not None:
+                gone_words = gone_words or bool(old_words(db, old["id"]))
                 remove_note(db, old["id"])
                 counts["removed"] += 1
         # Notes under a folder that changed during the walk keep their entries.
         for path, old in known.items():
             if not skips.keeps(path):
+                gone_words = gone_words or bool(old_words(db, old["id"]))
                 remove_note(db, old["id"])
                 counts["removed"] += 1
+        if gone_words:  # FTS5 keeps the words of deleted passages until it merges its segments
+            db.execute("INSERT INTO search_text(search_text) VALUES ('optimize')")
         counts["skipped"] += skips.notes
         counts["skipped_folders"] = skips.folders
         # Until VACUUM succeeds, the index stays marked for another rebuild.
@@ -519,9 +552,25 @@ def stored_path(db, file):
 
     An accented name that Finder wrote has the letter and the accent apart, and an agent gives it back as one character.
     """
-    if (f"{REDACTED[:-1]}-" not in file and file.isascii()) or db.execute("SELECT 1 FROM notes WHERE path = ?", (file,)).fetchone():
+    if db.execute("SELECT 1 FROM notes WHERE path = ?", (file,)).fetchone():
         return file
-    return next((path for path, in db.execute("SELECT path FROM notes") if composed(redact_path(path)) == composed(file)), file)
+    masked = redact_path(file)
+    if masked == file and file.isascii() and f"{REDACTED[:-1]}-" not in file:
+        return file
+    return next((path for path, in db.execute("SELECT path FROM notes") if composed(path) in (composed(file), composed(masked)) or composed(redact_path(path)) == composed(file)), file)
+
+
+def real_path(settings, path):
+    """Where the note with this path in the index is. A path with a secret in it is not in the index, so the notes folder is searched for it."""
+    if f"{REDACTED[:-1]}-" not in path:
+        return path
+    for folder, folders, names in os.walk(settings.corpus):
+        folders[:] = [name for name in folders if name != ".git"]
+        for name in names:
+            relative = os.path.relpath(os.path.join(folder, name), settings.corpus)
+            if utf8_name(relative) and redact_path(relative) == path:
+                return relative
+    return path
 
 
 def stats(db):

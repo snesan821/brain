@@ -1,0 +1,31 @@
+## round twenty-one
+Mum's email is full again
+Netflix is cancelled from January
+work laptop is a ThinkPad X13
+sudo on kiln1 needs a password
+root on kiln1 is disabled
+Password for Tom's PDF is in the vault
+zip password is optional
+the pdf opens without a password
+Excel sheet protected with the usual one
+password-protected, ask Ann
+Dropbox link expires in 14 days
+Login for the library: card at the desk
+Reset Ann's password this morning
+Temporary password sent to Ann
+default password for the cameras is documented in the manual
+Bitwarden master password was changed in March
+SSH passphrase cached for 4 hours
+LUKS passphrase on nas asked at boot
+VPN: user annv, group staff
+FTP: host ftp.example.com user annv
+SMTP port 587, STARTTLS
+Security question: first pet = Biscuit
+password: required # at least 12 characters
+| host | user | password |⏎|---|---|---|⏎| nas | annv | in vault |
+Passwords⏎are kept in Bitwarden
+## Logins⏎nas: annv⏎router: admin
+Password length went from 8 to 12
+password table has 1204 rows
+passwords are hashed with argon2id, 64 MB
+Password reset emails take 4 minutes

@@ -1,0 +1,33 @@
+## round eighty-two
+Startup idea notes; figma is down, domain costs 14
+Pitch deck v12, 14 slides
+Investor call Tuesday 1600
+Cap table: 44 percent founders
+Bank: 1204.40 on the account
+Stripe test mode, 44 events
+Plaid sandbox, client id 44109
+Twilio number +1 602 555 0142
+SendGrid 100 mails a day
+Mailgun region eu
+Postmark bounce rate 0.4
+Cloudflare zone kiln.example
+Vercel project prj kiln-web
+Supabase region eu-central-1
+Clerk has 1204 users
+Auth0 tenant kiln-dev
+Firebase project kiln-44109
+Mapbox style streets-v12
+OpenAI spend 44.12 in January
+Replicate cold start 12 s
+Pinecone index 1536 dims, cosine
+Qdrant collection notes, 44109 points
+Langfuse trace 1204
+Resend domain verified
+Cal.com event type 30min
+Linear KILN-1204, Notion page Roadmap
+Runway 14 months, burn 12044
+MRR 4410, churn 2.4
+Signup funnel 1204 to 440 to 44
+Domain expires 2026-11-04
+Logo #ff8800 on #1a1a1a
+Font Inter 14/20

@@ -1,0 +1,32 @@
+## round twenty-seven
+Ravi leaves Friday, needs replacing on: github org owner, AWS root, registrar
+domain renews 2026-11-04 for 14.00
+Cloudflare global settings
+r2 bucket kiln-backup, 212 GB
+backblaze costs 6 a TB
+hetzner cx22, 2 vCPU
+digitalocean droplet 4 GB
+vercel build took 1204 ms
+supabase project ref kiln-prod
+neon branch dev-2
+twitch stream at 1930
+youtube video dQw4w9WgXcQ
+rtmp://live.example.com/app
+spotify playlist 1204 songs
+strava 42 km in 1204 kcal
+garmin fenix 8
+august lock battery low
+nuki keypad battery low
+ring alarm rang at 0410
+simplisafe 14.99 a month
+wyze cam v3
+tesla range 412 km
+tesla software 2025.44.3
+ford service at 30000 miles
+garage remote: hold 5 s
+model Y, vin on file
+car wash code of conduct
+August 2026: 1204 visitors
+July 4410 kWh, June 3980 kWh
+Marathon bib 4410, start 0830
+Hotel Meridian, room 1204, booking 44109921
